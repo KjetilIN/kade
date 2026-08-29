@@ -16,6 +16,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Install desktop build dependencies
         run: |
@@ -30,6 +32,12 @@ jobs:
 
       - name: Install Dioxus CLI
         run: cargo install --locked dioxus-cli --version 0.7.1
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets
 
       - name: Build with dx
         run: dx build --platform desktop
