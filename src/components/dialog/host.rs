@@ -1,4 +1,4 @@
-use super::Dialog;
+use super::CreateNewProjectDialog;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,11 +22,7 @@ pub fn DialogHost() -> Element {
     match kind {
         DialogKind::None => rsx! {},
         DialogKind::NewProject => rsx! {
-            Dialog {
-                title: "New Project",
-                on_close: move |_| dialog.0.set(DialogKind::None),
-                p { "This is where the new project form goes." }
-            }
+            CreateNewProjectDialog { }
         },
     }
 }

@@ -1,18 +1,26 @@
-use dioxus::desktop::{tao::window::Theme, Config, WindowBuilder};
+use dioxus::desktop::{
+    tao::{dpi::LogicalSize, window::Theme},
+    Config, WindowBuilder,
+};
 use dioxus::prelude::*;
 
 use components::{DialogHost, DialogKind, DialogState};
-use views::Home;
+use state::{Persistent, ProjectStateManager};
+use views::{Home, ProjectPage};
 
 mod components;
+mod db;
 mod state;
 mod views;
 
 #[derive(Debug, Clone, Routable, PartialEq)]
 #[rustfmt::skip]
-enum Route {
+pub enum Route {
+    #[layout(AppLayout)]
     #[route("/")]
     Home {},
+    #[route("/project/:id")]
+    ProjectPage { id: String },
 }
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
@@ -22,6 +30,7 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 fn main() {
     let window = WindowBuilder::new()
         .with_title("Kade")
+        .with_inner_size(LogicalSize::new(1200.0, 800.0))
         .with_theme(Some(Theme::Dark));
     let config = Config::new()
         .with_window(window)
@@ -33,6 +42,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
+    use_context_provider(|| Signal::new(ProjectStateManager::load()));
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
@@ -40,6 +50,13 @@ fn App() -> Element {
         document::Link { rel: "stylesheet", href: TAILWIND_CSS }
 
         Router::<Route> {}
+    }
+}
+
+#[component]
+fn AppLayout() -> Element {
+    rsx! {
+        Outlet::<Route> {}
         DialogHost {}
     }
 }
