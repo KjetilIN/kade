@@ -1,4 +1,4 @@
-use dioxus::desktop::{tao::window::Theme, Config, WindowBuilder};
+use dioxus::desktop::{tao::{dpi::LogicalSize, window::Theme}, Config, WindowBuilder};
 use dioxus::prelude::*;
 
 use components::{DialogHost, DialogKind, DialogState};
@@ -22,6 +22,7 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 fn main() {
     let window = WindowBuilder::new()
         .with_title("Kade")
+        .with_inner_size(LogicalSize::new(1200.0, 800.0))
         .with_theme(Some(Theme::Dark));
     let config = Config::new()
         .with_window(window)
