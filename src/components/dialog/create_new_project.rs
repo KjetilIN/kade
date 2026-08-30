@@ -6,6 +6,7 @@ use crate::components::dialog::Dialog;
 use crate::db::types::ConnectionInfo;
 use crate::db::types::DatabaseDriverType;
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
+use crate::Route;
 
 fn handle_create_project(
     mut projects: Signal<ProjectStateManager>,
@@ -16,18 +17,19 @@ fn handle_create_project(
     port: String,
     username: String,
     password: String,
-) -> bool {
+) -> Option<String> {
     let name = name.trim().to_string();
     let Ok(port) = port.trim().parse::<u16>() else {
-        return false;
+        return None;
     };
 
     if name.is_empty() || host.trim().is_empty() || username.trim().is_empty() {
-        return false;
+        return None;
     }
 
+    let project_id = new_project_id();
     let project = ProjectState::new(
-        new_project_id(),
+        project_id.clone(),
         name,
         description.trim().to_string(),
         driver_type,
@@ -44,7 +46,7 @@ fn handle_create_project(
         manager.save();
     });
 
-    true
+    Some(project_id)
 }
 
 fn new_project_id() -> String {
@@ -93,6 +95,7 @@ pub fn CreateNewProjectDialog() -> Element {
     // Get the dialog state
     let mut dialog = use_dialog();
     let projects = use_context::<Signal<ProjectStateManager>>();
+    let navigator = use_navigator();
 
     // class intputs
     let input_class = "w-full rounded-md border border-foreground/20 bg-background px-3.5 py-2.5 text-sm text-foreground outline-none transition placeholder:text-foreground/50 focus:border-foreground/60 focus:ring-2 focus:ring-foreground/10";
@@ -117,7 +120,7 @@ pub fn CreateNewProjectDialog() -> Element {
                 onsubmit: move |event| {
                     event.prevent_default();
 
-                    if handle_create_project(
+                    if let Some(project_id) = handle_create_project(
                         projects,
                         project_name(),
                         description(),
@@ -128,6 +131,7 @@ pub fn CreateNewProjectDialog() -> Element {
                         password(),
                     ) {
                         dialog.0.set(DialogKind::None);
+                        navigator.push(Route::ProjectPage { id: project_id });
                     }
                 },
                 div {

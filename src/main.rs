@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 
 use components::{DialogHost, DialogKind, DialogState};
 use state::{Persistent, ProjectStateManager};
-use views::Home;
+use views::{Home, ProjectPage};
 
 mod components;
 mod db;
@@ -15,9 +15,12 @@ mod views;
 
 #[derive(Debug, Clone, Routable, PartialEq)]
 #[rustfmt::skip]
-enum Route {
+pub enum Route {
+    #[layout(AppLayout)]
     #[route("/")]
     Home {},
+    #[route("/project/:id")]
+    ProjectPage { id: String },
 }
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
@@ -47,6 +50,13 @@ fn App() -> Element {
         document::Link { rel: "stylesheet", href: TAILWIND_CSS }
 
         Router::<Route> {}
+    }
+}
+
+#[component]
+fn AppLayout() -> Element {
+    rsx! {
+        Outlet::<Route> {}
         DialogHost {}
     }
 }
