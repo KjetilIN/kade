@@ -4,5 +4,8 @@ pub use shell::Dialog;
 mod create_new_project;
 pub use create_new_project::CreateNewProjectDialog;
 
+mod open_project;
+pub use open_project::OpenProjectDialog;
+
 mod host;
 pub use host::{use_dialog, DialogHost, DialogKind, DialogState};

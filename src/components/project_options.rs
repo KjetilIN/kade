@@ -12,13 +12,25 @@ pub fn ProjectOptions() -> Element {
         }
     });
 
+    let _ = use_global_shortcut("CmdOrCtrl+O", move |state| {
+        if state == HotKeyState::Pressed {
+            dialog.0.set(DialogKind::OpenProject);
+        }
+    });
+
     rsx! {
-        div { class: "flex flex-col items-center gap-2",
+        div { class: "flex flex-col items-center gap-1.5",
             button {
-                class: "flex items-center gap-2 border-none cursor-pointer",
+                class: "inline-flex min-w-44 items-center justify-between gap-6 border-none px-3 py-2 text-xs text-foreground/80 transition hover:bg-foreground/5 hover:text-foreground",
+                onclick: move |_| dialog.0.set(DialogKind::OpenProject),
+                span { "Open Project" }
+                span { class: "text-[0.6875rem] opacity-60 max-sm:hidden", "⌘ + O" }
+            }
+            button {
+                class: "inline-flex min-w-44 items-center justify-between gap-6 border-none px-3 py-2 text-xs text-foreground/55 transition hover:bg-foreground/5 hover:text-foreground",
                 onclick: move |_| dialog.0.set(DialogKind::NewProject),
-                span { class: "text-xs px-1.5 py-0.5 border border-foreground/30 rounded font-mono", "⌘ + N" }
                 span { "New Project" }
+                span { class: "text-[0.6875rem] opacity-60 max-sm:hidden", "⌘ + N" }
             }
         }
     }
