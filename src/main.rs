@@ -1,10 +1,15 @@
-use dioxus::desktop::{tao::{dpi::LogicalSize, window::Theme}, Config, WindowBuilder};
+use dioxus::desktop::{
+    tao::{dpi::LogicalSize, window::Theme},
+    Config, WindowBuilder,
+};
 use dioxus::prelude::*;
 
 use components::{DialogHost, DialogKind, DialogState};
+use state::{Persistent, ProjectStateManager};
 use views::Home;
 
 mod components;
+mod db;
 mod state;
 mod views;
 
@@ -34,6 +39,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
+    use_context_provider(|| Signal::new(ProjectStateManager::load()));
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }

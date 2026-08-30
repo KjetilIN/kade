@@ -1,5 +1,4 @@
-use dioxus::prelude::*; 
-
+use dioxus::prelude::*;
 
 #[allow(unused_imports)]
 #[component]
