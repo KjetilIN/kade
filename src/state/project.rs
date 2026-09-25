@@ -26,6 +26,14 @@ impl ProjectState {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    pub fn is_connected(&self) -> bool {
+        self.driver.is_connected()
+    }
+
+    pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
+        self.driver.connect().await
+    }
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]

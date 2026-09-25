@@ -90,8 +90,15 @@ impl SqlDriver {
         Ok(driver)
     }
 
+    pub fn is_connected(&self) -> bool {
+        match &self.connection_pool {
+            Some(pool) => !pool.is_closed(),
+            None => false,
+        }
+    }
+
     pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
-        if self.connection_pool.is_some() {
+        if self.is_connected() {
             return Ok(());
         }
 
