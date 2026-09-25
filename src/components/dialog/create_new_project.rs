@@ -3,8 +3,7 @@ use dioxus::prelude::*;
 use crate::components::dialog::host::use_dialog;
 use crate::components::dialog::host::DialogKind;
 use crate::components::dialog::Dialog;
-use crate::db::types::ConnectionInfo;
-use crate::db::types::DatabaseDriverType;
+use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
 use crate::Route;
 
@@ -19,26 +18,25 @@ fn handle_create_project(
     password: String,
 ) -> Option<String> {
     let name = name.trim().to_string();
-    let Ok(port) = port.trim().parse::<u16>() else {
-        return None;
-    };
 
-    if name.is_empty() || host.trim().is_empty() || username.trim().is_empty() {
+    if name.is_empty() {
         return None;
     }
+
+    let connection_info = ConnectionInfo {
+        host: host.trim().to_string(),
+        port: port.trim().parse().unwrap_or(5432),
+        username: username.trim().to_string(),
+        password,
+    };
+    let driver = SqlDriver::new(driver_type, connection_info);
 
     let project_id = new_project_id();
     let project = ProjectState::new(
         project_id.clone(),
         name,
         description.trim().to_string(),
-        driver_type,
-        ConnectionInfo {
-            host: host.trim().to_string(),
-            port,
-            username: username.trim().to_string(),
-            password,
-        },
+        driver,
     );
 
     projects.with_mut(|manager| {

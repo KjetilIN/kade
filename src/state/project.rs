@@ -1,31 +1,21 @@
 use super::Persistent;
-use crate::db::types::ConnectionInfo;
-use crate::db::types::DatabaseDriverType;
+use crate::db::driver::SqlDriver;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectState {
     id: String,
     name: String,
     description: String,
-
-    driver_type: DatabaseDriverType,
-    connection_info: ConnectionInfo,
+    driver: SqlDriver,
 }
 
 impl ProjectState {
-    pub fn new(
-        id: String,
-        name: String,
-        description: String,
-        driver_type: DatabaseDriverType,
-        connection_info: ConnectionInfo,
-    ) -> Self {
+    pub fn new(id: String, name: String, description: String, driver: SqlDriver) -> Self {
         Self {
             id,
             name,
             description,
-            driver_type,
-            connection_info,
+            driver,
         }
     }
 
