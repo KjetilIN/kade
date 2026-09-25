@@ -67,9 +67,17 @@ fn handle_description_input(mut description: Signal<String>, event: FormEvent) {
 }
 
 fn handle_driver_type_input(mut driver_type: Signal<DatabaseDriverType>, event: FormEvent) {
-    if event.value().eq_ignore_ascii_case("postgres") {
-        driver_type.set(DatabaseDriverType::Postgres);
-    }
+    driver_type.set(
+        event
+            .get("db_driver")
+            .into_iter()
+            .filter_map(|value| match value {
+                FormValue::Text(text) => text.parse::<DatabaseDriverType>().ok(),
+                FormValue::File(_) => None,
+            })
+            .next()
+            .unwrap_or_default(),
+    );
 }
 
 fn handle_host_input(mut host: Signal<String>, event: FormEvent) {
@@ -174,12 +182,19 @@ pub fn CreateNewProjectDialog() -> Element {
                             class: label_class,
                             "Database driver"
                         }
-                        input {
+                        select {
                             id: "db-driver",
                             class: input_class,
-                            name: "db_driver",
-                            placeholder: "PostgreSQL",
-                            oninput: move |event| handle_driver_type_input(driver_type, event)
+                            style: "height: 42px;",
+                            name: "db-driver",
+                            value: driver_type().as_str(),
+                            oninput: move |event| handle_driver_type_input(driver_type, event),
+                            for driver in DatabaseDriverType::ALL {
+                                option {
+                                    value: driver.as_str(),
+                                    "{driver.as_str()}",
+                                }
+                            }
                         }
                     }
                     div {
