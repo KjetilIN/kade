@@ -1,3 +1,4 @@
+use sqlx::AnyPool;
 use strum::EnumString;
 use strum::IntoStaticStr;
 use strum::VariantArray;
@@ -10,9 +11,27 @@ pub struct ConnectionInfo {
     pub password: String,
 }
 
+impl ConnectionInfo {
+    fn connection_string(&self, driver: DatabaseDriverType) -> Result<String, sqlx::Error> {
+        let mut url = url::Url::parse(&format!("{}://localhost", driver.scheme()))
+            .map_err(|error| sqlx::Error::Configuration(Box::new(error)))?;
+        url.set_host(Some(&self.host))
+            .map_err(|error| sqlx::Error::Configuration(Box::new(error)))?;
+        url.set_port(Some(self.port))
+            .map_err(|_| sqlx::Error::InvalidArgument("invalid database port".to_string()))?;
+        url.set_username(&self.username)
+            .map_err(|_| sqlx::Error::InvalidArgument("invalid database username".to_string()))?;
+        url.set_password(Some(&self.password))
+            .map_err(|_| sqlx::Error::InvalidArgument("invalid database password".to_string()))?;
+
+        Ok(url.to_string())
+    }
+}
+
 #[derive(
     Debug,
     Clone,
+    Copy,
     PartialEq,
     Default,
     serde::Serialize,
@@ -35,19 +54,50 @@ impl DatabaseDriverType {
     pub fn as_str(&self) -> &'static str {
         self.into()
     }
+
+    fn scheme(&self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres",
+        }
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SqlDriver {
+    #[serde(skip)]
+    connection_pool: Option<AnyPool>,
     driver_type: DatabaseDriverType,
     connection_info: ConnectionInfo,
 }
 
+impl PartialEq for SqlDriver {
+    fn eq(&self, other: &Self) -> bool {
+        self.driver_type == other.driver_type && self.connection_info == other.connection_info
+    }
+}
+
 impl SqlDriver {
-    pub fn new(driver_type: DatabaseDriverType, connection_info: ConnectionInfo) -> Self {
-        Self {
+    pub async fn new(
+        driver_type: DatabaseDriverType,
+        connection_info: ConnectionInfo,
+    ) -> Result<Self, sqlx::Error> {
+        let mut driver = Self {
+            connection_pool: None,
             driver_type,
             connection_info,
+        };
+        driver.connect().await?;
+        Ok(driver)
+    }
+
+    pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
+        if self.connection_pool.is_some() {
+            return Ok(());
         }
+
+        sqlx::any::install_default_drivers();
+        let connection_string = self.connection_info.connection_string(self.driver_type)?;
+        self.connection_pool = Some(AnyPool::connect(&connection_string).await?);
+        Ok(())
     }
 }

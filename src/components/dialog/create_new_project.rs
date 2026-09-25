@@ -7,7 +7,49 @@ use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
 use crate::Route;
 
-fn handle_create_project(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConnectionStatus {
+    NotTested,
+    Connecting,
+    Connected,
+    Failed,
+}
+
+impl ConnectionStatus {
+    fn dot_style(self) -> &'static str {
+        match self {
+            Self::NotTested => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #6b7280;",
+            Self::Connecting => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #eab308;",
+            Self::Connected => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #22c55e;",
+            Self::Failed => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #ef4444;",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::NotTested => "Not tested",
+            Self::Connecting => "Connecting...",
+            Self::Connected => "Connected",
+            Self::Failed => "Connection failed",
+        }
+    }
+}
+
+fn connection_info_from_inputs(
+    host: String,
+    port: String,
+    username: String,
+    password: String,
+) -> ConnectionInfo {
+    ConnectionInfo {
+        host: host.trim().to_string(),
+        port: port.trim().parse().unwrap_or(5432),
+        username: username.trim().to_string(),
+        password,
+    }
+}
+
+async fn handle_create_project(
     mut projects: Signal<ProjectStateManager>,
     name: String,
     description: String,
@@ -16,20 +58,15 @@ fn handle_create_project(
     port: String,
     username: String,
     password: String,
-) -> Option<String> {
+) -> Result<Option<String>, sqlx::Error> {
     let name = name.trim().to_string();
 
     if name.is_empty() {
-        return None;
+        return Ok(None);
     }
 
-    let connection_info = ConnectionInfo {
-        host: host.trim().to_string(),
-        port: port.trim().parse().unwrap_or(5432),
-        username: username.trim().to_string(),
-        password,
-    };
-    let driver = SqlDriver::new(driver_type, connection_info);
+    let connection_info = connection_info_from_inputs(host, port, username, password);
+    let driver = SqlDriver::new(driver_type, connection_info).await?;
 
     let project_id = new_project_id();
     let project = ProjectState::new(
@@ -44,7 +81,7 @@ fn handle_create_project(
         manager.save();
     });
 
-    Some(project_id)
+    Ok(Some(project_id))
 }
 
 fn new_project_id() -> String {
@@ -66,7 +103,11 @@ fn handle_description_input(mut description: Signal<String>, event: FormEvent) {
     description.set(event.value());
 }
 
-fn handle_driver_type_input(mut driver_type: Signal<DatabaseDriverType>, event: FormEvent) {
+fn handle_driver_type_input(
+    mut driver_type: Signal<DatabaseDriverType>,
+    mut connection_status: Signal<ConnectionStatus>,
+    event: FormEvent,
+) {
     driver_type.set(
         event
             .get("db_driver")
@@ -78,22 +119,43 @@ fn handle_driver_type_input(mut driver_type: Signal<DatabaseDriverType>, event: 
             .next()
             .unwrap_or_default(),
     );
+    connection_status.set(ConnectionStatus::NotTested);
 }
 
-fn handle_host_input(mut host: Signal<String>, event: FormEvent) {
+fn handle_host_input(
+    mut host: Signal<String>,
+    mut connection_status: Signal<ConnectionStatus>,
+    event: FormEvent,
+) {
     host.set(event.value());
+    connection_status.set(ConnectionStatus::NotTested);
 }
 
-fn handle_port_input(mut port: Signal<String>, event: FormEvent) {
+fn handle_port_input(
+    mut port: Signal<String>,
+    mut connection_status: Signal<ConnectionStatus>,
+    event: FormEvent,
+) {
     port.set(event.value());
+    connection_status.set(ConnectionStatus::NotTested);
 }
 
-fn handle_username_input(mut username: Signal<String>, event: FormEvent) {
+fn handle_username_input(
+    mut username: Signal<String>,
+    mut connection_status: Signal<ConnectionStatus>,
+    event: FormEvent,
+) {
     username.set(event.value());
+    connection_status.set(ConnectionStatus::NotTested);
 }
 
-fn handle_password_input(mut password: Signal<String>, event: FormEvent) {
+fn handle_password_input(
+    mut password: Signal<String>,
+    mut connection_status: Signal<ConnectionStatus>,
+    event: FormEvent,
+) {
     password.set(event.value());
+    connection_status.set(ConnectionStatus::NotTested);
 }
 
 #[component]
@@ -115,6 +177,8 @@ pub fn CreateNewProjectDialog() -> Element {
     let port = use_signal(|| "".to_string());
     let username = use_signal(|| "".to_string());
     let password = use_signal(|| "".to_string());
+    let connection_status = use_signal(|| ConnectionStatus::NotTested);
+    let connection_error = use_signal(|| None::<String>);
 
     rsx! {
         Dialog {
@@ -126,19 +190,53 @@ pub fn CreateNewProjectDialog() -> Element {
                 onsubmit: move |event| {
                     event.prevent_default();
 
-                    if let Some(project_id) = handle_create_project(
-                        projects,
-                        project_name(),
-                        description(),
-                        driver_type(),
-                        host(),
-                        port(),
-                        username(),
-                        password(),
-                    ) {
-                        dialog.0.set(DialogKind::None);
-                        navigator.push(Route::ProjectPage { id: project_id });
+                    let mut connection_error = connection_error;
+                    let mut connection_status = connection_status;
+
+                    if connection_status() != ConnectionStatus::Connected {
+                        connection_error.set(Some(
+                            "Test the database connection successfully before creating the project."
+                                .to_string(),
+                        ));
+                        return;
                     }
+
+                    connection_status.set(ConnectionStatus::Connecting);
+                    connection_error.set(None);
+
+                    let name = project_name();
+                    let description = description();
+                    let driver_type = driver_type();
+                    let host = host();
+                    let port = port();
+                    let username = username();
+                    let password = password();
+
+                    spawn(async move {
+                        match handle_create_project(
+                            projects,
+                            name,
+                            description,
+                            driver_type,
+                            host,
+                            port,
+                            username,
+                            password,
+                        )
+                        .await
+                        {
+                            Ok(Some(project_id)) => {
+                                dialog.0.set(DialogKind::None);
+                                navigator.push(Route::ProjectPage { id: project_id });
+                            }
+                            Ok(None) => connection_status.set(ConnectionStatus::Connected),
+                            Err(error) => {
+                                connection_status.set(ConnectionStatus::Failed);
+                                connection_error
+                                    .set(Some(format!("Could not connect to database: {error}")));
+                            }
+                        }
+                    });
                 },
                 div {
                     class: "flex flex-col gap-2",
@@ -188,7 +286,10 @@ pub fn CreateNewProjectDialog() -> Element {
                             style: "height: 42px;",
                             name: "db-driver",
                             value: driver_type().as_str(),
-                            oninput: move |event| handle_driver_type_input(driver_type, event),
+                            disabled: connection_status() == ConnectionStatus::Connecting,
+                            oninput: move |event| {
+                                handle_driver_type_input(driver_type, connection_status, event)
+                            },
                             for driver in DatabaseDriverType::ALL {
                                 option {
                                     value: driver.as_str(),
@@ -211,7 +312,10 @@ pub fn CreateNewProjectDialog() -> Element {
                                 class: input_class,
                                 name: "host",
                                 placeholder: "localhost",
-                                oninput: move |event| handle_host_input(host, event)
+                                disabled: connection_status() == ConnectionStatus::Connecting,
+                                oninput: move |event| {
+                                    handle_host_input(host, connection_status, event)
+                                }
                             }
                         }
                         div {
@@ -227,7 +331,10 @@ pub fn CreateNewProjectDialog() -> Element {
                                 name: "port",
                                 r#type: "number",
                                 placeholder: "5432",
-                                oninput: move |event| handle_port_input(port, event)
+                                disabled: connection_status() == ConnectionStatus::Connecting,
+                                oninput: move |event| {
+                                    handle_port_input(port, connection_status, event)
+                                }
                             }
                         }
                     }
@@ -244,7 +351,10 @@ pub fn CreateNewProjectDialog() -> Element {
                             name: "username",
                             autocomplete: "username",
                             placeholder: "Database username",
-                            oninput: move |event| handle_username_input(username, event)
+                            disabled: connection_status() == ConnectionStatus::Connecting,
+                            oninput: move |event| {
+                                handle_username_input(username, connection_status, event)
+                            }
                         }
                     }
                     div {
@@ -261,14 +371,73 @@ pub fn CreateNewProjectDialog() -> Element {
                             r#type: "password",
                             autocomplete: "current-password",
                             placeholder: "Database password",
-                            oninput: move |event| handle_password_input(password, event)
+                            disabled: connection_status() == ConnectionStatus::Connecting,
+                            oninput: move |event| {
+                                handle_password_input(password, connection_status, event)
+                            }
                         }
+                    }
+                }
+
+                div {
+                    class: "flex items-center gap-2",
+                    button {
+                        r#type: "button",
+                        class: "rounded-md border border-foreground/20 px-3 py-2 text-sm text-foreground transition",
+                        disabled: connection_status() == ConnectionStatus::Connecting,
+                        onclick: move |_| {
+                            let driver_type = driver_type();
+                            let connection_info = connection_info_from_inputs(
+                                host(),
+                                port(),
+                                username(),
+                                password(),
+                            );
+                            let mut connection_status = connection_status;
+                            let mut connection_error = connection_error;
+
+                            connection_status.set(ConnectionStatus::Connecting);
+                            connection_error.set(None);
+
+                            spawn(async move {
+                                match SqlDriver::new(driver_type, connection_info).await {
+                                    Ok(_) => connection_status.set(ConnectionStatus::Connected),
+                                    Err(error) => {
+                                        connection_status.set(ConnectionStatus::Failed);
+                                        connection_error.set(Some(format!(
+                                            "Could not connect to database: {error}"
+                                        )));
+                                    }
+                                }
+                            });
+                        },
+                        if connection_status() == ConnectionStatus::Connecting {
+                            "Testing..."
+                        } else {
+                            "Test connection"
+                        }
+                    }
+                    span {
+                        style: connection_status().dot_style(),
+                        aria_label: connection_status().label(),
+                    }
+                    span {
+                        class: "text-sm text-foreground/80",
+                        "{connection_status().label()}"
+                    }
+                }
+
+                if let Some(error) = connection_error() {
+                    p {
+                        class: "text-sm text-foreground/80",
+                        "{error}"
                     }
                 }
 
                 button {
                     r#type: "submit",
                     class: "mt-1 rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-background transition hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-foreground/30",
+                    disabled: connection_status() != ConnectionStatus::Connected,
                     "Create project"
                 }
             }
