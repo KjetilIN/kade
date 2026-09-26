@@ -5,7 +5,7 @@ mod nav;
 pub use nav::Nav;
 
 mod output_canvas;
-pub use output_canvas::OutputCanvas;
+pub use output_canvas::{OutputCanvas, QueryOutput};
 
 mod project_options;
 pub use project_options::ProjectOptions;
