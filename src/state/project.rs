@@ -34,6 +34,13 @@ impl ProjectState {
     pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
         self.driver.connect().await
     }
+
+    pub async fn query(
+        &mut self,
+        statement: &str,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
+        self.driver.query(statement).await
+    }
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]

@@ -1,4 +1,4 @@
-use sqlx::AnyPool;
+use sqlx::PgPool;
 use strum::EnumString;
 use strum::IntoStaticStr;
 use strum::VariantArray;
@@ -65,7 +65,7 @@ impl DatabaseDriverType {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SqlDriver {
     #[serde(skip)]
-    connection_pool: Option<AnyPool>,
+    connection_pool: Option<PgPool>,
     driver_type: DatabaseDriverType,
     connection_info: ConnectionInfo,
 }
@@ -102,9 +102,23 @@ impl SqlDriver {
             return Ok(());
         }
 
-        sqlx::any::install_default_drivers();
         let connection_string = self.connection_info.connection_string(self.driver_type)?;
-        self.connection_pool = Some(AnyPool::connect(&connection_string).await?);
+        self.connection_pool = Some(PgPool::connect(&connection_string).await?);
         Ok(())
+    }
+
+    pub async fn query(
+        &mut self,
+        statement: &str,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
+        self.connect().await?;
+        let pool = self
+            .connection_pool
+            .as_ref()
+            .ok_or(sqlx::Error::PoolClosed)?;
+
+        sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
+            .fetch_all(pool)
+            .await
     }
 }
