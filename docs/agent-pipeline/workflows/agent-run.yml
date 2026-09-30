@@ -1,0 +1,123 @@
+name: agent-run
+
+on:
+  workflow_call:
+    inputs:
+      issue:
+        description: Issue number to resolve
+        required: true
+        type: number
+    secrets:
+      OPENCODE_API_KEY:
+        required: true
+
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: agent-issue-${{ inputs.issue }}
+  cancel-in-progress: false
+
+env:
+  ISSUE: ${{ inputs.issue }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  # Unverified: OpenCode Go does not document its rate-limit status code.
+  # Override with the repo variable AGENT_QUOTA_STATUS if it differs.
+  QUOTA_STATUS: ${{ vars.AGENT_QUOTA_STATUS || '429' }}
+  GO_ENDPOINT: https://opencode.ai/zen/go/v1/chat/completions
+  # Ordered fallback candidates, probed once per run.
+  RUNNER_MODELS: "opencode-go/glm-5.2 opencode-go/kimi-k3 opencode-go/deepseek-v4-flash"
+  IMPLEMENTER_MODELS: "opencode-go/kimi-k2.7-code opencode-go/glm-5.2 opencode-go/deepseek-v4-flash"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Mark issue as working
+        run: |
+          gh issue edit "$ISSUE" --remove-label "agent" --remove-label "agent:retry" --add-label "agent:working" || \
+            gh issue edit "$ISSUE" --add-label "agent:working"
+
+      - name: Quota probe and model selection
+        id: probe
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          pick() {
+            for m in $1; do
+              id="${m#opencode-go/}"
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 \
+                -X POST "$GO_ENDPOINT" \
+                -H "Authorization: Bearer $OPENCODE_API_KEY" \
+                -H "Content-Type: application/json" \
+                -d "{\"model\":\"$id\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}") || code=000
+              echo "probe $m -> HTTP $code" >&2
+              if [ "$code" = "200" ]; then echo "$m"; return 0; fi
+              # Quota status or any other failure: try the next candidate.
+              if [ "$code" = "$QUOTA_STATUS" ]; then echo "quota exhausted for $m" >&2; fi
+            done
+            return 1
+          }
+          if runner=$(pick "$RUNNER_MODELS") && impl=$(pick "$IMPLEMENTER_MODELS"); then
+            {
+              echo "ok=true"
+              echo "runner_model=$runner"
+              echo "implementer_model=$impl"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            gh issue edit "$ISSUE" --remove-label "agent:working" --add-label "agent:retry"
+          fi
+
+      - name: Checkout
+        if: steps.probe.outputs.ok == 'true'
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Dioxus system dependencies
+        if: steps.probe.outputs.ok == 'true'
+        run: |
+          if ! dpkg -s libwebkit2gtk-4.1-dev >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.probe.outputs.ok == 'true'
+
+      - name: Run OpenCode
+        if: steps.probe.outputs.ok == 'true'
+        timeout-minutes: 60
+        uses: anomalyco/opencode/github@latest
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          OPENCODE_CONFIG_CONTENT: >-
+            {"agent":{"rust-implementer":{"model":"${{ steps.probe.outputs.implementer_model }}"}}}
+        with:
+          agent: issue-runner
+          model: ${{ steps.probe.outputs.runner_model }}
+          share: false
+          prompt: |
+            Resolve GitHub issue #${{ inputs.issue }} following the issue-to-pr skill.
+            Refuse and ask questions on anything needing UX, architecture or new dependencies.
+
+      - name: Mark issue done
+        if: success() && steps.probe.outputs.ok == 'true'
+        run: gh issue edit "$ISSUE" --remove-label "agent:working"
+
+      - name: Handle failure
+        if: failure()
+        run: |
+          gh issue comment "$ISSUE" --body "<!-- agent-attempt -->
+          Agent run failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          n=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- agent-attempt -->"))] | length' | awk '{s+=$1} END{print s+0}')
+          if [ "$n" -ge 3 ]; then next="agent:failed"; else next="agent:retry"; fi
+          gh issue edit "$ISSUE" --remove-label "agent:working" --add-label "$next"
