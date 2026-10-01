@@ -16,7 +16,7 @@ pub fn OpenProjectDialog() -> Element {
         .values()
         .map(|project| (project.id().to_string(), project.name().to_string()))
         .collect();
-    saved_projects.sort_by(|left, right| left.1.to_lowercase().cmp(&right.1.to_lowercase()));
+    saved_projects.sort_by_key(|project| project.1.to_lowercase());
 
     rsx! {
         Dialog {
