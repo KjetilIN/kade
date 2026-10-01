@@ -122,3 +122,37 @@ impl SqlDriver {
             .await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scheme_returns_postgres_for_postgres_variant() {
+        assert_eq!(DatabaseDriverType::Postgres.scheme(), "postgres");
+    }
+
+    #[test]
+    fn as_str_returns_postgres_label() {
+        // `#[strum(serialize = "PostGres")]` drives `IntoStaticStr`,
+        // which `as_str` delegates to.
+        assert_eq!(DatabaseDriverType::Postgres.as_str(), "PostGres");
+    }
+
+    #[test]
+    fn every_variant_has_scheme_and_str() {
+        // Guards exhaustiveness: if a variant is added without a scheme
+        // mapping, `scheme` won't compile; this additionally pins that
+        // ALL is non-empty and every mapping is non-empty.
+        assert!(!DatabaseDriverType::ALL.is_empty());
+        for variant in DatabaseDriverType::ALL {
+            assert!(!variant.scheme().is_empty());
+            assert!(!variant.as_str().is_empty());
+        }
+    }
+
+    #[test]
+    fn all_matches_variants_in_declaration_order() {
+        assert_eq!(DatabaseDriverType::ALL, &[DatabaseDriverType::Postgres]);
+    }
+}
