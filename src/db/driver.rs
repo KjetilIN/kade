@@ -1,0 +1,124 @@
+use sqlx::PgPool;
+use strum::EnumString;
+use strum::IntoStaticStr;
+use strum::VariantArray;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ConnectionInfo {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+}
+
+impl ConnectionInfo {
+    fn connection_string(&self, driver: DatabaseDriverType) -> Result<String, sqlx::Error> {
+        let mut url = url::Url::parse(&format!("{}://localhost", driver.scheme()))
+            .map_err(|error| sqlx::Error::Configuration(Box::new(error)))?;
+        url.set_host(Some(&self.host))
+            .map_err(|error| sqlx::Error::Configuration(Box::new(error)))?;
+        url.set_port(Some(self.port))
+            .map_err(|_| sqlx::Error::InvalidArgument("invalid database port".to_string()))?;
+        url.set_username(&self.username)
+            .map_err(|_| sqlx::Error::InvalidArgument("invalid database username".to_string()))?;
+        url.set_password(Some(&self.password))
+            .map_err(|_| sqlx::Error::InvalidArgument("invalid database password".to_string()))?;
+
+        Ok(url.to_string())
+    }
+}
+
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    VariantArray,
+    IntoStaticStr,
+    EnumString,
+)]
+#[strum(ascii_case_insensitive)]
+pub enum DatabaseDriverType {
+    #[default]
+    #[strum(serialize = "PostGres")]
+    Postgres,
+}
+
+impl DatabaseDriverType {
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = Self::VARIANTS;
+
+    pub fn as_str(&self) -> &'static str {
+        self.into()
+    }
+
+    fn scheme(&self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres",
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SqlDriver {
+    #[serde(skip)]
+    connection_pool: Option<PgPool>,
+    driver_type: DatabaseDriverType,
+    connection_info: ConnectionInfo,
+}
+
+impl PartialEq for SqlDriver {
+    fn eq(&self, other: &Self) -> bool {
+        self.driver_type == other.driver_type && self.connection_info == other.connection_info
+    }
+}
+
+impl SqlDriver {
+    pub async fn new(
+        driver_type: DatabaseDriverType,
+        connection_info: ConnectionInfo,
+    ) -> Result<Self, sqlx::Error> {
+        let mut driver = Self {
+            connection_pool: None,
+            driver_type,
+            connection_info,
+        };
+        driver.connect().await?;
+        Ok(driver)
+    }
+
+    pub fn is_connected(&self) -> bool {
+        match &self.connection_pool {
+            Some(pool) => !pool.is_closed(),
+            None => false,
+        }
+    }
+
+    pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
+        if self.is_connected() {
+            return Ok(());
+        }
+
+        let connection_string = self.connection_info.connection_string(self.driver_type)?;
+        self.connection_pool = Some(PgPool::connect(&connection_string).await?);
+        Ok(())
+    }
+
+    pub async fn query(
+        &mut self,
+        statement: &str,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
+        self.connect().await?;
+        let pool = self
+            .connection_pool
+            .as_ref()
+            .ok_or(sqlx::Error::PoolClosed)?;
+
+        sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
+            .fetch_all(pool)
+            .await
+    }
+}

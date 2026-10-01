@@ -1,10 +1,11 @@
-use super::Dialog;
+use super::{CreateNewProjectDialog, OpenProjectDialog};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum DialogKind {
     None,
     NewProject,
+    OpenProject,
 }
 
 #[derive(Clone, Copy)]
@@ -16,17 +17,16 @@ pub fn use_dialog() -> DialogState {
 
 #[component]
 pub fn DialogHost() -> Element {
-    let mut dialog = use_dialog();
+    let dialog = use_dialog();
     let kind = *dialog.0.read();
 
     match kind {
         DialogKind::None => rsx! {},
         DialogKind::NewProject => rsx! {
-            Dialog {
-                title: "New Project",
-                on_close: move |_| dialog.0.set(DialogKind::None),
-                p { "This is where the new project form goes." }
-            }
+            CreateNewProjectDialog { }
+        },
+        DialogKind::OpenProject => rsx! {
+            OpenProjectDialog { }
         },
     }
 }
