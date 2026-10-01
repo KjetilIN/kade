@@ -1,0 +1,28 @@
+---
+name: issue-to-pr
+description: Branch naming, commit style and PR body template for agent-resolved issues.
+---
+
+# Issue to PR
+
+- Branch: `agent/issue-<n>`
+- Commits: short imperative subject (e.g. `Fix project name validation`), one logical change per commit; reference `#<n>` in the body.
+- PR body template:
+
+```
+## Summary
+<what changed and why>
+
+## New dependencies
+<none, or: crate name + why it was needed for this task>
+
+## Verification
+<commands run and results>
+
+## Not verified
+<anything not checked; if a UI screenshot gets attached by CI, note that it's best-effort and still needs a human look>
+
+Closes #<n>
+```
+
+A CI step attempts to build the app and attach a UI screenshot to the PR after it's opened (best-effort, non-blocking) — don't claim visual verification yourself regardless of whether it succeeds.
