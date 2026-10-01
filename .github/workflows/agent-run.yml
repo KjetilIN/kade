@@ -142,9 +142,12 @@ jobs:
           # empirically as `opencode/issue<n>-<timestamp>`) regardless of what the
           # issue-to-pr skill says, since branch/PR creation happens in the action's
           # own plumbing, not via a bash command the agent runs. Match on prefix.
-          # shellcheck disable=SC2016  # $p is a jq --arg variable, not a shell expansion
+          # `gh --jq` takes a single filter string, not a full jq CLI (no --arg
+          # support - confirmed from a real failure: "unknown arguments"), so
+          # interpolate via the shell instead.
+          prefix="opencode/issue${ISSUE}-"
           match=$(gh pr list --state open --json number,headRefName \
-            --jq --arg p "opencode/issue${ISSUE}-" '[.[] | select(.headRefName | startswith($p))][0]')
+            --jq "[.[] | select(.headRefName | startswith(\"${prefix}\"))][0]")
           number=$(echo "$match" | jq -r '.number // empty')
           branch=$(echo "$match" | jq -r '.headRefName // empty')
           echo "number=$number" >> "$GITHUB_OUTPUT"

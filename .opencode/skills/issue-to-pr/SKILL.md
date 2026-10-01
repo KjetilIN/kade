@@ -21,8 +21,8 @@ description: Branch naming, commit style and PR body template for agent-resolved
 
 ## Not verified
 <anything not checked; if a UI screenshot gets attached by CI, note that it's best-effort and still needs a human look>
-
-Closes #<n>
 ```
+
+Don't add a `Closes #<n>` line yourself — the surrounding GitHub action appends one automatically (confirmed from real runs: every PR body got it twice before this note existed).
 
 A CI step attempts to build the app and attach a UI screenshot to the PR after it's opened (best-effort, non-blocking) — don't claim visual verification yourself regardless of whether it succeeds.
