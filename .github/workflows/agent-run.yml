@@ -51,13 +51,19 @@ jobs:
           pick() {
             for m in $1; do
               id="${m#opencode-go/}"
-              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 \
+              resp=$(mktemp)
+              code=$(curl -s -o "$resp" -w '%{http_code}' --max-time 60 \
                 -X POST "$GO_ENDPOINT" \
                 -H "Authorization: Bearer $OPENCODE_API_KEY" \
                 -H "Content-Type: application/json" \
                 -d "{\"model\":\"$id\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}") || code=000
               echo "probe $m -> HTTP $code" >&2
-              if [ "$code" = "200" ]; then echo "$m"; return 0; fi
+              if [ "$code" = "200" ]; then rm -f "$resp"; echo "$m"; return 0; fi
+              # DEBUG: log the response body for any non-200 so we can see *why* it
+              # failed (quota vs a malformed request vs something else), not just the
+              # status code. Remove once the probe is confirmed working end to end.
+              echo "  response body: $(cat "$resp")" >&2
+              rm -f "$resp"
               # Quota status or any other failure: try the next candidate.
               if [ "$code" = "$QUOTA_STATUS" ]; then echo "quota exhausted for $m" >&2; fi
             done
