@@ -99,3 +99,21 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_str_round_trips_through_from_str_for_every_variant() {
+        for model in [InputModel::Sql, InputModel::Agent] {
+            assert_eq!(InputModel::from_str(model.as_str()), model);
+        }
+    }
+
+    #[test]
+    fn as_str_returns_expected_values() {
+        assert_eq!(InputModel::Sql.as_str(), "sql");
+        assert_eq!(InputModel::Agent.as_str(), "agent");
+    }
+}
