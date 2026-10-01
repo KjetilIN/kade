@@ -122,7 +122,68 @@ jobs:
           share: false
           prompt: |
             Resolve GitHub issue #${{ inputs.issue }} following the issue-to-pr skill.
-            Refuse and ask questions on anything needing UX, architecture or new dependencies.
+            Refuse and ask questions on anything needing UX, architecture, or a new
+            framework/major dependency. A small, clearly-justified dependency directly
+            needed for the task is fine as long as it's explained in the PR.
+
+      - name: Find the agent's PR
+        if: steps.probe.outputs.ok == 'true'
+        id: find_pr
+        run: |
+          branch="agent/issue-${ISSUE}"
+          number=$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Build and screenshot the app
+        id: screenshot
+        if: steps.probe.outputs.ok == 'true' && steps.find_pr.outputs.number != ''
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb imagemagick
+
+          git fetch origin "${{ steps.find_pr.outputs.branch }}"
+          git checkout "${{ steps.find_pr.outputs.branch }}"
+          cargo build
+
+          mkdir -p .github/agent-screenshots
+          shot=".github/agent-screenshots/issue-${ISSUE}.png"
+
+          # Best-effort: launch the desktop binary under a virtual display, give it a
+          # fixed few seconds to render (no window-ready detection yet), then capture
+          # the whole virtual screen. Non-blocking by design (continue-on-error above) —
+          # a failure here must never fail the agent run or block the PR.
+          xvfb-run -a --server-args="-screen 0 1280x800x24" bash -c "
+            ./target/debug/kade &
+            app_pid=\$!
+            sleep 6
+            import -window root '$shot'
+            kill \$app_pid 2>/dev/null || true
+          "
+
+          if [ -s "$shot" ]; then
+            git config user.name "opencode-agent"
+            git config user.email "noreply@opencode.ai"
+            git add "$shot"
+            git commit -m "ci: attach UI screenshot for review (#${ISSUE})"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
+            git push origin HEAD:"${{ steps.find_pr.outputs.branch }}"
+            echo "posted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Screenshot capture produced no file; skipping (best-effort, not fatal)." >&2
+            echo "posted=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Post screenshot comment
+        if: steps.probe.outputs.ok == 'true' && steps.screenshot.outputs.posted == 'true'
+        continue-on-error: true
+        run: |
+          raw_url="https://raw.githubusercontent.com/${GH_REPO}/${{ steps.find_pr.outputs.branch }}/.github/agent-screenshots/issue-${ISSUE}.png"
+          gh pr comment "${{ steps.find_pr.outputs.number }}" --body "### UI screenshot (best-effort, headless Xvfb capture)
+          ![screenshot]($raw_url)
+
+          This is a starting point, not verification — please look at the app yourself before merging."
 
       - name: Mark issue done
         if: success() && steps.probe.outputs.ok == 'true'
