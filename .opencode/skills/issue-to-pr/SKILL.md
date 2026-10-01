@@ -5,7 +5,7 @@ description: Branch naming, commit style and PR body template for agent-resolved
 
 # Issue to PR
 
-- Branch: `agent/issue-<n>`
+- Branch: created automatically by the surrounding GitHub action as `opencode/issue<n>-<timestamp>` — you have no bash permission to create branches yourself, so there's nothing to do here.
 - Commits: short imperative subject (e.g. `Fix project name validation`), one logical change per commit; reference `#<n>` in the body.
 - PR body template:
 

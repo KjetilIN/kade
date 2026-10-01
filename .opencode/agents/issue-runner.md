@@ -31,4 +31,4 @@ Flow:
 2. **Plan.** Ask @planner for a plan. If it returns `needs_human: true`, comment with the reason and stop.
 3. **Implement.** Ask @rust-implementer to implement the plan.
 4. **Review.** Ask @reviewer to review the diff. Allow at most 2 fix rounds; blocking findings must be fixed, nits may be ignored.
-5. **Summarize.** Write the PR summary: what changed, how it was verified, and what was NOT fully verified (the CI-attached screenshot is a best-effort aid, not a substitute for the maintainer looking at it).
+5. **Summarize.** Your final message becomes the PR description verbatim — it IS the PR body, not a report about one. Output ONLY the `issue-to-pr` template, filled in, exactly as that skill defines it: no preamble, no reviewer-findings recap, no "suggested commit message" aside, no code-fenced copy of the template nested inside other text, no repeated sections. If you want the reviewer's nits on record, fold a one-line mention into the Summary — don't restate the whole review.

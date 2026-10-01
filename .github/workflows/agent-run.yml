@@ -138,8 +138,15 @@ jobs:
         if: steps.probe.outputs.ok == 'true'
         id: find_pr
         run: |
-          branch="agent/issue-${ISSUE}"
-          number=$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')
+          # The opencode/github action names branches itself (undocumented; confirmed
+          # empirically as `opencode/issue<n>-<timestamp>`) regardless of what the
+          # issue-to-pr skill says, since branch/PR creation happens in the action's
+          # own plumbing, not via a bash command the agent runs. Match on prefix.
+          # shellcheck disable=SC2016  # $p is a jq --arg variable, not a shell expansion
+          match=$(gh pr list --state open --json number,headRefName \
+            --jq --arg p "opencode/issue${ISSUE}-" '[.[] | select(.headRefName | startswith($p))][0]')
+          number=$(echo "$match" | jq -r '.number // empty')
+          branch=$(echo "$match" | jq -r '.headRefName // empty')
           echo "number=$number" >> "$GITHUB_OUTPUT"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
