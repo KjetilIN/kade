@@ -49,6 +49,7 @@ pub struct ProjectStateManager {
 }
 
 impl ProjectStateManager {
+    #[allow(dead_code)]
     pub fn new() -> Self {
         Self {
             id_to_state: std::collections::HashMap::new(),
@@ -60,6 +61,7 @@ impl ProjectStateManager {
     pub fn get_project(&self, id: &str) -> Option<&ProjectState> {
         self.id_to_state.get(id)
     }
+    #[allow(dead_code)]
     pub fn remove_project(&mut self, id: &str) {
         self.id_to_state.remove(id);
     }

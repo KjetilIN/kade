@@ -49,6 +49,7 @@ fn connection_info_from_inputs(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_create_project(
     mut projects: Signal<ProjectStateManager>,
     name: String,
@@ -172,7 +173,7 @@ pub fn CreateNewProjectDialog() -> Element {
     // State management
     let project_name = use_signal(|| "".to_string());
     let description = use_signal(|| "".to_string());
-    let driver_type = use_signal(|| DatabaseDriverType::default());
+    let driver_type = use_signal(DatabaseDriverType::default);
     let host = use_signal(|| "".to_string());
     let port = use_signal(|| "".to_string());
     let username = use_signal(|| "".to_string());
