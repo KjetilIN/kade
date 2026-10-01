@@ -161,6 +161,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb imagemagick
 
+          # Authenticate before fetching, not just before pushing: the initial
+          # checkout used persist-credentials:false, and this repo is private,
+          # so an unauthenticated `git fetch` fails outright (confirmed from a
+          # real failure: "could not read Username for 'https://github.com'").
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
           git fetch origin "${{ steps.find_pr.outputs.branch }}"
           git checkout "${{ steps.find_pr.outputs.branch }}"
           cargo build
@@ -185,7 +190,6 @@ jobs:
             git config user.email "noreply@opencode.ai"
             git add "$shot"
             git commit -m "ci: attach UI screenshot for review (#${ISSUE})"
-            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
             git push origin HEAD:"${{ steps.find_pr.outputs.branch }}"
             echo "posted=true" >> "$GITHUB_OUTPUT"
           else
