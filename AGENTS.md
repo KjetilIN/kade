@@ -23,11 +23,17 @@ There are currently no tests; add one first when fixing a bug.
 
 ## Philosophy: small tasks only
 
-The maintainer writes most of the code. AI handles only small, well-scoped, low-judgment tasks. If an issue involves UX/design decisions, architecture, new dependencies, or is ambiguous: do not guess — ask specific questions and stop. Never add dependencies. Keep diffs minimal.
+The maintainer writes most of the code. AI handles only small, well-scoped, low-judgment tasks.
+
+**In scope:** lint/clippy fixes, unit tests, small UI tweaks (copy, spacing, a single component's behavior), bug fixes with a regression test.
+
+**Out of scope — ask specific questions and stop rather than guessing:** UX/design decisions, architecture changes, anything ambiguous. A small, clearly-justified dependency directly needed for the task is fine as long as the PR explains why; a new framework or major new capability is not — that's an architecture decision.
+
+Keep diffs minimal.
 
 ## Unverified UI
 
-Agents cannot see the rendered app. Any visual/UI change must be listed as **not verified** in the PR description.
+Agents cannot see the rendered app directly, but agent-run.yml makes a best-effort attempt to build and screenshot the app headlessly (Xvfb) and post the image on the PR. Treat it as a starting point, not proof — any visual/UI change must still be listed as **not fully verified** in the PR description, and you should look at it yourself before merging.
 
 ## More
 
