@@ -445,3 +445,90 @@ pub fn CreateNewProjectDialog() -> Element {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trims_host_username_and_port() {
+        let info = connection_info_from_inputs(
+            "  localhost  ".to_string(),
+            " 5433 ".to_string(),
+            "  postgres ".to_string(),
+            "password".to_string(),
+        );
+
+        assert_eq!(info.host, "localhost");
+        assert_eq!(info.port, 5433);
+        assert_eq!(info.username, "postgres");
+        assert_eq!(info.password, "password");
+    }
+
+    #[test]
+    fn does_not_trim_password() {
+        let info = connection_info_from_inputs(
+            "localhost".to_string(),
+            "5432".to_string(),
+            "postgres".to_string(),
+            "  secret  ".to_string(),
+        );
+
+        assert_eq!(info.password, "  secret  ");
+    }
+
+    #[test]
+    fn valid_port_passthrough() {
+        let info = connection_info_from_inputs(
+            "localhost".to_string(),
+            "5433".to_string(),
+            "postgres".to_string(),
+            "password".to_string(),
+        );
+
+        assert_eq!(info.port, 5433);
+    }
+
+    #[test]
+    fn non_numeric_port_defaults_to_5432() {
+        let info = connection_info_from_inputs(
+            "localhost".to_string(),
+            "abc".to_string(),
+            "postgres".to_string(),
+            "password".to_string(),
+        );
+
+        assert_eq!(info.port, 5432);
+    }
+
+    #[test]
+    fn empty_or_whitespace_port_defaults_to_5432() {
+        let empty = connection_info_from_inputs(
+            "localhost".to_string(),
+            "".to_string(),
+            "postgres".to_string(),
+            "password".to_string(),
+        );
+        assert_eq!(empty.port, 5432);
+
+        let whitespace = connection_info_from_inputs(
+            "localhost".to_string(),
+            "   ".to_string(),
+            "postgres".to_string(),
+            "password".to_string(),
+        );
+        assert_eq!(whitespace.port, 5432);
+    }
+
+    #[test]
+    fn out_of_range_port_defaults_to_5432() {
+        let info = connection_info_from_inputs(
+            "localhost".to_string(),
+            "99999".to_string(),
+            "postgres".to_string(),
+            "password".to_string(),
+        );
+
+        assert_eq!(info.port, 5432);
+    }
+}
