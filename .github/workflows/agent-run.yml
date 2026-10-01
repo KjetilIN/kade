@@ -56,6 +56,8 @@ jobs:
                 -X POST "$GO_ENDPOINT" \
                 -H "Authorization: Bearer $OPENCODE_API_KEY" \
                 -H "Content-Type: application/json" \
+                -H "User-Agent: kade-agent-pipeline/1.0" \
+                -H "x-opencode-session: kade-issue-${ISSUE}-run-${GITHUB_RUN_ID}" \
                 -d "{\"model\":\"$id\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}") || code=000
               echo "probe $m -> HTTP $code" >&2
               if [ "$code" = "200" ]; then rm -f "$resp"; echo "$m"; return 0; fi
