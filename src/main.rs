@@ -4,7 +4,7 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 
-use components::{DialogHost, DialogKind, DialogState};
+use components::{DialogHost, DialogKind, DialogState, LoadFailureBanner};
 use state::{Persistent, ProjectStateManager};
 use views::{Home, ProjectPage};
 
@@ -42,7 +42,9 @@ fn main() {
 #[component]
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
-    use_context_provider(|| Signal::new(ProjectStateManager::load()));
+    let (manager, load_failure) = ProjectStateManager::load();
+    use_context_provider(|| Signal::new(manager));
+    use_context_provider(|| Signal::new(load_failure));
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
@@ -56,6 +58,7 @@ fn App() -> Element {
 #[component]
 fn AppLayout() -> Element {
     rsx! {
+        LoadFailureBanner {}
         Outlet::<Route> {}
         DialogHost {}
     }
