@@ -4,8 +4,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+fn resolve_base_dir(home: Option<PathBuf>) -> PathBuf {
+    let root = match home {
+        Some(h) => h,
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    root.join(".kade")
+}
+
 fn base_dir() -> PathBuf {
-    dirs::home_dir().expect("no home dir").join(".kade")
+    resolve_base_dir(dirs::home_dir())
 }
 
 /// Ensures `dir` exists, then returns `dir.join(filename)`.
@@ -77,5 +85,22 @@ mod tests {
         let path = path_in(&dir, "projects.json"); // must not panic
         assert_eq!(path, dir.join("projects.json"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn uses_home_dir_when_available() {
+        let home = PathBuf::from("/home/testuser");
+        assert_eq!(resolve_base_dir(Some(home.clone())), home.join(".kade"));
+    }
+
+    #[test]
+    fn falls_back_to_current_dir_when_home_missing() {
+        // Regression test for issue #30: must not panic when home dir is missing
+        // (previously `.expect("no home dir")` panicked).
+        let resolved = resolve_base_dir(None);
+        let expected = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(".kade");
+        assert_eq!(resolved, expected);
     }
 }
