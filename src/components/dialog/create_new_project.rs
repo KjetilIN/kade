@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::components::dialog::host::use_dialog;
 use crate::components::dialog::host::DialogKind;
 use crate::components::dialog::Dialog;
+use crate::components::INPUT_CLASS;
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
 use crate::Route;
@@ -167,7 +168,6 @@ pub fn CreateNewProjectDialog() -> Element {
     let navigator = use_navigator();
 
     // class intputs
-    let input_class = "w-full rounded-md border border-foreground/20 bg-background px-3.5 py-2.5 text-sm text-foreground outline-none transition placeholder:text-foreground/50 focus:border-foreground/60 focus:ring-2 focus:ring-foreground/10";
     let label_class = "text-sm font-medium";
 
     // State management
@@ -248,7 +248,7 @@ pub fn CreateNewProjectDialog() -> Element {
                     }
                     input {
                         id: "project-name",
-                        class: input_class,
+                        class: INPUT_CLASS,
                         oninput: move |event| handle_project_name_input(project_name, event),
                         name: "name",
                         placeholder: "Enter a project name"
@@ -263,7 +263,7 @@ pub fn CreateNewProjectDialog() -> Element {
                     }
                     input {
                         id: "project-description",
-                        class: input_class,
+                        class: INPUT_CLASS,
                         name: "description",
                         placeholder: "Briefly describe the project",
                         oninput: move |event| handle_description_input(description, event)
@@ -283,7 +283,7 @@ pub fn CreateNewProjectDialog() -> Element {
                         }
                         select {
                             id: "db-driver",
-                            class: input_class,
+                            class: INPUT_CLASS,
                             style: "height: 42px;",
                             name: "db-driver",
                             value: driver_type().as_str(),
@@ -310,7 +310,7 @@ pub fn CreateNewProjectDialog() -> Element {
                             }
                             input {
                                 id: "db-host",
-                                class: input_class,
+                                class: INPUT_CLASS,
                                 name: "host",
                                 placeholder: "localhost",
                                 disabled: connection_status() == ConnectionStatus::Connecting,
@@ -328,7 +328,7 @@ pub fn CreateNewProjectDialog() -> Element {
                             }
                             input {
                                 id: "db-port",
-                                class: input_class,
+                                class: INPUT_CLASS,
                                 name: "port",
                                 r#type: "number",
                                 placeholder: "5432",
@@ -348,7 +348,7 @@ pub fn CreateNewProjectDialog() -> Element {
                         }
                         input {
                             id: "db-username",
-                            class: input_class,
+                            class: INPUT_CLASS,
                             name: "username",
                             autocomplete: "username",
                             placeholder: "Database username",
@@ -367,7 +367,7 @@ pub fn CreateNewProjectDialog() -> Element {
                         }
                         input {
                             id: "db-password",
-                            class: input_class,
+                            class: INPUT_CLASS,
                             name: "password",
                             r#type: "password",
                             autocomplete: "current-password",

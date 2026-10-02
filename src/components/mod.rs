@@ -15,3 +15,6 @@ pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
 
 mod input;
 pub use input::{InputModel, InputSection, InputSubmission};
+
+mod styles;
+pub use styles::INPUT_CLASS;

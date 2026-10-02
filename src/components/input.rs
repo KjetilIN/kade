@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 
+use crate::components::INPUT_CLASS;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputModel {
     Sql,
@@ -57,7 +59,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                 r#type: "text",
                 value: input_value(),
                 placeholder: "Ask Kade...",
-                class: "w-full rounded-md border border-foreground/20 bg-background px-3.5 py-2.5 text-sm text-foreground outline-none transition placeholder:text-foreground/50 focus:border-foreground/60 focus:ring-2 focus:ring-foreground/10",
+                class: INPUT_CLASS,
                 style: "min-width: 20rem; padding-right: 10rem;",
                 oninput: move |event| input_value.set(event.value()),
             }
