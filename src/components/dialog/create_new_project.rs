@@ -430,7 +430,7 @@ pub fn CreateNewProjectDialog() -> Element {
 
                 if let Some(error) = connection_error() {
                     p {
-                        class: "text-sm text-foreground/80",
+                        class: "text-sm text-error",
                         "{error}"
                     }
                 }
