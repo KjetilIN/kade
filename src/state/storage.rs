@@ -40,9 +40,18 @@ pub fn load<T: DeserializeOwned + Default>(filename: &str) -> T {
         .unwrap_or_default()
 }
 
+/// Persists `value` to `dir.join(filename)`. Errors are returned so tests can
+/// observe failures; callers decide whether to log or panic.
+fn save_in<T: Serialize>(dir: &Path, filename: &str, value: &T) -> std::io::Result<()> {
+    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
+    fs::write(path_in(dir, filename), json)
+}
+
+/// Saves `value` to the configured storage directory. Failures are surfaced on
+/// stderr and do not panic, matching the file's existing logging convention.
 pub fn save<T: Serialize>(filename: &str, value: &T) {
-    if let Ok(json) = serde_json::to_string_pretty(value) {
-        let _ = fs::write(path_for(filename), json);
+    if let Err(e) = save_in(&base_dir(), filename, value) {
+        eprintln!("kade: failed to save {filename}: {e}");
     }
 }
 
@@ -102,5 +111,50 @@ mod tests {
             .unwrap_or_else(|_| PathBuf::from("."))
             .join(".kade");
         assert_eq!(resolved, expected);
+    }
+
+    #[test]
+    fn save_in_writes_file_round_trip() {
+        let root = unique_temp_dir("save-ok");
+        let value = std::collections::BTreeMap::from([("alpha".to_string(), 1u32)]);
+
+        let result = save_in(&root, "projects.json", &value);
+        assert!(result.is_ok());
+
+        let json = fs::read_to_string(root.join("projects.json")).unwrap();
+        let parsed: std::collections::BTreeMap<String, u32> = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, value);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_in_write_failure_returns_err() {
+        // Regression test for issue #28: write failures must be reported, not
+        // silently discarded. Creating a directory at the target path forces
+        // fs::write to fail on every platform without relying on permissions.
+        let root = unique_temp_dir("save-write-fail");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(root.join("projects.json")).unwrap();
+        let value = std::collections::BTreeMap::from([("alpha".to_string(), 1u32)]);
+
+        let result = save_in(&root, "projects.json", &value);
+        assert!(result.is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_in_serialization_failure_returns_err() {
+        // Non-string map keys fail to serialize in serde_json. An empty map
+        // would not trigger this, so include at least one entry.
+        let root = unique_temp_dir("save-serde-fail");
+        let value = std::collections::HashMap::from([((42u32, 43u32), 1u32)]);
+
+        let result = save_in(&root, "x.json", &value);
+        assert!(result.is_err());
+        assert!(!root.join("x.json").exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
