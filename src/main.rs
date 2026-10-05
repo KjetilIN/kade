@@ -32,9 +32,15 @@ fn main() {
         .with_title("Kade")
         .with_inner_size(LogicalSize::new(1200.0, 800.0))
         .with_theme(Some(Theme::Dark));
-    let config = Config::new()
+    #[allow(unused_mut)]
+    let mut config = Config::new()
         .with_window(window)
         .with_background_color((0x10, 0x16, 0x13, 0xff));
+
+    #[cfg(feature = "e2e-testing")]
+    {
+        config = wdio_dioxus_embedded_driver::install(config);
+    }
 
     dioxus::LaunchBuilder::new().with_cfg(config).launch(App);
 }

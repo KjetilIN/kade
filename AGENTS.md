@@ -17,9 +17,8 @@ Minimal AI-assisted SQL client written in Rust with Dioxus 0.7 (desktop). Single
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
+npm run wdio   # E2E UI tests — see "End-to-end tests" below
 ```
-
-There are currently no tests; add one first when fixing a bug.
 
 ## Philosophy: small tasks only
 
@@ -33,10 +32,19 @@ Keep diffs minimal.
 
 ## Unverified UI
 
-Agents cannot see the rendered app directly, but agent-run.yml makes a best-effort attempt to build and screenshot the app headlessly (Xvfb) and post the image on the PR. Treat it as a starting point, not proof — any visual/UI change must still be listed as **not fully verified** in the PR description, and you should look at it yourself before merging.
+The E2E suite (below) verifies *behavior* — clicks, form state, navigation, query results — but not visual appearance. agent-run.yml also makes a best-effort attempt to build and screenshot the app headlessly (Xvfb) and post the image on the PR; treat that as a starting point, not proof. Any purely visual change (colors, spacing, layout polish) with no new E2E coverage must still be listed as **not fully verified** in the PR description, and you should look at it yourself before merging.
+
+## End-to-end tests
+
+**Any change under `src/components/**` or `src/views/**` needs a new or updated spec under
+`test/specs/`** — this is required by the `rust-verify` skill and checked by `@reviewer`,
+not by CI (CI's `e2e` job only fails the build if the `test/specs/` suite is removed
+entirely). Unless the change has no user-visible behavior (pure internal refactor), in
+which case say so in the PR instead. Conventions and gotchas: skill `ui-testing`.
 
 ## More
 
 - Dioxus API notes and repo conventions: skill `dioxus-patterns`
 - Verify loop: skill `rust-verify`
+- End-to-end UI test conventions: skill `ui-testing`
 - Branch/commit/PR format: skill `issue-to-pr`
