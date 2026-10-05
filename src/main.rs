@@ -4,7 +4,7 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 
-use components::{DialogHost, DialogKind, DialogState};
+use components::{DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState};
 use state::{Persistent, ProjectStateManager};
 use views::{Home, ProjectPage};
 
@@ -43,6 +43,7 @@ fn main() {
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
     use_context_provider(|| Signal::new(ProjectStateManager::load()));
+    use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
@@ -58,5 +59,6 @@ fn AppLayout() -> Element {
     rsx! {
         Outlet::<Route> {}
         DialogHost {}
+        ToastHost {}
     }
 }
