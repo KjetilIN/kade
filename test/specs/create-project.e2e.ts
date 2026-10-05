@@ -1,4 +1,4 @@
-import { expect, $ } from '@wdio/globals'
+import { expect, $, $$ } from '@wdio/globals'
 
 const testDb = {
     host: process.env.TEST_DB_HOST ?? '127.0.0.1',
@@ -19,6 +19,29 @@ async function fillConnection(host: string, port: string, username: string, pass
 }
 
 describe('Create New Project dialog', () => {
+    it('blocks Test connection with a toast naming missing host/username/password', async () => {
+        await openNewProjectDialog()
+        await $('#project-name').setValue('E2E Missing Fields')
+        // host/username/password deliberately left empty
+
+        await $('button=Test connection').click()
+
+        const toast = $('span*=Missing required fields')
+        await expect(toast).toBeDisplayed()
+        await expect(toast).toHaveText(/Missing required fields: Host, Username, Password/)
+        // Regression assertion: previously the click synchronously flipped the
+        // status to Connecting (then Failed) and attempted a connection with
+        // empty fields; with validation it must stay Not tested.
+        await expect($('span[aria-label="Not tested"]')).toBeDisplayed()
+
+        // Dismiss the toast first so the dialog close button is unambiguous
+        // for the remaining tests in this file. DialogHost renders before
+        // ToastHost, so the dialog's close button is the first match.
+        const closeButtons = $$('button=×')
+        await closeButtons[1].click()
+        await closeButtons[0].click()
+    })
+
     it('shows Connection failed and keeps Create project disabled for a bad connection', async () => {
         await openNewProjectDialog()
         await $('#project-name').setValue('E2E Should Not Be Created')

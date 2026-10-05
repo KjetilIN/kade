@@ -66,8 +66,7 @@ pub fn use_toast() -> ToastState {
 }
 
 impl ToastState {
-    /// Public API for surfacing errors; call sites land with follow-up issues — see #52.
-    #[allow(dead_code)]
+    /// Surface an error toast.
     pub fn error(&mut self, message: impl Into<String>) {
         self.push(ToastSeverity::Error, message);
     }
@@ -78,7 +77,6 @@ impl ToastState {
         self.push(ToastSeverity::Warning, message);
     }
 
-    #[allow(dead_code)]
     fn push(&mut self, severity: ToastSeverity, message: impl Into<String>) {
         let id = self
             .0
