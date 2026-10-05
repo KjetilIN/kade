@@ -53,7 +53,9 @@ describe('Create New Project dialog', () => {
         await $('button=Test connection').click()
 
         await expect($('span[aria-label="Connection failed"]')).toBeDisplayed()
-        await expect($('p*=Could not connect to database')).toBeDisplayed()
+        const errorMessage = $('p*=Could not connect to database')
+        await expect(errorMessage).toBeDisplayed()
+        await expect(errorMessage).toHaveElementClass('text-error')
         await expect($('button=Create project')).toBeDisabled()
 
         await $('button=×').click()
