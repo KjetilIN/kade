@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::components::dialog::host::use_dialog;
 use crate::components::dialog::host::DialogKind;
 use crate::components::dialog::Dialog;
+use crate::components::toast::use_toast;
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
 use crate::Route;
@@ -46,6 +47,21 @@ fn connection_info_from_inputs(
         port: port.trim().parse().unwrap_or(5432),
         username: username.trim().to_string(),
         password,
+    }
+}
+
+/// Returns a warning message when `port` is non-empty but cannot be parsed,
+/// i.e. when `connection_info_from_inputs` will silently substitute the default.
+/// An empty port is the deliberate "use the placeholder default" path, so it
+/// does not warn.
+fn invalid_port_warning(port: &str) -> Option<String> {
+    let port = port.trim();
+    if !port.is_empty() && port.parse::<u16>().is_err() {
+        Some(format!(
+            "Invalid port \"{port}\" — using default port 5432."
+        ))
+    } else {
+        None
     }
 }
 
@@ -163,6 +179,7 @@ fn handle_password_input(
 pub fn CreateNewProjectDialog() -> Element {
     // Get the dialog state
     let mut dialog = use_dialog();
+    let toast = use_toast();
     let projects = use_context::<Signal<ProjectStateManager>>();
     let navigator = use_navigator();
 
@@ -193,6 +210,7 @@ pub fn CreateNewProjectDialog() -> Element {
 
                     let mut connection_error = connection_error;
                     let mut connection_status = connection_status;
+                    let mut toast = toast;
 
                     if connection_status() != ConnectionStatus::Connected {
                         connection_error.set(Some(
@@ -210,6 +228,9 @@ pub fn CreateNewProjectDialog() -> Element {
                     let driver_type = driver_type();
                     let host = host();
                     let port = port();
+                    if let Some(message) = invalid_port_warning(&port) {
+                        toast.warning(message);
+                    }
                     let username = username();
                     let password = password();
 
@@ -387,10 +408,15 @@ pub fn CreateNewProjectDialog() -> Element {
                         class: "rounded-md border border-foreground/20 px-3 py-2 text-sm text-foreground transition",
                         disabled: connection_status() == ConnectionStatus::Connecting,
                         onclick: move |_| {
+                            let mut toast = toast;
+                            let port = port();
+                            if let Some(message) = invalid_port_warning(&port) {
+                                toast.warning(message);
+                            }
                             let driver_type = driver_type();
                             let connection_info = connection_info_from_inputs(
                                 host(),
-                                port(),
+                                port,
                                 username(),
                                 password(),
                             );
@@ -530,5 +556,28 @@ mod tests {
         );
 
         assert_eq!(info.port, 5432);
+    }
+
+    #[test]
+    fn invalid_port_warning_for_unparseable_non_empty_ports() {
+        for port in ["abc", "99999", "65536", "1.5", " 99999 "] {
+            let message = invalid_port_warning(port).expect("should warn");
+            assert!(message.contains("using default port 5432"), "{port}");
+        }
+        // The message names the offending (trimmed) value.
+        assert!(invalid_port_warning("99999").unwrap().contains("\"99999\""));
+    }
+
+    #[test]
+    fn invalid_port_warning_none_for_valid_ports() {
+        assert_eq!(invalid_port_warning("5433"), None);
+        assert_eq!(invalid_port_warning(" 5433 "), None); // trimmed valid
+        assert_eq!(invalid_port_warning("65535"), None); // max u16
+    }
+
+    #[test]
+    fn invalid_port_warning_none_for_empty_or_whitespace() {
+        assert_eq!(invalid_port_warning(""), None);
+        assert_eq!(invalid_port_warning("   "), None);
     }
 }

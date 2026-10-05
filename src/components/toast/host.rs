@@ -72,13 +72,11 @@ impl ToastState {
         self.push(ToastSeverity::Error, message);
     }
 
-    /// Public API for surfacing warnings; call sites land with follow-up issues — see #52.
-    #[allow(dead_code)]
+    /// Surface a non-fatal warning to the user.
     pub fn warning(&mut self, message: impl Into<String>) {
         self.push(ToastSeverity::Warning, message);
     }
 
-    #[allow(dead_code)]
     fn push(&mut self, severity: ToastSeverity, message: impl Into<String>) {
         let id = self
             .0

@@ -1,22 +1,5 @@
 import { expect, $ } from '@wdio/globals'
-
-const testDb = {
-    host: process.env.TEST_DB_HOST ?? '127.0.0.1',
-    port: String(process.env.TEST_DB_PORT ?? 5432),
-    username: process.env.TEST_DB_USER ?? 'kade',
-    password: process.env.TEST_DB_PASSWORD ?? 'kade_dev_password',
-}
-
-async function openNewProjectDialog() {
-    await $('button*=New Project').click()
-}
-
-async function fillConnection(host: string, port: string, username: string, password: string) {
-    await $('#db-host').setValue(host)
-    await $('#db-port').setValue(port)
-    await $('#db-username').setValue(username)
-    await $('#db-password').setValue(password)
-}
+import { fillConnection, openNewProjectDialog, testDb } from '../support/create-project.js'
 
 describe('Create New Project dialog', () => {
     it('shows Connection failed and keeps Create project disabled for a bad connection', async () => {
