@@ -1,12 +1,17 @@
 use dioxus::prelude::*;
 
+use crate::components::status_dot::{STATUS_DOT_COLOR_CONNECTED, STATUS_DOT_COLOR_INACTIVE};
+
 #[component]
 pub fn Nav(project_name: String, connected: bool) -> Element {
-    let dot_style = if connected {
-        "display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 9999px; background-color: #22c55e;"
+    let color = if connected {
+        STATUS_DOT_COLOR_CONNECTED
     } else {
-        "display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 9999px; background-color: #6b7280;"
+        STATUS_DOT_COLOR_INACTIVE
     };
+    let dot_style = format!(
+        "display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 9999px; background-color: {color};"
+    );
     let connection_label = if connected {
         "Connected"
     } else {

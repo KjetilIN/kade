@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::components::dialog::host::use_dialog;
 use crate::components::dialog::host::DialogKind;
 use crate::components::dialog::Dialog;
+use crate::components::status_dot::{STATUS_DOT_COLOR_CONNECTED, STATUS_DOT_COLOR_INACTIVE};
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
 use crate::Route;
@@ -16,13 +17,16 @@ enum ConnectionStatus {
 }
 
 impl ConnectionStatus {
-    fn dot_style(self) -> &'static str {
-        match self {
-            Self::NotTested => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #6b7280;",
-            Self::Connecting => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #eab308;",
-            Self::Connected => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #22c55e;",
-            Self::Failed => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #ef4444;",
-        }
+    fn dot_style(self) -> String {
+        let color = match self {
+            Self::NotTested => STATUS_DOT_COLOR_INACTIVE,
+            Self::Connecting => "#eab308",
+            Self::Connected => STATUS_DOT_COLOR_CONNECTED,
+            Self::Failed => "#ef4444",
+        };
+        format!(
+            "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: {color};"
+        )
     }
 
     fn label(self) -> &'static str {
@@ -530,5 +534,17 @@ mod tests {
         );
 
         assert_eq!(info.port, 5432);
+    }
+
+    #[test]
+    fn dot_styles_use_shared_colors() {
+        assert_eq!(
+            ConnectionStatus::Connected.dot_style(),
+            "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #22c55e;"
+        );
+        assert_eq!(
+            ConnectionStatus::NotTested.dot_style(),
+            "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #6b7280;"
+        );
     }
 }

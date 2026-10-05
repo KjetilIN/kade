@@ -19,3 +19,5 @@ pub use input::{InputModel, InputSection, InputSubmission};
 mod toast;
 #[allow(unused_imports)]
 pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
+
+pub(crate) mod status_dot;
