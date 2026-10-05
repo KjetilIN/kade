@@ -147,7 +147,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - name: Seed the test database
         # Service container volumes can't reference repo files (services
