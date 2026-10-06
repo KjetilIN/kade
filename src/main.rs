@@ -59,8 +59,15 @@ fn main() {
 #[component]
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
-    use_context_provider(|| Signal::new(ProjectStateManager::load()));
-    use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
+    let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
+    use_context_provider(|| {
+        let (manager, load_failure) = ProjectStateManager::load();
+        // Surface a bad projects.json at startup, before any save can overwrite it.
+        if let Some(failure) = load_failure {
+            toast.warning(failure.user_message());
+        }
+        Signal::new(manager)
+    });
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }

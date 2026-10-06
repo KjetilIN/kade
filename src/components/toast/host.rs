@@ -71,8 +71,7 @@ impl ToastState {
         self.push(ToastSeverity::Error, message);
     }
 
-    /// Public API for surfacing warnings; call sites land with follow-up issues — see #52.
-    #[allow(dead_code)]
+    /// Surface a warning toast.
     pub fn warning(&mut self, message: impl Into<String>) {
         self.push(ToastSeverity::Warning, message);
     }

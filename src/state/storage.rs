@@ -1,6 +1,7 @@
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
 };
 
@@ -33,11 +34,53 @@ fn path_for(filename: &str) -> PathBuf {
     path_in(&base_dir(), filename)
 }
 
-pub fn load<T: DeserializeOwned + Default>(filename: &str) -> T {
-    fs::read_to_string(path_for(filename))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadFailure {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl LoadFailure {
+    /// Text shown to the user when a saved file could not be loaded.
+    pub fn user_message(&self) -> String {
+        format!(
+            "Could not load saved projects from {}: {}. \
+             Kade started with an empty project list. The file on disk was left unchanged.",
+            self.path.display(),
+            self.message
+        )
+    }
+}
+
+fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
+    let contents = match fs::read_to_string(path) {
+        Ok(s) => s,
+        // Missing file = fresh install, not a failure.
+        Err(e) if e.kind() == ErrorKind::NotFound => return (T::default(), None),
+        Err(e) => {
+            return (
+                T::default(),
+                Some(LoadFailure {
+                    path: path.to_path_buf(),
+                    message: e.to_string(),
+                }),
+            )
+        }
+    };
+    match serde_json::from_str(&contents) {
+        Ok(value) => (value, None),
+        Err(e) => (
+            T::default(),
+            Some(LoadFailure {
+                path: path.to_path_buf(),
+                message: e.to_string(),
+            }),
+        ),
+    }
+}
+
+pub fn load<T: DeserializeOwned + Default>(filename: &str) -> (T, Option<LoadFailure>) {
+    load_from(&path_for(filename))
 }
 
 /// Persists `value` to `dir.join(filename)`. Errors are returned so tests can
@@ -58,6 +101,11 @@ pub fn save<T: Serialize>(filename: &str, value: &T) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let pid = std::process::id();
+        std::env::temp_dir().join(format!("kade-storage-test-{pid}-{tag}"))
+    }
 
     /// Unique temp subdirectory per test (parallel-test safe).
     fn unique_temp_dir(name: &str) -> PathBuf {
@@ -111,6 +159,83 @@ mod tests {
             .unwrap_or_else(|_| PathBuf::from("."))
             .join(".kade");
         assert_eq!(resolved, expected);
+    }
+
+    #[test]
+    fn missing_file_returns_default_without_failure() {
+        let dir = temp_dir("missing");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projects.json");
+
+        let (value, failure): (Vec<String>, _) = load_from(&path);
+
+        assert!(value.is_empty());
+        assert_eq!(failure, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_json_returns_default_with_failure_and_leaves_file_unchanged() {
+        let dir = temp_dir("corrupt");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projects.json");
+        let original = "{\"broken\": ";
+        fs::write(&path, original).unwrap();
+
+        let (value, failure): (Vec<String>, _) = load_from(&path);
+
+        assert!(value.is_empty());
+        let failure = failure.expect("expected a load failure");
+        assert_eq!(failure.path, path);
+        assert!(!failure.message.is_empty());
+        let on_disk = fs::read_to_string(&path).unwrap();
+        assert_eq!(on_disk, original);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_file_returns_default_with_failure() {
+        let dir = temp_dir("empty");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projects.json");
+        fs::write(&path, "").unwrap();
+
+        let (value, failure): (Vec<String>, _) = load_from(&path);
+
+        assert!(value.is_empty());
+        assert!(failure.is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valid_json_returns_value_without_failure() {
+        let dir = temp_dir("valid");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projects.json");
+        fs::write(&path, "[\"alpha\",\"beta\"]").unwrap();
+
+        let (value, failure): (Vec<String>, _) = load_from(&path);
+
+        assert_eq!(value, vec!["alpha".to_string(), "beta".to_string()]);
+        assert_eq!(failure, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn user_message_includes_path_error_and_reassurance() {
+        let failure = LoadFailure {
+            path: PathBuf::from("/home/user/.kade/projects.json"),
+            message: "expected value at line 1 column 1".to_string(),
+        };
+        let message = failure.user_message();
+        assert!(message.contains("/home/user/.kade/projects.json"));
+        assert!(message.contains("expected value at line 1 column 1"));
+        assert!(message.contains("empty project list"));
+        assert!(message.contains("left unchanged"));
     }
 
     #[test]
