@@ -101,11 +101,76 @@ jobs:
           tool: dioxus-cli@0.7.1
       - run: dx build --platform desktop
 
+  e2e:
+    name: E2E UI tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kade
+          POSTGRES_PASSWORD: kade_dev_password
+          POSTGRES_DB: kade
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kade -d kade"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require the E2E test suite to exist
+        run: |
+          if [ -z "$(ls test/specs/*.e2e.ts 2>/dev/null)" ]; then
+            echo "test/specs/ has no *.e2e.ts files — the E2E suite must not be removed." >&2
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            lld \
+            xvfb \
+            postgresql-client
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Seed the test database
+        # Service container volumes can't reference repo files (services
+        # start before checkout), so apply docker/init/*.sql by hand instead
+        # of mounting it as docker-entrypoint-initdb.d like docker-compose does.
+        env:
+          PGPASSWORD: kade_dev_password
+        run: |
+          for f in docker/init/*.sql; do
+            psql -h 127.0.0.1 -U kade -d kade -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Build desktop app with the E2E testing bridge
+        run: cargo build --features e2e-testing
+      - name: Run E2E tests
+        run: xvfb-run -a npm run wdio
+
   # Single stable check name to require in branch protection.
   ci-success:
     name: CI success
     if: always()
-    needs: [fmt, clippy, test, build]
+    needs: [fmt, clippy, test, build, e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Verify all jobs passed

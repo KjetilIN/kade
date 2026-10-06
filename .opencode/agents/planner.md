@@ -11,7 +11,7 @@ Produce a plan for the given issue. Output exactly:
 
 - **Files to touch**
 - **Ordered steps**
-- **Test plan** (failing test first for bugs; a unit test for any other testable logic change; say so explicitly if nothing is testable, e.g. pure UI)
+- **Test plan** (failing test first for bugs; a unit test for any other testable logic change; for anything touching `src/components/**` or `src/views/**`, a WebdriverIO E2E spec under `test/specs/` covering the user-visible behavior — see AGENTS.md's `End-to-end tests` section; say so explicitly only when there's truly no user-visible behavior to cover, e.g. a pure internal refactor)
 - **New dependencies** (none, or: crate name + one-line justification for why it's needed for this task)
 - **Risks**
 - **needs_human:** `true` or `false`, with a reason

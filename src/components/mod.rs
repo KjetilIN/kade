@@ -1,9 +1,6 @@
 mod hero;
 pub use hero::Hero;
 
-mod load_failure_banner;
-pub use load_failure_banner::LoadFailureBanner;
-
 mod nav;
 pub use nav::Nav;
 
@@ -18,3 +15,7 @@ pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
 
 mod input;
 pub use input::{InputModel, InputSection, InputSubmission};
+
+mod toast;
+#[allow(unused_imports)]
+pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
