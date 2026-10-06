@@ -4,6 +4,7 @@ use crate::components::dialog::host::use_dialog;
 use crate::components::dialog::host::DialogKind;
 use crate::components::dialog::Dialog;
 use crate::components::status_dot::{STATUS_DOT_COLOR_CONNECTED, STATUS_DOT_COLOR_INACTIVE};
+use crate::components::use_toast;
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
 use crate::Route;
@@ -50,6 +51,25 @@ fn connection_info_from_inputs(
         port: port.trim().parse().unwrap_or(5432),
         username: username.trim().to_string(),
         password,
+    }
+}
+
+fn missing_connection_fields(host: &str, username: &str, password: &str) -> Option<String> {
+    let mut missing = Vec::new();
+    if host.trim().is_empty() {
+        missing.push("Host");
+    }
+    if username.trim().is_empty() {
+        missing.push("Username");
+    }
+    if password.is_empty() {
+        missing.push("Password");
+    }
+
+    match missing.as_slice() {
+        [] => None,
+        [field] => Some(format!("Missing required field: {field}")),
+        fields => Some(format!("Missing required fields: {}", fields.join(", "))),
     }
 }
 
@@ -167,6 +187,7 @@ fn handle_password_input(
 pub fn CreateNewProjectDialog() -> Element {
     // Get the dialog state
     let mut dialog = use_dialog();
+    let toast = use_toast();
     let projects = use_context::<Signal<ProjectStateManager>>();
     let navigator = use_navigator();
 
@@ -197,6 +218,14 @@ pub fn CreateNewProjectDialog() -> Element {
 
                     let mut connection_error = connection_error;
                     let mut connection_status = connection_status;
+                    let mut toast = toast;
+
+                    if let Some(message) =
+                        missing_connection_fields(&host(), &username(), &password())
+                    {
+                        toast.error(message);
+                        return;
+                    }
 
                     if connection_status() != ConnectionStatus::Connected {
                         connection_error.set(Some(
@@ -391,6 +420,14 @@ pub fn CreateNewProjectDialog() -> Element {
                         class: "rounded-md border border-foreground/20 px-3 py-2 text-sm text-foreground transition",
                         disabled: connection_status() == ConnectionStatus::Connecting,
                         onclick: move |_| {
+                            let mut toast = toast;
+                            if let Some(message) =
+                                missing_connection_fields(&host(), &username(), &password())
+                            {
+                                toast.error(message);
+                                return;
+                            }
+
                             let driver_type = driver_type();
                             let connection_info = connection_info_from_inputs(
                                 host(),
@@ -434,7 +471,7 @@ pub fn CreateNewProjectDialog() -> Element {
 
                 if let Some(error) = connection_error() {
                     p {
-                        class: "text-sm text-foreground/80",
+                        class: "text-sm text-error",
                         "{error}"
                     }
                 }
@@ -545,6 +582,54 @@ mod tests {
         assert_eq!(
             ConnectionStatus::NotTested.dot_style(),
             "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #6b7280;"
+        );
+    }
+
+    #[test]
+    fn missing_connection_fields_all_empty() {
+        assert_eq!(
+            missing_connection_fields("", "", ""),
+            Some("Missing required fields: Host, Username, Password".to_string())
+        );
+    }
+
+    #[test]
+    fn missing_connection_fields_host_filled_only() {
+        assert_eq!(
+            missing_connection_fields("localhost", "", ""),
+            Some("Missing required fields: Username, Password".to_string())
+        );
+    }
+
+    #[test]
+    fn missing_connection_fields_trims_host_and_username() {
+        assert_eq!(
+            missing_connection_fields("   ", "   ", "password"),
+            Some("Missing required fields: Host, Username".to_string())
+        );
+    }
+
+    #[test]
+    fn missing_connection_fields_does_not_trim_password() {
+        assert_eq!(
+            missing_connection_fields("localhost", "postgres", "  "),
+            None
+        );
+    }
+
+    #[test]
+    fn missing_connection_fields_one_missing() {
+        assert_eq!(
+            missing_connection_fields("localhost", "postgres", ""),
+            Some("Missing required field: Password".to_string())
+        );
+    }
+
+    #[test]
+    fn missing_connection_fields_all_filled() {
+        assert_eq!(
+            missing_connection_fields("localhost", "postgres", "secret"),
+            None
         );
     }
 }

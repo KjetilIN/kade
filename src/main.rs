@@ -1,5 +1,9 @@
 use dioxus::desktop::{
-    tao::{dpi::LogicalSize, window::Theme},
+    icon_from_memory,
+    tao::{
+        dpi::LogicalSize,
+        window::{Icon, Theme},
+    },
     Config, WindowBuilder,
 };
 use dioxus::prelude::*;
@@ -27,15 +31,22 @@ const FAVICON: Asset = asset!("/assets/favicon.ico");
 const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
+/// Window/taskbar icon (256×256), embedded at compile time.
+const APP_ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
+
 fn main() {
     let window = WindowBuilder::new()
         .with_title("Kade")
         .with_inner_size(LogicalSize::new(1200.0, 800.0))
         .with_theme(Some(Theme::Dark));
-    #[allow(unused_mut)]
     let mut config = Config::new()
         .with_window(window)
         .with_background_color((0x10, 0x16, 0x13, 0xff));
+
+    // Replace the default Dioxus logo with the kade mark (falls back silently if decoding fails).
+    if let Ok(icon) = icon_from_memory::<Icon>(APP_ICON) {
+        config = config.with_icon(icon);
+    }
 
     #[cfg(feature = "e2e-testing")]
     {
@@ -48,8 +59,15 @@ fn main() {
 #[component]
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
-    use_context_provider(|| Signal::new(ProjectStateManager::load()));
-    use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
+    let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
+    use_context_provider(|| {
+        let (manager, load_failure) = ProjectStateManager::load();
+        // Surface a bad projects.json at startup, before any save can overwrite it.
+        if let Some(failure) = load_failure {
+            toast.warning(failure.user_message());
+        }
+        Signal::new(manager)
+    });
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
