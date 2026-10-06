@@ -9,6 +9,8 @@ pub struct ConnectionInfo {
     pub port: u16,
     pub username: String,
     pub password: String,
+    #[serde(default)]
+    pub database: String,
 }
 
 impl ConnectionInfo {
@@ -23,6 +25,9 @@ impl ConnectionInfo {
             .map_err(|_| sqlx::Error::InvalidArgument("invalid database username".to_string()))?;
         url.set_password(Some(&self.password))
             .map_err(|_| sqlx::Error::InvalidArgument("invalid database password".to_string()))?;
+        if !self.database.is_empty() {
+            url.set_path(&format!("/{}", self.database));
+        }
 
         Ok(url.to_string())
     }
@@ -97,6 +102,10 @@ impl SqlDriver {
         }
     }
 
+    pub fn database_name(&self) -> &str {
+        &self.connection_info.database
+    }
+
     pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
         if self.is_connected() {
             return Ok(());
@@ -130,6 +139,38 @@ mod tests {
     #[test]
     fn scheme_returns_postgres_for_postgres_variant() {
         assert_eq!(DatabaseDriverType::Postgres.scheme(), "postgres");
+    }
+
+    #[test]
+    fn connection_string_includes_database_path_when_set() {
+        let info = ConnectionInfo {
+            host: "localhost".to_string(),
+            port: 5432,
+            username: "postgres".to_string(),
+            password: "password".to_string(),
+            database: "orders_db".to_string(),
+        };
+
+        let connection_string = info
+            .connection_string(DatabaseDriverType::Postgres)
+            .unwrap();
+        assert!(connection_string.ends_with("/orders_db"));
+    }
+
+    #[test]
+    fn connection_string_omits_path_when_database_empty() {
+        let info = ConnectionInfo {
+            host: "localhost".to_string(),
+            port: 5432,
+            username: "postgres".to_string(),
+            password: "password".to_string(),
+            database: "".to_string(),
+        };
+
+        let connection_string = info
+            .connection_string(DatabaseDriverType::Postgres)
+            .unwrap();
+        assert!(connection_string.ends_with(":5432"));
     }
 
     #[test]

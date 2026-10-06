@@ -1,0 +1,169 @@
+use dioxus::prelude::*;
+
+/// Outline hexagon brand mark. Reused for the Welcome hero, the Workspace
+/// top-bar brand, and the Agent tab icon in the view switcher (same mark,
+/// smaller) — deliberately one shared icon rather than near-duplicates.
+#[component]
+pub fn HexagonMark(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.5",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M12 2 21 7 21 17 12 22 3 17 3 7Z" }
+        }
+    }
+}
+
+/// 2x2 grid — the Query tab icon in the workspace view switcher.
+#[component]
+pub fn IconGrid(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            rect { x: "3", y: "3", width: "8", height: "8", rx: "1.5" }
+            rect { x: "13", y: "3", width: "8", height: "8", rx: "1.5" }
+            rect { x: "3", y: "13", width: "8", height: "8", rx: "1.5" }
+            rect { x: "13", y: "13", width: "8", height: "8", rx: "1.5" }
+        }
+    }
+}
+
+/// Filled circle with a literal white X — error toast icon. The white stroke
+/// is a hardcoded contrast mark inside the icon, not a themeable surface.
+#[component]
+pub fn IconErrorCircle(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "currentColor",
+            circle { cx: "12", cy: "12", r: "10" }
+            path {
+                stroke: "#fff",
+                stroke_width: "2",
+                stroke_linecap: "round",
+                d: "M8.5 8.5 15.5 15.5M15.5 8.5 8.5 15.5",
+            }
+        }
+    }
+}
+
+/// Unfilled outline triangle + exclamation — warning toast icon. Deliberately
+/// unfilled so it reads as visually distinct from the filled error icon.
+#[component]
+pub fn IconWarningTriangle(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M12 2 22 20H2Z" }
+            path { d: "M12 9v4" }
+            path { d: "M12 16.5h.01" }
+        }
+    }
+}
+
+/// Eye outline — "show password".
+#[component]
+pub fn IconEyeOpen(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" }
+            circle { cx: "12", cy: "12", r: "3" }
+        }
+    }
+}
+
+/// Eye outline with a slash through it — "hide password".
+#[component]
+pub fn IconEyeOff(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" }
+            circle { cx: "12", cy: "12", r: "3" }
+            path { d: "M2 2 22 22" }
+        }
+    }
+}
+
+/// Plus-in-circle — the Welcome screen's "New project" row.
+#[component]
+pub fn IconPlus(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            circle { cx: "12", cy: "12", r: "9" }
+            path { d: "M12 8v8M8 12h8" }
+        }
+    }
+}
+
+/// Folder outline — the Welcome screen's "Open project" row.
+#[component]
+pub fn IconFolder(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z" }
+        }
+    }
+}
+
+/// Single checkmark stroke — the dialog's inline "Connected" success state.
+#[component]
+pub fn IconCheck(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M20 6 9 17l-5-5" }
+        }
+    }
+}

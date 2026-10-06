@@ -5,7 +5,7 @@ mod nav;
 pub use nav::Nav;
 
 mod output_canvas;
-pub use output_canvas::{OutputCanvas, QueryOutput};
+pub use output_canvas::{OutputCanvas, QueryOutput, QueryStats};
 
 mod project_options;
 pub use project_options::ProjectOptions;
@@ -19,3 +19,9 @@ pub use input::{InputModel, InputSection, InputSubmission};
 mod toast;
 #[allow(unused_imports)]
 pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
+
+mod icons;
+pub use icons::{
+    HexagonMark, IconCheck, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid,
+    IconPlus, IconWarningTriangle,
+};
