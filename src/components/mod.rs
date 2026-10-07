@@ -11,7 +11,7 @@ mod project_options;
 pub use project_options::ProjectOptions;
 
 mod dialog;
-pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
+pub use dialog::{use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState};
 
 mod input;
 pub use input::{InputModel, InputSection, InputSubmission};

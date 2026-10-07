@@ -7,5 +7,8 @@ pub use create_new_project::CreateNewProjectDialog;
 mod open_project;
 pub use open_project::OpenProjectDialog;
 
+mod delete_project;
+pub use delete_project::DeleteProjectDialog;
+
 mod host;
 pub use host::{use_dialog, DialogHost, DialogKind, DialogState};

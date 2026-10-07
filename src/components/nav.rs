@@ -2,7 +2,12 @@ use crate::components::HexagonMark;
 use dioxus::prelude::*;
 
 #[component]
-pub fn Nav(project_name: String, connected: bool, database_name: String) -> Element {
+pub fn Nav(
+    project_name: String,
+    connected: bool,
+    database_name: String,
+    on_delete: EventHandler<()>,
+) -> Element {
     let connection_label = if connected {
         "Connected"
     } else {
@@ -40,6 +45,12 @@ pub fn Nav(project_name: String, connected: bool, database_name: String) -> Elem
                 } else {
                     "Disconnected"
                 }
+            }
+            button {
+                id: "delete-project",
+                class: "rounded-[6px] border border-border px-2.5 py-1 text-xs text-fg-muted transition hover:border-error-border hover:text-error",
+                onclick: move |_| on_delete.call(()),
+                "Delete"
             }
         }
     }

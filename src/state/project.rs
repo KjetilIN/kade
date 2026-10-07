@@ -70,6 +70,16 @@ impl ProjectStateManager {
     pub fn remove_project(&mut self, id: &str) {
         self.id_to_state.remove(id);
     }
+    /// Deletes the project's folder on disk, then forgets it in memory.
+    /// On a disk error the project is kept so the UI stays consistent.
+    pub fn delete_project(&mut self, id: &str) -> std::io::Result<()> {
+        self.delete_project_in(&storage::base_dir(), id)
+    }
+    fn delete_project_in(&mut self, base: &Path, id: &str) -> std::io::Result<()> {
+        storage::delete_project_in(base, id)?;
+        self.id_to_state.remove(id);
+        Ok(())
+    }
     pub fn update_project(&mut self, id: &str, project: ProjectState) {
         self.id_to_state.insert(id.to_string(), project);
     }
@@ -216,6 +226,35 @@ mod tests {
         manager.remove_project("a");
         assert!(manager.get_project("a").is_none());
         assert_eq!(manager.list_projects().len(), 1);
+    }
+
+    #[test]
+    fn delete_project_removes_folder_and_memory_entry() {
+        let base = unique_temp_dir("delete");
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("p1", "One"));
+        manager.add_project(project("p2", "Two"));
+        manager.save_to(&base);
+
+        manager.delete_project_in(&base, "p1").unwrap();
+
+        assert!(manager.get_project("p1").is_none());
+        assert!(!storage::project_dir(&base, "p1").exists());
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+        assert!(failures.is_empty());
+        assert_eq!(loaded.list_projects().len(), 1);
+        assert!(loaded.get_project("p2").is_some());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_project_with_invalid_id_keeps_state() {
+        let base = unique_temp_dir("delete-bad");
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("../escape", "Evil"));
+
+        assert!(manager.delete_project_in(&base, "../escape").is_err());
+        assert!(manager.get_project("../escape").is_some());
     }
 
     #[test]
