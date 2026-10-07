@@ -1,25 +1,60 @@
 use dioxus::prelude::*;
 
+const SQL_KEYWORDS: &[&str] = &[
+    "SELECT",
+    "FROM",
+    "WHERE",
+    "INSERT",
+    "INTO",
+    "VALUES",
+    "UPDATE",
+    "SET",
+    "DELETE",
+    "JOIN",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "OUTER",
+    "ON",
+    "AND",
+    "OR",
+    "NOT",
+    "NULL",
+    "AS",
+    "GROUP",
+    "BY",
+    "ORDER",
+    "LIMIT",
+    "OFFSET",
+    "DISTINCT",
+    "HAVING",
+    "UNION",
+    "CASE",
+    "WHEN",
+    "THEN",
+    "ELSE",
+    "END",
+    "IN",
+    "EXISTS",
+    "LIKE",
+    "BETWEEN",
+    "IS",
+    "CREATE",
+    "TABLE",
+    "DROP",
+    "ALTER",
+    "INDEX",
+    "DEFAULT",
+    "PRIMARY",
+    "KEY",
+    "REFERENCES",
+    "WITH",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputModel {
     Sql,
     Agent,
-}
-
-impl InputModel {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Sql => "sql",
-            Self::Agent => "agent",
-        }
-    }
-
-    fn from_str(value: &str) -> Self {
-        match value {
-            "agent" => Self::Agent,
-            _ => Self::Sql,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,92 +63,159 @@ pub struct InputSubmission {
     pub model: InputModel,
 }
 
+fn modifier_label(is_macos: bool) -> &'static str {
+    if is_macos {
+        "⌘"
+    } else {
+        "Ctrl"
+    }
+}
+
+/// Splits `text` into runs that reconstruct it exactly when concatenated,
+/// tagging each run as a SQL keyword (case-insensitive) or not, so the
+/// backdrop can color keywords without altering the underlying text.
+fn highlighted_segments(text: &str) -> Vec<(String, bool)> {
+    let mut segments = Vec::new();
+    let mut current = String::new();
+    let mut current_is_word = false;
+
+    for ch in text.chars() {
+        let is_word_char = ch.is_alphabetic();
+        if !current.is_empty() && is_word_char != current_is_word {
+            segments.push((std::mem::take(&mut current), current_is_word));
+        }
+        current_is_word = is_word_char;
+        current.push(ch);
+    }
+    if !current.is_empty() {
+        segments.push((current, current_is_word));
+    }
+
+    segments
+        .into_iter()
+        .map(|(text, is_word)| {
+            let is_keyword = is_word
+                && SQL_KEYWORDS
+                    .iter()
+                    .any(|keyword| keyword.eq_ignore_ascii_case(&text));
+            (text, is_keyword)
+        })
+        .collect()
+}
+
+fn submit_current_input(
+    mut input_value: Signal<String>,
+    model: InputModel,
+    on_submit: Option<EventHandler<InputSubmission>>,
+) {
+    let value = input_value().trim().to_string();
+    if value.is_empty() {
+        return;
+    }
+
+    if let Some(handler) = on_submit.as_ref() {
+        handler.call(InputSubmission { value, model });
+    }
+
+    input_value.set(String::new());
+}
+
 #[component]
 pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element {
     let mut input_value = use_signal(String::new);
     let mut model = use_signal(|| InputModel::Sql);
+    let mut scroll_top = use_signal(|| 0.0_f64);
+
+    let modifier = modifier_label(cfg!(target_os = "macos"));
+    let line_count = input_value().matches('\n').count() + 1;
+    let segments = highlighted_segments(&input_value());
+    let gutter_offset = format!("transform: translateY(-{}px);", scroll_top());
 
     rsx! {
         form {
-            style: "position: relative; flex-shrink: 0; width: 100%; padding: 1rem;",
+            class: "flex flex-shrink-0 flex-col border-t border-border bg-surface",
             onsubmit: move |event| {
                 event.prevent_default();
-
-                let value = input_value().trim().to_string();
-                if value.is_empty() {
-                    return;
-                }
-
-                if let Some(handler) = on_submit.as_ref() {
-                    handler.call(InputSubmission {
-                        value,
-                        model: model(),
-                    });
-                }
-
-                input_value.set(String::new());
+                submit_current_input(input_value, model(), on_submit);
             },
-            input {
-                r#type: "text",
-                value: input_value(),
-                placeholder: "Ask Kade...",
-                class: "w-full rounded-md border border-foreground/20 bg-background px-3.5 py-2.5 text-sm text-foreground outline-none transition placeholder:text-foreground/50 focus:border-foreground/60 focus:ring-2 focus:ring-foreground/10",
-                style: "min-width: 20rem; padding-right: 10rem;",
-                oninput: move |event| input_value.set(event.value()),
-            }
             div {
-                style: "position: absolute; right: 1.5rem; bottom: 1.5rem; display: flex; align-items: center; gap: 0.5rem;",
-                select {
-                    value: model().as_str(),
-                    aria_label: "Model",
-                    style: "border: 1px solid color-mix(in srgb, var(--color-foreground) 20%, transparent); border-radius: 0.375rem; background: var(--color-background); color: var(--color-foreground); font-size: 0.75rem; outline: none; padding: 0.25rem 0.5rem;",
-                    oninput: move |event| model.set(InputModel::from_str(&event.value())),
-                    option {
-                        value: "sql",
-                        "sql"
+                class: "flex items-center gap-3 px-3 py-2",
+                div {
+                    id: "mode-pill",
+                    class: "flex items-center gap-0.5 rounded-[6px] border border-border bg-bg p-0.5",
+                    button {
+                        r#type: "button",
+                        class: if model() == InputModel::Sql { "rounded-[4px] bg-surface px-2.5 py-1 text-xs font-medium text-fg" } else { "rounded-[4px] px-2.5 py-1 text-xs text-fg-muted" },
+                        onclick: move |_| model.set(InputModel::Sql),
+                        "SQL"
                     }
-                    option {
-                        value: "agent",
-                        "agent"
+                    button {
+                        r#type: "button",
+                        class: if model() == InputModel::Agent { "rounded-[4px] bg-surface px-2.5 py-1 text-xs font-medium text-fg" } else { "rounded-[4px] px-2.5 py-1 text-xs text-fg-muted" },
+                        onclick: move |_| model.set(InputModel::Agent),
+                        "Agent"
                     }
                 }
+                div { class: "flex-1 text-center text-xs text-fg-faint", "Active query" }
                 button {
                     r#type: "submit",
-                    aria_label: "Send input",
-                    title: "Send",
-                    style: "display: flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border: 1px solid color-mix(in srgb, var(--color-foreground) 20%, transparent); border-radius: 0.375rem; background: transparent; color: var(--color-foreground); cursor: pointer;",
-                    svg {
-                        width: "14",
-                        height: "14",
-                        view_box: "0 0 24 24",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        path { d: "m22 2-7 20-4-9-9-4Z" }
-                        path { d: "M22 2 11 13" }
+                    aria_label: "Run query",
+                    class: "flex items-center gap-1.5 rounded-[6px] border border-accent-border bg-accent px-3 py-1.5 text-xs font-medium text-bg transition hover:opacity-90",
+                    "Run"
+                    span { class: "font-mono text-[11px] opacity-70", "{modifier}⏎" }
+                }
+            }
+            if model() == InputModel::Sql {
+                div {
+                    class: "flex max-h-40 items-stretch gap-3 overflow-hidden px-3 pb-3 font-mono text-sm",
+                    div {
+                        class: "select-none overflow-hidden text-right text-fg-faint",
+                        style: "{gutter_offset}",
+                        for line in 1..=line_count {
+                            div { "{line}" }
+                        }
+                    }
+                    div {
+                        class: "relative flex-1",
+                        div {
+                            class: "pointer-events-none absolute inset-0 overflow-hidden whitespace-pre",
+                            style: "{gutter_offset}",
+                            for (text, is_keyword) in segments {
+                                span {
+                                    class: if is_keyword { "text-accent" } else { "text-fg" },
+                                    "{text}"
+                                }
+                            }
+                        }
+                        textarea {
+                            id: "sql-editor",
+                            class: "h-full w-full resize-none overflow-auto whitespace-pre bg-transparent text-transparent outline-none",
+                            style: "caret-color: var(--color-fg);",
+                            value: "{input_value}",
+                            placeholder: "Write a SQL query...",
+                            oninput: move |event| input_value.set(event.value()),
+                            onscroll: move |event| scroll_top.set(event.scroll_top()),
+                            onkeydown: move |event| {
+                                if event.key() == Key::Enter && (event.modifiers().meta() || event.modifiers().ctrl()) {
+                                    event.prevent_default();
+                                    submit_current_input(input_value, model(), on_submit);
+                                }
+                            },
+                        }
+                    }
+                }
+            } else {
+                div {
+                    class: "px-3 pb-3",
+                    input {
+                        r#type: "text",
+                        value: input_value(),
+                        placeholder: "Ask a follow-up…",
+                        class: "w-full rounded-[6px] border border-border bg-bg px-3.5 py-2.5 font-sans text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent-border focus:ring-2 focus:ring-accent/10",
+                        oninput: move |event| input_value.set(event.value()),
                     }
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn as_str_round_trips_through_from_str_for_every_variant() {
-        for model in [InputModel::Sql, InputModel::Agent] {
-            assert_eq!(InputModel::from_str(model.as_str()), model);
-        }
-    }
-
-    #[test]
-    fn as_str_returns_expected_values() {
-        assert_eq!(InputModel::Sql.as_str(), "sql");
-        assert_eq!(InputModel::Agent.as_str(), "agent");
     }
 }

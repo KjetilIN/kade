@@ -13,6 +13,7 @@ const testDb = {
     port: Number(process.env.TEST_DB_PORT ?? 5432),
     username: process.env.TEST_DB_USER ?? 'kade',
     password: process.env.TEST_DB_PASSWORD ?? 'kade_dev_password',
+    database: process.env.TEST_DB_NAME ?? 'kade',
 }
 
 function seedProjects() {

@@ -3,17 +3,17 @@ import { expect, browser, $ } from '@wdio/globals'
 // Regression coverage for the "always-mounted dialog backdrop silently
 // swallows every click" bug: an invisible, full-viewport `.fixed.inset-0.z-50`
 // overlay was kept mounted at all times (even with no dialog open) and ended
-// up intercepting clicks meant for the "Open Project"/"New Project" buttons.
+// up intercepting clicks meant for the "Open project"/"New project" buttons.
 // `DialogHost` now renders nothing at all while no dialog is open, so this
 // selector only ever exists in the DOM while a dialog is actually displayed.
 const dialogBackdrop = () => $('.fixed.inset-0.z-50')
-const dialogTitle = () => $('span.text-lg.font-bold')
-const openProjectButton = () => $('button*=Open Project')
-const newProjectButton = () => $('button*=New Project')
+const dialogTitle = () => $('span.font-display.font-bold')
+const openProjectButton = () => $('button*=Open project')
+const newProjectButton = () => $('button*=New project')
 
 describe('home screen', () => {
     it('renders the title and both project buttons', async () => {
-        await expect($('h1*=KADE')).toBeDisplayed()
+        await expect($('h1*=kade')).toBeDisplayed()
         await expect(openProjectButton()).toBeDisplayed()
         await expect(newProjectButton()).toBeDisplayed()
         await expect(dialogBackdrop()).not.toExist()
@@ -29,16 +29,15 @@ describe('home screen', () => {
         await expect(dialogBackdrop()).not.toExist()
     })
 
-    it('opens the New Project dialog with the expected form fields', async () => {
+    it('opens the New Connection dialog with the expected form fields', async () => {
         await newProjectButton().click()
 
         await expect(dialogBackdrop()).toBeDisplayed()
-        await expect(dialogTitle()).toHaveText('Create New Project')
+        await expect(dialogTitle()).toHaveText('New connection')
         await expect($('#project-name')).toExist()
-        await expect($('#project-description')).toExist()
-        await expect($('#db-driver')).toExist()
         await expect($('#db-host')).toExist()
         await expect($('#db-port')).toExist()
+        await expect($('#db-database')).toExist()
         await expect($('#db-username')).toExist()
         await expect($('#db-password')).toExist()
 
@@ -57,6 +56,6 @@ describe('home screen', () => {
 
         await newProjectButton().click()
         await expect(dialogBackdrop()).toBeDisplayed()
-        await expect(dialogTitle()).toHaveText('Create New Project')
+        await expect(dialogTitle()).toHaveText('New connection')
     })
 })

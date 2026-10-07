@@ -1,7 +1,61 @@
 @import "tailwindcss";
+@import "./assets/fonts.css";
 
 @theme {
+    /* legacy — unchanged, still load-bearing for nav.rs, input.rs,
+       output_canvas.rs, dialog/shell.rs, dialog/open_project.rs,
+       assets/styling/main.css */
     --color-background: #101613;
     --color-foreground: #dde6df;
-    --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    /* new semantic palette — exact values from the design spec */
+    --color-bg: #15140F;
+    --color-surface: #1E1C16;
+    --color-border: #332F24;
+    --color-fg: #EDE8DD;
+    --color-fg-muted: #B3AC9B;
+    --color-fg-faint: #726C5C;
+    --color-accent: #E8A33D;
+    --color-accent-border: #4A4432;
+    --color-success: #7FA876;
+    --color-success-border: #3B4E35;
+    --color-error: #C9634A;
+    --color-error-border: #6B3A2C;
+    --color-steel: #5B8AA6;
+    --color-backdrop: #0A0906; /* rgb(10,9,6) — modal overlay base, used as bg-backdrop/72 */
+
+    --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "Space Mono", "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Tailwind v4 does not generate custom keyframe utilities from @theme tokens —
+   these must be hand-authored or toast enter/exit silently has no effect. */
+@layer utilities {
+    @keyframes toast-in {
+        from {
+            opacity: 0;
+            transform: translateY(-12px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    @keyframes toast-out {
+        from {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        to {
+            opacity: 0;
+            transform: translateY(-12px);
+        }
+    }
+    .animate-toast-in {
+        animation: toast-in 200ms var(--default-transition-timing-function) both;
+    }
+    .animate-toast-out {
+        animation: toast-out 200ms var(--default-transition-timing-function) both;
+    }
 }

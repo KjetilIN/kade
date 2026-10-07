@@ -1,25 +1,19 @@
 use super::host::{Toast, ToastSeverity};
+use crate::components::{IconErrorCircle, IconWarningTriangle};
 use dioxus::prelude::*;
 
 impl ToastSeverity {
-    fn accent_class(self) -> &'static str {
+    fn border_class(self) -> &'static str {
         match self {
-            ToastSeverity::Error => "border-l-4 border-l-error",
-            ToastSeverity::Warning => "border-l-4 border-l-warning",
-        }
-    }
-
-    fn icon(self) -> &'static str {
-        match self {
-            ToastSeverity::Error => "✖",
-            ToastSeverity::Warning => "⚠",
+            ToastSeverity::Error => "border-error-border",
+            ToastSeverity::Warning => "border-accent-border",
         }
     }
 
     fn icon_class(self) -> &'static str {
         match self {
             ToastSeverity::Error => "text-error",
-            ToastSeverity::Warning => "text-warning",
+            ToastSeverity::Warning => "text-accent",
         }
     }
 }
@@ -32,17 +26,20 @@ pub fn ToastCard(toast: Toast, on_dismiss: EventHandler<u64>) -> Element {
         "animate-toast-in"
     };
     let class = format!(
-        "pointer-events-auto flex max-w-sm items-start gap-3 rounded-lg border border-foreground/20 bg-background p-4 font-mono text-foreground {animation} {}",
-        toast.severity.accent_class()
+        "pointer-events-auto flex min-w-[400px] items-start gap-3 rounded-[9px] border bg-surface px-[14px] py-[11px] font-sans text-fg shadow-lg {animation} {}",
+        toast.severity.border_class()
     );
 
     rsx! {
         div {
             class: "{class}",
-            span { class: "text-sm leading-relaxed {toast.severity.icon_class()}", "{toast.severity.icon()}" }
+            {match toast.severity {
+                ToastSeverity::Error => rsx! { IconErrorCircle { class: "h-4 w-4 flex-shrink-0 {toast.severity.icon_class()}" } },
+                ToastSeverity::Warning => rsx! { IconWarningTriangle { class: "h-4 w-4 flex-shrink-0 {toast.severity.icon_class()}" } },
+            }}
             span { class: "flex-1 text-sm leading-relaxed", "{toast.message}" }
             button {
-                class: "border-none text-sm leading-relaxed text-foreground/60 transition hover:text-foreground",
+                class: "border-none text-sm leading-relaxed text-fg-faint transition hover:text-fg",
                 onclick: move |_| on_dismiss.call(toast.id),
                 "×"
             }
