@@ -25,16 +25,16 @@ pub fn OpenProjectDialog() -> Element {
 
             div { class: "flex min-w-80 flex-col gap-2",
                 if saved_projects.is_empty() {
-                    p { class: "py-4 text-sm text-foreground/60", "No saved projects yet." }
+                    p { class: "py-4 text-sm text-fg-muted", "No saved projects yet." }
                 }
                 for (project_id, project_name) in saved_projects {
                     button {
-                        class: "flex w-full flex-col items-start rounded-md border border-foreground/15 px-3 py-2 text-left transition hover:border-foreground/50 hover:bg-foreground/5",
+                        class: "flex w-full flex-col items-start rounded-[6px] border border-border px-3 py-2 text-left font-sans transition hover:border-accent-border hover:bg-bg",
                         onclick: move |_| {
                             dialog.0.set(DialogKind::None);
                             navigator.push(Route::ProjectPage { id: project_id.clone() });
                         },
-                        span { class: "text-sm font-medium", "{project_name}" }
+                        span { class: "text-sm font-medium text-fg", "{project_name}" }
                     }
                 }
             }

@@ -8,7 +8,9 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 
-use components::{DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState};
+use components::{
+    use_dialog, DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState,
+};
 use state::{Persistent, ProjectStateManager};
 use views::{Home, ProjectPage};
 
@@ -80,8 +82,16 @@ fn App() -> Element {
 
 #[component]
 fn AppLayout() -> Element {
+    let dialog = use_dialog();
+    let dialog_open = *dialog.0.read() != DialogKind::None;
+    let backdrop_class = if dialog_open {
+        "filter saturate-[0.85]"
+    } else {
+        ""
+    };
+
     rsx! {
-        Outlet::<Route> {}
+        div { class: "{backdrop_class}", Outlet::<Route> {} }
         DialogHost {}
         ToastHost {}
     }

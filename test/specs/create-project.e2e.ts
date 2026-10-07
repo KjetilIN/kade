@@ -5,17 +5,27 @@ const testDb = {
     port: String(process.env.TEST_DB_PORT ?? 5432),
     username: process.env.TEST_DB_USER ?? 'kade',
     password: process.env.TEST_DB_PASSWORD ?? 'kade_dev_password',
+    database: process.env.TEST_DB_NAME ?? 'kade',
 }
 
 async function openNewProjectDialog() {
-    await $('button*=New Project').click()
+    await $('button*=New project').click()
 }
 
-async function fillConnection(host: string, port: string, username: string, password: string) {
+async function fillConnection(
+    host: string,
+    port: string,
+    username: string,
+    password: string,
+    database = '',
+) {
     await $('#db-host').setValue(host)
     await $('#db-port').setValue(port)
     await $('#db-username').setValue(username)
     await $('#db-password').setValue(password)
+    if (database) {
+        await $('#db-database').setValue(database)
+    }
 }
 
 describe('Create New Project dialog', () => {
@@ -56,23 +66,41 @@ describe('Create New Project dialog', () => {
         const errorMessage = $('p*=Could not connect to database')
         await expect(errorMessage).toBeDisplayed()
         await expect(errorMessage).toHaveElementClass('text-error')
-        await expect($('button=Create project')).toBeDisabled()
+        await expect($('button=Connect')).toBeDisabled()
 
         await $('button=×').click()
     })
 
+    it('closes the dialog without creating a project when Cancel is clicked', async () => {
+        await openNewProjectDialog()
+        await $('#project-name').setValue('E2E Cancelled Project')
+
+        await $('button=Cancel').click()
+        await expect($('.fixed.inset-0.z-50')).not.toExist()
+
+        await $('button*=Open project').click()
+        await expect($('button*=E2E Cancelled Project')).not.toExist()
+        await $('button=×').click()
+    })
+
+    // Must run last: it navigates away to the Workspace page, and this app has
+    // no in-UI way back to the home screen within the same session (see the
+    // `ui-testing` skill), so no later test in this file can reach the home
+    // screen's New/Open project buttons again.
     it('tests a real connection and creates the project', async () => {
         await openNewProjectDialog()
         await $('#project-name').setValue('E2E Created Project')
-        await fillConnection(testDb.host, testDb.port, testDb.username, testDb.password)
+        await fillConnection(testDb.host, testDb.port, testDb.username, testDb.password, testDb.database)
 
         await $('button=Test connection').click()
-        await expect($('span[aria-label="Connected"]')).toBeDisplayed()
-        await expect($('button=Create project')).toBeEnabled()
+        const connected = $('span[aria-label="Connected"]')
+        await expect(connected).toBeDisplayed()
+        await expect(connected).toHaveText(/Connected in \d+ms/)
+        await expect($('button=Connect')).toBeEnabled()
 
-        await $('button=Create project').click()
+        await $('button=Connect').click()
 
         await expect($('nav*=E2E Created Project')).toBeExisting()
-        await expect($('nav span[title="Connected"]')).toBeDisplayed()
+        await expect($('nav [title="Connected"]')).toBeDisplayed()
     })
 })
