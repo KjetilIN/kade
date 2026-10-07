@@ -6,10 +6,21 @@ const connectedPill = () => $('nav [title="Connected"]')
 const outputArea = () => $('.output-scroll')
 const sqlEditor = () => $('#sql-editor')
 const runButton = () => $('aria/Run query')
-const agentModeButton = () => $('#mode-pill').$('button=Agent')
-const sqlModeButton = () => $('#mode-pill').$('button=SQL')
+const agentModeButton = () => $('button[aria-label="Agent mode"]')
+const sqlModeButton = () => $('button[aria-label="SQL mode"]')
+const expandButton = () => $('button[aria-label="Expand"]')
+
+// Submitting collapses the composer to Minimized, which unmounts #sql-editor
+// — re-expand first if a prior test's submit left it collapsed.
+async function ensureExpanded() {
+    const expand = expandButton()
+    if (await expand.isExisting()) {
+        await expand.click()
+    }
+}
 
 async function runQuery(sql: string) {
+    await ensureExpanded()
     await sqlEditor().setValue(sql)
     await runButton().click()
 }
@@ -41,18 +52,21 @@ describe('project page (connected database)', () => {
     })
 
     it('shows the "agent mode not implemented" message for the agent model', async () => {
+        await ensureExpanded()
         await agentModeButton().click()
         await $('input[placeholder="Ask a follow-up…"]').setValue('does this work?')
         await runButton().click()
 
         await expect(outputArea()).toHaveText(expect.stringContaining('Agent mode is not implemented yet.'))
 
-        // Restore SQL mode so later tests in this file see the editor, not the
-        // single-line Agent input.
+        // Agent mode clears its text and collapses on submit; restore SQL
+        // mode so later tests see the editor (not the Agent input) once
+        // they re-expand.
         await sqlModeButton().click()
     })
 
     it('submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter', async () => {
+        await ensureExpanded()
         await sqlEditor().click()
         await sqlEditor().setValue('SELECT 1')
         // Key.Ctrl is WebdriverIO's cross-platform modifier (Command on macOS,

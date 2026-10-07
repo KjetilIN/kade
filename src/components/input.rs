@@ -308,7 +308,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                     }
                     button {
                         r#type: "submit",
-                        aria_label: "Run",
+                        aria_label: "Run query",
                         class: "absolute bottom-[11px] right-[11px] flex h-7 w-7 items-center justify-center rounded-full bg-accent text-bg transition hover:opacity-90",
                         IconArrowUp { class: "h-3.5 w-3.5" }
                     }
@@ -374,7 +374,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                     if has_text {
                         button {
                             r#type: "submit",
-                            aria_label: "Run",
+                            aria_label: "Run query",
                             class: "flex h-[26px] w-[26px] flex-shrink-0 items-center justify-center rounded-full bg-accent text-bg transition hover:opacity-90",
                             IconArrowUp { class: "h-3 w-3" }
                         }
