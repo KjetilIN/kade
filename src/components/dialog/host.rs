@@ -1,4 +1,4 @@
-use super::{CreateNewProjectDialog, OpenProjectDialog};
+use super::{CreateNewProjectDialog, OpenProjectDialog, SettingsDialog};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -6,6 +6,7 @@ pub enum DialogKind {
     None,
     NewProject,
     OpenProject,
+    Settings,
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +34,7 @@ pub fn DialogHost() -> Element {
         DialogKind::None => rsx! {},
         DialogKind::NewProject => rsx! { CreateNewProjectDialog { } },
         DialogKind::OpenProject => rsx! { OpenProjectDialog { } },
+        DialogKind::Settings => rsx! { SettingsDialog { } },
     };
 
     rsx! {
