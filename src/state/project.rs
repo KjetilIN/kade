@@ -1,5 +1,6 @@
-use super::Persistent;
+use super::storage::{self, LoadFailure};
 use crate::db::driver::SqlDriver;
+use std::{fs, path::Path};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectState {
@@ -77,8 +78,380 @@ impl ProjectStateManager {
     }
 }
 
-impl Persistent for ProjectStateManager {
-    fn filename() -> &'static str {
-        "projects.json"
+/// Pre-per-project storage: every project in one file at the base dir.
+const LEGACY_FILENAME: &str = "projects.json";
+
+impl ProjectStateManager {
+    /// Loads every project from `~/.kade/projects/<id>/project.json`.
+    /// Unreadable projects are skipped and returned as failures.
+    pub fn load() -> (Self, Vec<LoadFailure>) {
+        Self::load_from(&storage::base_dir())
+    }
+
+    /// Writes each project to its own folder. Failures are logged on stderr
+    /// and do not stop the remaining projects from being saved.
+    pub fn save(&self) {
+        self.save_to(&storage::base_dir());
+    }
+
+    fn load_from(base: &Path) -> (Self, Vec<LoadFailure>) {
+        let mut failures: Vec<LoadFailure> = Self::migrate_legacy(base).into_iter().collect();
+
+        let (loaded, scan_failures) = storage::load_projects_from::<ProjectState>(base);
+        failures.extend(scan_failures);
+
+        let mut manager = Self::new();
+        for (folder, project) in loaded {
+            if project.id() != folder {
+                failures.push(LoadFailure {
+                    path: storage::project_file(base, &folder),
+                    message: format!(
+                        "project id {:?} does not match its folder name {folder:?}",
+                        project.id()
+                    ),
+                });
+                continue;
+            }
+            manager.add_project(project);
+        }
+        (manager, failures)
+    }
+
+    fn save_to(&self, base: &Path) {
+        for (id, project) in &self.id_to_state {
+            if let Err(e) = storage::save_project_in(base, id, project) {
+                eprintln!("kade: failed to save project {id}: {e}");
+            }
+        }
+    }
+
+    /// Splits an old `projects.json` into per-project folders, then deletes it.
+    /// The old file is only deleted once every project was written; on any
+    /// failure it is left in place and the failure is returned.
+    fn migrate_legacy(base: &Path) -> Option<LoadFailure> {
+        let legacy_path = base.join(LEGACY_FILENAME);
+        if !legacy_path.exists() {
+            return None;
+        }
+        let (legacy, failure) = storage::load_from::<Self>(&legacy_path);
+        if failure.is_some() {
+            return failure;
+        }
+        for (id, project) in &legacy.id_to_state {
+            // Never clobber a project that already has a per-project file.
+            if storage::project_file(base, id).exists() {
+                continue;
+            }
+            if let Err(e) = storage::save_project_in(base, id, project) {
+                return Some(LoadFailure {
+                    path: legacy_path,
+                    message: format!("could not migrate project {id}: {e}"),
+                });
+            }
+        }
+        fs::remove_file(&legacy_path).err().map(|e| LoadFailure {
+            path: legacy_path,
+            message: format!("migrated, but could not delete the old file: {e}"),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn unique_temp_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "kade-project-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    fn project_json(id: &str, name: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","name":"{name}","description":"d","driver":{{"driver_type":"Postgres","connection_info":{{"host":"localhost","port":5432,"username":"u","password":"secret","database":"db"}}}}}}"#
+        )
+    }
+
+    fn project(id: &str, name: &str) -> ProjectState {
+        serde_json::from_str(&project_json(id, name)).unwrap()
+    }
+
+    fn write_project_file(base: &Path, id: &str, contents: &str) -> PathBuf {
+        let path = storage::project_file(base, id);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, contents).unwrap();
+        path
+    }
+
+    fn write_legacy(base: &Path, projects: &[ProjectState]) -> PathBuf {
+        let mut manager = ProjectStateManager::new();
+        for p in projects {
+            manager.add_project(p.clone());
+        }
+        fs::create_dir_all(base).unwrap();
+        let path = base.join(LEGACY_FILENAME);
+        fs::write(&path, serde_json::to_string(&manager).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn manager_add_get_update_remove_list() {
+        let mut manager = ProjectStateManager::new();
+        assert!(manager.list_projects().is_empty());
+
+        manager.add_project(project("a", "Alpha"));
+        manager.add_project(project("b", "Beta"));
+        assert_eq!(manager.list_projects().len(), 2);
+        assert_eq!(manager.get_project("a").unwrap().name(), "Alpha");
+
+        manager.update_project("a", project("a", "Renamed"));
+        assert_eq!(manager.get_project("a").unwrap().name(), "Renamed");
+
+        manager.remove_project("a");
+        assert!(manager.get_project("a").is_none());
+        assert_eq!(manager.list_projects().len(), 1);
+    }
+
+    #[test]
+    fn fresh_install_loads_empty_without_failures() {
+        let base = unique_temp_dir("fresh");
+        let (manager, failures) = ProjectStateManager::load_from(&base);
+        assert!(manager.list_projects().is_empty());
+        assert!(failures.is_empty());
+    }
+
+    #[test]
+    fn save_writes_one_folder_per_project() {
+        let base = unique_temp_dir("save");
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("p1", "One"));
+        manager.add_project(project("p2", "Two"));
+
+        manager.save_to(&base);
+
+        assert!(storage::project_file(&base, "p1").is_file());
+        assert!(storage::project_file(&base, "p2").is_file());
+        assert!(!base.join(LEGACY_FILENAME).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn save_then_load_round_trips_all_fields() {
+        let base = unique_temp_dir("roundtrip");
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("p1", "One"));
+        manager.add_project(project("p2", "Two"));
+        manager.save_to(&base);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(failures.is_empty());
+        assert_eq!(loaded.list_projects().len(), 2);
+        for id in ["p1", "p2"] {
+            let original = serde_json::to_value(manager.get_project(id).unwrap()).unwrap();
+            let restored = serde_json::to_value(loaded.get_project(id).unwrap()).unwrap();
+            assert_eq!(original, restored);
+        }
+        // Plaintext password is kept for now (issue decision).
+        let text = fs::read_to_string(storage::project_file(&base, "p1")).unwrap();
+        assert!(text.contains("secret"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn loaded_projects_are_not_connected() {
+        let base = unique_temp_dir("notconnected");
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("p1", "One"));
+        manager.save_to(&base);
+
+        let (loaded, _) = ProjectStateManager::load_from(&base);
+
+        assert!(!loaded.get_project("p1").unwrap().is_connected());
+        assert_eq!(loaded.get_project("p1").unwrap().database_name(), "db");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn saving_again_updates_only_that_project_file() {
+        let base = unique_temp_dir("resave");
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("p1", "One"));
+        manager.add_project(project("p2", "Two"));
+        manager.save_to(&base);
+
+        manager.update_project("p1", project("p1", "Changed"));
+        manager.save_to(&base);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+        assert!(failures.is_empty());
+        assert_eq!(loaded.get_project("p1").unwrap().name(), "Changed");
+        assert_eq!(loaded.get_project("p2").unwrap().name(), "Two");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn save_skips_invalid_id_but_saves_others() {
+        let base = unique_temp_dir("badid");
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("../escape", "Evil"));
+        manager.add_project(project("ok", "Fine"));
+
+        manager.save_to(&base);
+
+        assert!(storage::project_file(&base, "ok").is_file());
+        assert!(!base.join("escape").exists());
+        assert!(!base.join("projects").join("..").join("escape").exists());
+        let (loaded, _) = ProjectStateManager::load_from(&base);
+        assert_eq!(loaded.list_projects().len(), 1);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn corrupt_project_is_skipped_and_reported_others_load() {
+        let base = unique_temp_dir("corrupt");
+        write_project_file(&base, "good", &project_json("good", "Good"));
+        let bad = write_project_file(&base, "bad", "{ nope");
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert_eq!(loaded.list_projects().len(), 1);
+        assert!(loaded.get_project("good").is_some());
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, bad);
+        assert_eq!(fs::read_to_string(&bad).unwrap(), "{ nope");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn project_with_wrong_shape_is_reported() {
+        let base = unique_temp_dir("shape");
+        write_project_file(&base, "p1", r#"{"id":"p1"}"#);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(loaded.list_projects().is_empty());
+        assert_eq!(failures.len(), 1);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn id_that_differs_from_folder_name_is_skipped_and_reported() {
+        let base = unique_temp_dir("mismatch");
+        let path = write_project_file(&base, "folder", &project_json("other", "X"));
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(loaded.list_projects().is_empty());
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, path);
+        assert!(failures[0].message.contains("does not match"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn empty_folder_is_reported_not_fatal() {
+        let base = unique_temp_dir("hollow");
+        fs::create_dir_all(storage::project_dir(&base, "hollow")).unwrap();
+        write_project_file(&base, "good", &project_json("good", "Good"));
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert_eq!(loaded.list_projects().len(), 1);
+        assert_eq!(failures.len(), 1);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn legacy_file_is_migrated_then_deleted() {
+        let base = unique_temp_dir("migrate");
+        let legacy = write_legacy(&base, &[project("p1", "One"), project("p2", "Two")]);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(failures.is_empty());
+        assert_eq!(loaded.list_projects().len(), 2);
+        assert_eq!(loaded.get_project("p2").unwrap().name(), "Two");
+        assert!(storage::project_file(&base, "p1").is_file());
+        assert!(storage::project_file(&base, "p2").is_file());
+        assert!(!legacy.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migration_is_not_repeated_after_legacy_deleted() {
+        let base = unique_temp_dir("migrate-once");
+        write_legacy(&base, &[project("p1", "One")]);
+        let _ = ProjectStateManager::load_from(&base);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(failures.is_empty());
+        assert_eq!(loaded.list_projects().len(), 1);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migration_does_not_overwrite_existing_per_project_file() {
+        let base = unique_temp_dir("migrate-keep");
+        write_project_file(&base, "p1", &project_json("p1", "Newer"));
+        let legacy = write_legacy(&base, &[project("p1", "Older")]);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(failures.is_empty());
+        assert_eq!(loaded.get_project("p1").unwrap().name(), "Newer");
+        assert!(!legacy.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn corrupt_legacy_file_is_kept_and_reported() {
+        let base = unique_temp_dir("migrate-corrupt");
+        fs::create_dir_all(&base).unwrap();
+        let legacy = base.join(LEGACY_FILENAME);
+        fs::write(&legacy, "{ nope").unwrap();
+        write_project_file(&base, "good", &project_json("good", "Good"));
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert_eq!(loaded.list_projects().len(), 1);
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, legacy);
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), "{ nope");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn legacy_with_invalid_id_is_kept_so_no_data_is_lost() {
+        let base = unique_temp_dir("migrate-badid");
+        let legacy = write_legacy(&base, &[project("../escape", "Evil")]);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(loaded.list_projects().is_empty());
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, legacy);
+        assert!(legacy.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn empty_legacy_file_content_is_migrated_and_deleted() {
+        let base = unique_temp_dir("migrate-empty");
+        let legacy = write_legacy(&base, &[]);
+
+        let (loaded, failures) = ProjectStateManager::load_from(&base);
+
+        assert!(loaded.list_projects().is_empty());
+        assert!(failures.is_empty());
+        assert!(!legacy.exists());
+        let _ = fs::remove_dir_all(&base);
     }
 }

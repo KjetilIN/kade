@@ -8,7 +8,7 @@ use crate::components::dialog::Dialog;
 use crate::components::use_toast;
 use crate::components::{IconCheck, IconEyeOff, IconEyeOpen};
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
-use crate::state::{Persistent, ProjectState, ProjectStateManager};
+use crate::state::{ProjectState, ProjectStateManager};
 use crate::Route;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
