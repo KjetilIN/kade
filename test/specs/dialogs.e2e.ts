@@ -7,7 +7,7 @@ import { expect, browser, $ } from '@wdio/globals'
 // `DialogHost` now renders nothing at all while no dialog is open, so this
 // selector only ever exists in the DOM while a dialog is actually displayed.
 const dialogBackdrop = () => $('.fixed.inset-0.z-50')
-const dialogTitle = () => $('span.text-lg.font-bold')
+const dialogTitle = () => $('span.font-display.font-bold')
 const openProjectButton = () => $('button*=Open project')
 const newProjectButton = () => $('button*=New project')
 
