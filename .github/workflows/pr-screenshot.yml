@@ -7,17 +7,23 @@ on:
         description: PR number to screenshot
         required: true
         type: number
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "src/components/**"
+      - "src/views/**"
+      - "assets/**"
 
 permissions:
   contents: write
   pull-requests: write
 
 concurrency:
-  group: pr-screenshot-${{ inputs.pr_number }}
-  cancel-in-progress: false
+  group: pr-screenshot-${{ inputs.pr_number || github.event.pull_request.number }}
+  cancel-in-progress: true
 
 env:
-  PR: ${{ inputs.pr_number }}
+  PR: ${{ inputs.pr_number || github.event.pull_request.number }}
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
 
@@ -78,13 +84,18 @@ jobs:
           "
 
           if [ -s "$shot" ]; then
-            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
             git config user.name "opencode-agent"
             git config user.email "noreply@opencode.ai"
             git add "$shot"
-            git commit -m "ci: attach UI screenshot for review (PR #${PR})"
-            git push origin HEAD:"${{ steps.pr.outputs.branch }}"
-            echo "posted=true" >> "$GITHUB_OUTPUT"
+            if git diff --cached --quiet -- "$shot"; then
+              echo "Screenshot unchanged since last run; skipping commit." >&2
+              echo "posted=false" >> "$GITHUB_OUTPUT"
+            else
+              git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
+              git commit -m "ci: attach UI screenshot for review (PR #${PR})"
+              git push origin HEAD:"${{ steps.pr.outputs.branch }}"
+              echo "posted=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "Screenshot capture produced no file; skipping (best-effort, not fatal)." >&2
             echo "posted=false" >> "$GITHUB_OUTPUT"
@@ -95,7 +106,7 @@ jobs:
         continue-on-error: true
         run: |
           raw_url="https://raw.githubusercontent.com/${GH_REPO}/${{ steps.pr.outputs.branch }}/.github/agent-screenshots/pr-${PR}.png"
-          gh pr comment "$PR" --body "### UI screenshot (best-effort, headless Xvfb capture)
+          gh pr comment "$PR" --edit-last --create-if-none --body "### UI screenshot (best-effort, headless Xvfb capture)
           ![screenshot]($raw_url)
 
           This is a starting point, not verification — please look at the app yourself before merging."
