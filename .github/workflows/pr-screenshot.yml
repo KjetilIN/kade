@@ -1,0 +1,101 @@
+name: pr-screenshot
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to screenshot
+        required: true
+        type: number
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pr-screenshot-${{ inputs.pr_number }}
+  cancel-in-progress: false
+
+env:
+  PR: ${{ inputs.pr_number }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve the PR's branch
+        id: pr
+        run: |
+          branch=$(gh pr view "$PR" --json headRefName --jq .headRefName)
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.pr.outputs.branch }}
+          persist-credentials: false
+
+      - name: Install Dioxus system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            lld
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and screenshot the app
+        id: screenshot
+        continue-on-error: true
+        run: |
+          cargo build
+
+          sudo apt-get install -y xvfb imagemagick
+
+          mkdir -p .github/agent-screenshots
+          shot=".github/agent-screenshots/pr-${PR}.png"
+
+          # Best-effort: launch the desktop binary under a virtual display, give it a
+          # fixed few seconds to render (no window-ready detection yet), then capture
+          # the whole virtual screen. Non-blocking by design (continue-on-error above) —
+          # a failure here must never block the PR.
+          xvfb-run -a --server-args="-screen 0 1280x800x24" bash -c "
+            ./target/debug/kade &
+            app_pid=\$!
+            sleep 6
+            import -window root '$shot'
+            kill \$app_pid 2>/dev/null || true
+          "
+
+          if [ -s "$shot" ]; then
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
+            git config user.name "opencode-agent"
+            git config user.email "noreply@opencode.ai"
+            git add "$shot"
+            git commit -m "ci: attach UI screenshot for review (PR #${PR})"
+            git push origin HEAD:"${{ steps.pr.outputs.branch }}"
+            echo "posted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Screenshot capture produced no file; skipping (best-effort, not fatal)." >&2
+            echo "posted=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Post screenshot comment
+        if: steps.screenshot.outputs.posted == 'true'
+        continue-on-error: true
+        run: |
+          raw_url="https://raw.githubusercontent.com/${GH_REPO}/${{ steps.pr.outputs.branch }}/.github/agent-screenshots/pr-${PR}.png"
+          gh pr comment "$PR" --body "### UI screenshot (best-effort, headless Xvfb capture)
+          ![screenshot]($raw_url)
+
+          This is a starting point, not verification — please look at the app yourself before merging."
