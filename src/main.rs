@@ -11,11 +11,13 @@ use dioxus::prelude::*;
 use components::{
     use_dialog, DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState,
 };
+use menu::{build_menu, use_menu_events};
 use state::{Persistent, ProjectStateManager};
 use views::{Home, ProjectPage};
 
 mod components;
 mod db;
+mod menu;
 mod state;
 mod views;
 
@@ -43,7 +45,8 @@ fn main() {
         .with_theme(Some(Theme::Dark));
     let mut config = Config::new()
         .with_window(window)
-        .with_background_color((0x10, 0x16, 0x13, 0xff));
+        .with_background_color((0x10, 0x16, 0x13, 0xff))
+        .with_menu(build_menu());
 
     // Replace the default Dioxus logo with the kade mark (falls back silently if decoding fails).
     if let Ok(icon) = icon_from_memory::<Icon>(APP_ICON) {
@@ -83,6 +86,8 @@ fn App() -> Element {
 #[component]
 fn AppLayout() -> Element {
     let dialog = use_dialog();
+    use_menu_events();
+
     let dialog_open = *dialog.0.read() != DialogKind::None;
     let backdrop_class = if dialog_open {
         "filter saturate-[0.85]"
