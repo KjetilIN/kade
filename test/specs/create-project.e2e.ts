@@ -1,4 +1,5 @@
 import { expect, $, $$ } from '@wdio/globals'
+import { openNewProjectDialog } from '../support/navigation.js'
 
 const testDb = {
     host: process.env.TEST_DB_HOST ?? '127.0.0.1',
@@ -6,10 +7,6 @@ const testDb = {
     username: process.env.TEST_DB_USER ?? 'kade',
     password: process.env.TEST_DB_PASSWORD ?? 'kade_dev_password',
     database: process.env.TEST_DB_NAME ?? 'kade',
-}
-
-async function openNewProjectDialog() {
-    await $('button*=New project').click()
 }
 
 async function fillConnection(

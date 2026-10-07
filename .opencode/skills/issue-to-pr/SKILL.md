@@ -19,10 +19,17 @@ description: Branch naming, commit style and PR body template for agent-resolved
 ## Verification
 <commands run and results>
 
+## Screenshots
+<!-- screenshots:start -->
+_CI fills this in automatically (best-effort headless capture). Leave these markers untouched._
+<!-- screenshots:end -->
+
 ## Not verified
 <anything not checked; if a UI screenshot gets attached by CI, note that it's best-effort and still needs a human look>
 ```
 
 Don't add a `Closes #<n>` line yourself — the surrounding GitHub action appends one automatically (confirmed from real runs: every PR body got it twice before this note existed).
 
-A CI step attempts to build the app and attach a UI screenshot to the PR after it's opened (best-effort, non-blocking) — don't claim visual verification yourself regardless of whether it succeeds.
+Always include the `## Screenshots` section with its two HTML-comment markers exactly as written; CI replaces whatever is between them.
+
+A CI step attempts to build the app and write a UI screenshot into that section of the PR body after it's opened (best-effort, non-blocking) — don't claim visual verification yourself regardless of whether it succeeds.

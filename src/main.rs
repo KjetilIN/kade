@@ -6,6 +6,7 @@ use dioxus::desktop::{
     },
     Config, WindowBuilder,
 };
+use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use components::{
@@ -13,7 +14,7 @@ use components::{
     ToastState,
 };
 use menu::{build_menu, use_menu_events};
-use state::ProjectStateManager;
+use state::{ProjectStateManager, SettingsState};
 use views::{Home, ProjectPage};
 
 mod components;
@@ -68,6 +69,14 @@ fn App() -> Element {
     use_context_provider(|| RenameTarget(Signal::new(None)));
     let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
     use_context_provider(|| {
+        let (settings, load_failure) = SettingsState::load();
+        // Same startup warning as project files; the corrupt file stays on disk untouched.
+        if let Some(failure) = load_failure {
+            toast.warning(failure.user_message());
+        }
+        Signal::new(settings)
+    });
+    use_context_provider(|| {
         let (manager, load_failures) = ProjectStateManager::load();
         // Surface unreadable project files at startup, before any save can overwrite them.
         for failure in load_failures {
@@ -87,8 +96,15 @@ fn App() -> Element {
 
 #[component]
 fn AppLayout() -> Element {
-    let dialog = use_dialog();
+    let mut dialog = use_dialog();
+    let settings = use_context::<Signal<SettingsState>>();
     use_menu_events();
+
+    let _ = use_global_shortcut("CmdOrCtrl+,", move |state| {
+        if state == HotKeyState::Pressed {
+            dialog.0.set(DialogKind::Settings);
+        }
+    });
 
     let dialog_open = *dialog.0.read() != DialogKind::None;
     let backdrop_class = if dialog_open {
@@ -98,8 +114,12 @@ fn AppLayout() -> Element {
     };
 
     rsx! {
-        div { class: "{backdrop_class}", Outlet::<Route> {} }
-        DialogHost {}
-        ToastHost {}
+        // `display: contents` keeps layout unchanged while the root style
+        // (font size, accent color) is inherited by everything below.
+        div { style: "display: contents; {settings.read().root_style()}",
+            div { class: "{backdrop_class}", Outlet::<Route> {} }
+            DialogHost {}
+            ToastHost {}
+        }
     }
 }

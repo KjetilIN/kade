@@ -1,4 +1,4 @@
-use super::{CreateNewProjectDialog, OpenProjectDialog, RenameProjectDialog};
+use super::{CreateNewProjectDialog, OpenProjectDialog, RenameProjectDialog, SettingsDialog};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -7,6 +7,7 @@ pub enum DialogKind {
     NewProject,
     OpenProject,
     RenameProject,
+    Settings,
 }
 
 /// The project the rename dialog targets: `(project id, return_to_open_list)`.
@@ -40,6 +41,7 @@ pub fn DialogHost() -> Element {
         DialogKind::NewProject => rsx! { CreateNewProjectDialog { } },
         DialogKind::OpenProject => rsx! { OpenProjectDialog { } },
         DialogKind::RenameProject => rsx! { RenameProjectDialog { } },
+        DialogKind::Settings => rsx! { SettingsDialog { } },
     };
 
     rsx! {
