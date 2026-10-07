@@ -9,6 +9,7 @@
   "paths": {
     "src/views/home.rs": ["home"],
     "src/views/project.rs": ["workspace"],
+    "src/components/input.rs": ["workspace"],
     "src/components/dialog/create_new_project.rs": ["new-connection"],
     "src/components/dialog/open_project.rs": ["open-project"]
   },

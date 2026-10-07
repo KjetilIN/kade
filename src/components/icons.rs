@@ -167,3 +167,74 @@ pub fn IconCheck(class: String) -> Element {
         }
     }
 }
+
+/// Angle brackets — the composer's SQL mode icon.
+#[component]
+pub fn IconCodeBrackets(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M8 4 2 12l6 8" }
+            path { d: "M16 4l6 8-6 8" }
+        }
+    }
+}
+
+/// Chevron pointing down — the composer's minimize button.
+#[component]
+pub fn IconChevronDown(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M6 9l6 6 6-6" }
+        }
+    }
+}
+
+/// Chevron pointing up — the composer's expand button.
+#[component]
+pub fn IconChevronUp(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M6 15l6-6 6 6" }
+        }
+    }
+}
+
+/// Upward arrow — the composer's Run/submit button, both expanded and
+/// minimized-typing.
+#[component]
+pub fn IconArrowUp(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M12 19V5" }
+            path { d: "M5 12l7-7 7 7" }
+        }
+    }
+}

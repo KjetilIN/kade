@@ -1,5 +1,9 @@
 use dioxus::prelude::*;
 
+use crate::components::{
+    HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
+};
+
 const SQL_KEYWORDS: &[&str] = &[
     "SELECT",
     "FROM",
@@ -50,6 +54,14 @@ const SQL_KEYWORDS: &[&str] = &[
     "REFERENCES",
     "WITH",
 ];
+
+// The minimized pill has no live text-measurement wired up, so "would this
+// wrap past one line" is approximated with a character count instead of an
+// actual DOM measurement (same class of best-effort approximation as e.g.
+// the agent-run.yml screenshot step's fixed `sleep 6`).
+const MINIMIZED_WRAP_THRESHOLD: usize = 60;
+
+const DEFAULT_MODEL_LABEL: &str = "sonnet-4.5";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputModel {
@@ -103,8 +115,23 @@ fn highlighted_segments(text: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
+fn would_overflow_minimized_pill(text: &str) -> bool {
+    text.chars().count() > MINIMIZED_WRAP_THRESHOLD
+}
+
+fn is_model_command(text: &str) -> bool {
+    text.trim() == "/model"
+}
+
+/// The Model Picker overlay isn't specced yet (tracked as a separate future
+/// issue) — clicking the model chip or typing `/model` is wired up to this
+/// intentional no-op placeholder so the composer's affordances exist ahead
+/// of the overlay itself.
+fn open_model_picker() {}
+
 fn submit_current_input(
     mut input_value: Signal<String>,
+    mut is_expanded: Signal<bool>,
     model: InputModel,
     on_submit: Option<EventHandler<InputSubmission>>,
 ) {
@@ -117,7 +144,28 @@ fn submit_current_input(
         handler.call(InputSubmission { value, model });
     }
 
-    input_value.set(String::new());
+    // Agent mode clears so a follow-up starts fresh; SQL mode keeps the
+    // query visible so re-expanding shows it ready to tweak and re-run.
+    if model == InputModel::Agent {
+        input_value.set(String::new());
+    }
+    is_expanded.set(false);
+}
+
+fn expanded_mode_button_class(active: bool) -> &'static str {
+    if active {
+        "flex h-6 w-6 items-center justify-center rounded-[6px] border border-accent-border bg-accent text-bg transition"
+    } else {
+        "flex h-6 w-6 items-center justify-center rounded-[6px] border border-border bg-surface text-fg-faint transition"
+    }
+}
+
+fn minimized_mode_button_class(active: bool) -> &'static str {
+    if active {
+        "flex h-[22px] w-[22px] items-center justify-center rounded-full bg-accent text-bg transition"
+    } else {
+        "flex h-[22px] w-[22px] items-center justify-center rounded-full text-fg-faint transition hover:bg-fg/5"
+    }
 }
 
 #[component]
@@ -125,97 +173,266 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
     let mut input_value = use_signal(String::new);
     let mut model = use_signal(|| InputModel::Sql);
     let mut scroll_top = use_signal(|| 0.0_f64);
+    let mut is_expanded = use_signal(|| true);
 
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;
     let segments = highlighted_segments(&input_value());
     let gutter_offset = format!("transform: translateY(-{}px);", scroll_top());
+    let has_text = !input_value().trim().is_empty();
 
     rsx! {
         form {
-            class: "flex flex-shrink-0 flex-col border-t border-border bg-surface",
+            class: "flex flex-shrink-0 flex-col border-t border-border bg-surface p-3",
             onsubmit: move |event| {
                 event.prevent_default();
-                submit_current_input(input_value, model(), on_submit);
+                submit_current_input(input_value, is_expanded, model(), on_submit);
             },
-            div {
-                class: "flex items-center gap-3 px-3 py-2",
+            if is_expanded() {
                 div {
-                    id: "mode-pill",
-                    class: "flex items-center gap-0.5 rounded-[6px] border border-border bg-bg p-0.5",
+                    class: "relative flex flex-col gap-2 rounded-[9px] border border-accent-border bg-bg p-[9px_11px]",
                     button {
                         r#type: "button",
-                        class: if model() == InputModel::Sql { "rounded-[4px] bg-surface px-2.5 py-1 text-xs font-medium text-fg" } else { "rounded-[4px] px-2.5 py-1 text-xs text-fg-muted" },
-                        onclick: move |_| model.set(InputModel::Sql),
-                        "SQL"
+                        aria_label: "Minimize",
+                        class: "absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-[4px] text-fg-faint transition hover:bg-fg/5",
+                        onclick: move |_| is_expanded.set(false),
+                        IconChevronDown { class: "h-4 w-4" }
                     }
-                    button {
-                        r#type: "button",
-                        class: if model() == InputModel::Agent { "rounded-[4px] bg-surface px-2.5 py-1 text-xs font-medium text-fg" } else { "rounded-[4px] px-2.5 py-1 text-xs text-fg-muted" },
-                        onclick: move |_| model.set(InputModel::Agent),
-                        "Agent"
-                    }
-                }
-                div { class: "flex-1 text-center text-xs text-fg-faint", "Active query" }
-                button {
-                    r#type: "submit",
-                    aria_label: "Run query",
-                    class: "flex items-center gap-1.5 rounded-[6px] border border-accent-border bg-accent px-3 py-1.5 text-xs font-medium text-bg transition hover:opacity-90",
-                    "Run"
-                    span { class: "font-mono text-[11px] opacity-70", "{modifier}⏎" }
-                }
-            }
-            if model() == InputModel::Sql {
-                div {
-                    class: "flex max-h-40 items-stretch gap-3 overflow-hidden px-3 pb-3 font-mono text-sm",
                     div {
-                        class: "select-none overflow-hidden text-right text-fg-faint",
-                        style: "{gutter_offset}",
-                        for line in 1..=line_count {
-                            div { "{line}" }
+                        class: "flex items-center gap-2 pr-7",
+                        div {
+                            class: "flex items-center gap-2",
+                            button {
+                                r#type: "button",
+                                aria_label: "SQL mode",
+                                class: expanded_mode_button_class(model() == InputModel::Sql),
+                                onclick: move |_| model.set(InputModel::Sql),
+                                IconCodeBrackets { class: "h-3.5 w-3.5" }
+                            }
+                            button {
+                                r#type: "button",
+                                aria_label: "Agent mode",
+                                class: expanded_mode_button_class(model() == InputModel::Agent),
+                                onclick: move |_| model.set(InputModel::Agent),
+                                HexagonMark { class: "h-3.5 w-3.5" }
+                            }
+                        }
+                        div { class: "h-3.5 w-px bg-border" }
+                        button {
+                            r#type: "button",
+                            class: "flex items-center gap-1.5 font-mono text-[10.5px] text-fg-faint",
+                            onclick: move |_| open_model_picker(),
+                            span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
+                            "{DEFAULT_MODEL_LABEL}"
                         }
                     }
-                    div {
-                        class: "relative flex-1",
+                    if model() == InputModel::Sql {
                         div {
-                            class: "pointer-events-none absolute inset-0 overflow-hidden whitespace-pre",
-                            style: "{gutter_offset}",
-                            for (text, is_keyword) in segments {
-                                span {
-                                    class: if is_keyword { "text-accent" } else { "text-fg" },
-                                    "{text}"
+                            class: "relative flex items-stretch gap-3 font-mono text-sm",
+                            div {
+                                class: "select-none overflow-hidden text-right text-fg-faint",
+                                style: "{gutter_offset}",
+                                for line in 1..=line_count {
+                                    div { "{line}" }
+                                }
+                            }
+                            div {
+                                class: "relative flex-1",
+                                div {
+                                    class: "pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap",
+                                    style: "{gutter_offset}",
+                                    for (text, is_keyword) in segments {
+                                        span {
+                                            class: if is_keyword { "text-accent" } else { "text-fg" },
+                                            "{text}"
+                                        }
+                                    }
+                                }
+                                textarea {
+                                    id: "sql-editor",
+                                    rows: "{line_count}",
+                                    class: "w-full resize-none overflow-hidden whitespace-pre-wrap bg-transparent pr-9 leading-[1.6] text-transparent outline-none",
+                                    style: "caret-color: var(--color-fg);",
+                                    value: "{input_value}",
+                                    placeholder: "Write a SQL query...",
+                                    oninput: move |event| {
+                                        let value = event.value();
+                                        if is_model_command(&value) {
+                                            open_model_picker();
+                                        }
+                                        input_value.set(value);
+                                    },
+                                    onscroll: move |event| scroll_top.set(event.scroll_top()),
+                                    onkeydown: move |event| {
+                                        let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
+                                        let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
+                                        if event.key() == Key::Enter && modifier_held {
+                                            event.prevent_default();
+                                            submit_current_input(input_value, is_expanded, model(), on_submit);
+                                        } else if modifier_held && is_e {
+                                            event.prevent_default();
+                                            is_expanded.set(!is_expanded());
+                                        }
+                                    },
                                 }
                             }
                         }
-                        textarea {
-                            id: "sql-editor",
-                            class: "h-full w-full resize-none overflow-auto whitespace-pre bg-transparent text-transparent outline-none",
-                            style: "caret-color: var(--color-fg);",
-                            value: "{input_value}",
-                            placeholder: "Write a SQL query...",
-                            oninput: move |event| input_value.set(event.value()),
-                            onscroll: move |event| scroll_top.set(event.scroll_top()),
-                            onkeydown: move |event| {
-                                if event.key() == Key::Enter && (event.modifiers().meta() || event.modifiers().ctrl()) {
-                                    event.prevent_default();
-                                    submit_current_input(input_value, model(), on_submit);
-                                }
-                            },
+                    } else {
+                        div {
+                            class: "relative",
+                            input {
+                                r#type: "text",
+                                value: input_value(),
+                                placeholder: "Ask a follow-up…",
+                                class: "w-full bg-transparent pr-9 font-sans text-sm text-fg outline-none placeholder:text-fg-faint",
+                                oninput: move |event| {
+                                    let value = event.value();
+                                    if is_model_command(&value) {
+                                        open_model_picker();
+                                    }
+                                    input_value.set(value);
+                                },
+                                onkeydown: move |event| {
+                                    let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
+                                    let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
+                                    if event.key() == Key::Enter && modifier_held {
+                                        event.prevent_default();
+                                        submit_current_input(input_value, is_expanded, model(), on_submit);
+                                    } else if modifier_held && is_e {
+                                        event.prevent_default();
+                                        is_expanded.set(!is_expanded());
+                                    }
+                                },
+                            }
                         }
+                    }
+                    button {
+                        r#type: "submit",
+                        aria_label: "Run",
+                        class: "absolute bottom-[11px] right-[11px] flex h-7 w-7 items-center justify-center rounded-full bg-accent text-bg transition hover:opacity-90",
+                        IconArrowUp { class: "h-3.5 w-3.5" }
                     }
                 }
             } else {
                 div {
-                    class: "px-3 pb-3",
+                    class: "flex h-9 items-center gap-2 rounded-full border border-border bg-bg px-[7px] py-[6px]",
+                    div {
+                        class: "flex items-center gap-1",
+                        button {
+                            r#type: "button",
+                            aria_label: "SQL mode",
+                            class: minimized_mode_button_class(model() == InputModel::Sql),
+                            onclick: move |_| model.set(InputModel::Sql),
+                            IconCodeBrackets { class: "h-3.5 w-3.5" }
+                        }
+                        button {
+                            r#type: "button",
+                            aria_label: "Agent mode",
+                            class: minimized_mode_button_class(model() == InputModel::Agent),
+                            onclick: move |_| model.set(InputModel::Agent),
+                            HexagonMark { class: "h-3.5 w-3.5" }
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        title: "{DEFAULT_MODEL_LABEL}",
+                        aria_label: "Model: {DEFAULT_MODEL_LABEL}",
+                        class: "flex h-[22px] w-[22px] flex-shrink-0 items-center justify-center",
+                        onclick: move |_| open_model_picker(),
+                        span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
+                    }
                     input {
                         r#type: "text",
                         value: input_value(),
-                        placeholder: "Ask a follow-up…",
-                        class: "w-full rounded-[6px] border border-border bg-bg px-3.5 py-2.5 font-sans text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent-border focus:ring-2 focus:ring-accent/10",
-                        oninput: move |event| input_value.set(event.value()),
+                        placeholder: "Ask kade or write SQL…",
+                        class: "min-w-0 flex-1 cursor-text overflow-hidden text-ellipsis whitespace-nowrap bg-transparent font-mono text-xs text-fg outline-none placeholder:text-fg-faint",
+                        onclick: move |_| is_expanded.set(true),
+                        oninput: move |event| {
+                            let value = event.value();
+                            let model_command = is_model_command(&value);
+                            let overflow = would_overflow_minimized_pill(&value);
+                            input_value.set(value);
+                            if model_command {
+                                open_model_picker();
+                            }
+                            if model_command || overflow {
+                                is_expanded.set(true);
+                            }
+                        },
+                        onkeydown: move |event| {
+                            let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
+                            let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
+                            if event.key() == Key::Enter && modifier_held {
+                                event.prevent_default();
+                                submit_current_input(input_value, is_expanded, model(), on_submit);
+                            } else if modifier_held && is_e {
+                                event.prevent_default();
+                                is_expanded.set(!is_expanded());
+                            }
+                        },
+                    }
+                    if has_text {
+                        button {
+                            r#type: "submit",
+                            aria_label: "Run",
+                            class: "flex h-[26px] w-[26px] flex-shrink-0 items-center justify-center rounded-full bg-accent text-bg transition hover:opacity-90",
+                            IconArrowUp { class: "h-3 w-3" }
+                        }
+                    } else {
+                        span {
+                            class: "flex-shrink-0 rounded-[4px] border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-fg-faint",
+                            "{modifier}E"
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        aria_label: "Expand",
+                        class: "flex h-[22px] w-[22px] flex-shrink-0 items-center justify-center rounded-full text-fg-faint transition hover:bg-fg/5",
+                        onclick: move |_| is_expanded.set(true),
+                        IconChevronUp { class: "h-3.5 w-3.5" }
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overflow_threshold_allows_exactly_the_limit() {
+        let text = "a".repeat(MINIMIZED_WRAP_THRESHOLD);
+        assert!(!would_overflow_minimized_pill(&text));
+    }
+
+    #[test]
+    fn overflow_threshold_trips_one_past_the_limit() {
+        let text = "a".repeat(MINIMIZED_WRAP_THRESHOLD + 1);
+        assert!(would_overflow_minimized_pill(&text));
+    }
+
+    #[test]
+    fn model_command_matches_trimmed_exact_text() {
+        assert!(is_model_command("/model"));
+        assert!(is_model_command("  /model  "));
+    }
+
+    #[test]
+    fn model_command_rejects_other_text() {
+        assert!(!is_model_command("/models"));
+        assert!(!is_model_command("SELECT /model"));
+        assert!(!is_model_command(""));
+    }
+
+    #[test]
+    fn modifier_label_returns_cmd_on_macos() {
+        assert_eq!(modifier_label(true), "⌘");
+    }
+
+    #[test]
+    fn modifier_label_returns_ctrl_on_other_platforms() {
+        assert_eq!(modifier_label(false), "Ctrl");
     }
 }
