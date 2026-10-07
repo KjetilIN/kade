@@ -1,0 +1,113 @@
+# Copy to .github/workflows/ui-screenshots.yml (the Claude GitHub App cannot
+# write to .github/workflows, so this lives here until a maintainer moves it).
+name: UI screenshots
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ui-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: Before/after screenshots
+    runs-on: ubuntu-latest
+    # Best-effort and non-blocking: headless capture is timing-sensitive.
+    continue-on-error: true
+    # Fork PRs get a read-only token and cannot comment.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kade
+          POSTGRES_PASSWORD: kade_dev_password
+          POSTGRES_DB: kade
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kade -d kade"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect affected screens
+        id: screens
+        run: |
+          screens=$(bash scripts/ui-screens.sh "origin/${{ github.base_ref }}")
+          echo "screens=$screens" >> "$GITHUB_OUTPUT"
+          [ -n "$screens" ] || echo "No mapped UI files changed; skipping."
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.screens.outputs.screens != ''
+      - name: Install dependencies
+        if: steps.screens.outputs.screens != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev lld \
+            xvfb imagemagick postgresql-client
+      - uses: Swatinem/rust-cache@v2
+        if: steps.screens.outputs.screens != ''
+      - uses: actions/setup-node@v4
+        if: steps.screens.outputs.screens != ''
+        with:
+          node-version: 22
+          cache: npm
+      - name: Seed the test database
+        if: steps.screens.outputs.screens != ''
+        env:
+          PGPASSWORD: kade_dev_password
+        run: |
+          for f in docker/init/*.sql; do
+            psql -h 127.0.0.1 -U kade -d kade -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - run: npm ci
+        if: steps.screens.outputs.screens != ''
+      - name: Capture before/after screenshots
+        if: steps.screens.outputs.screens != ''
+        run: |
+          xvfb-run -a --server-args="-screen 0 1280x800x24" \
+            bash scripts/ui-screenshots.sh "origin/${{ github.base_ref }}" ui-screenshots
+      - uses: actions/upload-artifact@v4
+        if: steps.screens.outputs.screens != ''
+        with:
+          name: ui-screenshots
+          path: ui-screenshots/*.png
+          if-no-files-found: ignore
+      - name: Post comparison comment
+        if: steps.screens.outputs.screens != ''
+        run: |
+          shopt -s nullglob
+          files=(ui-screenshots/*-diff.png)
+          [ ${#files[@]} -gt 0 ] || { echo "No composites produced."; exit 0; }
+          # Commit the images to an orphan branch so the comment can embed them.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pr=${{ github.event.pull_request.number }}
+          branch="ui-screenshots/pr-$pr"
+          dir=$(mktemp -d)
+          cp "${files[@]}" "$dir/"
+          git checkout --orphan "$branch"
+          git rm -rf --quiet . || true
+          cp "$dir"/*.png .
+          git add ./*.png
+          git commit -qm "UI screenshots for PR #$pr"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          body="### UI before/after (best-effort, headless Xvfb capture)"$'\n'
+          for f in "${files[@]}"; do
+            name=$(basename "$f" -diff.png)
+            body+=$'\n'"**$name**"$'\n'"![$name](https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${branch}/$(basename "$f"))"$'\n'
+          done
+          body+=$'\n'"This is a starting point, not verification — please look at the app yourself before merging."
+          gh pr comment "$pr" --body "$body"

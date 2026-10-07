@@ -1,0 +1,21 @@
+{
+  "_comment": "Maps source paths to the app screens they can visually affect. Extend whenever a screen/dialog is added (e.g. Settings, #11). A PR touching no listed path skips before/after screenshots entirely.",
+  "screens": {
+    "home": "Home / Welcome",
+    "new-connection": "New Connection dialog",
+    "open-project": "Open Project dialog",
+    "workspace": "Workspace"
+  },
+  "paths": {
+    "src/views/home.rs": ["home"],
+    "src/views/project.rs": ["workspace"],
+    "src/components/dialog/create_new_project.rs": ["new-connection"],
+    "src/components/dialog/open_project.rs": ["open-project"]
+  },
+  "shared": [
+    "tailwind.css",
+    "assets/tailwind.css",
+    "src/components/dialog/host.rs",
+    "src/components/dialog/shell.rs"
+  ]
+}

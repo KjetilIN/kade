@@ -27,6 +27,9 @@
     "extends": "../tsconfig.json",
     "include": [
         "specs",
-        "../wdio.conf.ts"
+        "screenshots",
+        "support",
+        "../wdio.conf.ts",
+        "../wdio.screenshot.conf.ts"
     ]
 }
