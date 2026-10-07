@@ -2,6 +2,7 @@
   "name": "kade",
   "type": "module",
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.3",
     "@types/node": "^26.6.4",
     "@wdio/cli": "^10.0.0",
     "@wdio/dioxus-service": "^1.0.0",
@@ -12,6 +13,7 @@
     "expect-webdriverio": "^8.0.0-alpha.3"
   },
   "scripts": {
+    "build:css": "tailwindcss -i tailwind.css -o assets/tailwind.css --minify",
     "wdio": "./scripts/run-e2e.sh"
   }
 }

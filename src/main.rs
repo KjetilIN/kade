@@ -111,8 +111,15 @@ fn AppLayout() -> Element {
         _ => {}
     });
 
+    let dialog_open = *dialog.0.read() != DialogKind::None;
+    let backdrop_class = if dialog_open {
+        "filter saturate-[0.85]"
+    } else {
+        ""
+    };
+
     rsx! {
-        Outlet::<Route> {}
+        div { class: "{backdrop_class}", Outlet::<Route> {} }
         DialogHost {}
         ToastHost {}
     }

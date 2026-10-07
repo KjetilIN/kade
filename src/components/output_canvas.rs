@@ -1,11 +1,11 @@
+use crate::components::{HexagonMark, IconGrid};
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OutputTab {
+enum OutputView {
     Query,
-    Output,
-    AiChat,
+    Agent,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +15,12 @@ pub enum QueryOutput {
         columns: Vec<String>,
         rows: Vec<Vec<String>>,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QueryStats {
+    pub row_count: usize,
+    pub elapsed_ms: u128,
 }
 
 impl QueryOutput {
@@ -88,11 +94,11 @@ fn format_optional<T: std::fmt::Display>(value: Option<T>) -> String {
         .unwrap_or_else(|| "NULL".to_string())
 }
 
-fn tab_style(active: bool) -> &'static str {
+fn tab_class(active: bool) -> &'static str {
     if active {
-        "border: none; border-bottom: 2px solid var(--color-foreground); background: transparent; color: var(--color-foreground); cursor: pointer; padding: 0.625rem 0.75rem; font-size: 0.75rem;"
+        "flex items-center gap-1.5 rounded-[6px] bg-surface px-3 py-1.5 text-xs font-medium text-fg"
     } else {
-        "border: none; border-bottom: 2px solid transparent; background: transparent; color: color-mix(in srgb, var(--color-foreground) 55%, transparent); cursor: pointer; padding: 0.625rem 0.75rem; font-size: 0.75rem;"
+        "flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs text-fg-muted transition hover:text-fg"
     }
 }
 
@@ -100,19 +106,19 @@ fn render_query_output(output: QueryOutput) -> Element {
     match output {
         QueryOutput::Message(message) => rsx! {
             pre {
-                class: "text-sm text-foreground",
+                class: "text-sm text-fg",
                 style: "white-space: pre-wrap; overflow-wrap: anywhere;",
                 "{message}"
             }
         },
         QueryOutput::Table { columns, rows } => rsx! {
             table {
-                style: "width: 100%; min-width: max-content; border-collapse: collapse; text-align: left;",
+                class: "w-full min-w-max border-collapse text-left",
                 thead {
                     tr {
                         for column in columns {
                             th {
-                                style: "border-bottom: 1px solid color-mix(in srgb, var(--color-foreground) 20%, transparent); padding: 0.5rem 0.75rem; font-size: 0.75rem; font-weight: 600; white-space: nowrap;",
+                                class: "border-b border-border bg-surface px-3 py-2 text-xs font-semibold whitespace-nowrap text-fg",
                                 "{column}"
                             }
                         }
@@ -123,7 +129,7 @@ fn render_query_output(output: QueryOutput) -> Element {
                         tr {
                             for value in row {
                                 td {
-                                    style: "border-bottom: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent); padding: 0.5rem 0.75rem; font-size: 0.875rem; white-space: nowrap;",
+                                    class: "border-b border-border/50 px-3 py-2 text-sm whitespace-nowrap text-fg",
                                     "{value}"
                                 }
                             }
@@ -136,52 +142,46 @@ fn render_query_output(output: QueryOutput) -> Element {
 }
 
 #[component]
-pub fn OutputCanvas(query: String, output: QueryOutput, show_ai_chat: bool) -> Element {
-    let mut active_tab = use_signal(|| OutputTab::Output);
+pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats>) -> Element {
+    let mut active_view = use_signal(|| OutputView::Query);
 
     rsx! {
         main {
-            class: "output-canvas w-full",
-            style: "height: calc(100vh - 7.125rem); flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid color-mix(in srgb, var(--color-foreground) 25%, transparent); border-radius: 0.5rem;",
+            class: "output-canvas flex min-h-0 w-full flex-1 flex-col overflow-hidden",
             div {
-                style: "display: flex; flex-shrink: 0; align-items: center; gap: 0.25rem; border-bottom: 1px solid color-mix(in srgb, var(--color-foreground) 15%, transparent); padding: 0 0.5rem;",
+                id: "view-switcher",
+                class: "flex h-[42px] flex-shrink-0 items-center gap-1 border-b border-border px-2",
                 button {
                     r#type: "button",
-                    style: tab_style(active_tab() == OutputTab::Query),
-                    onclick: move |_| active_tab.set(OutputTab::Query),
+                    class: tab_class(active_view() == OutputView::Query),
+                    onclick: move |_| active_view.set(OutputView::Query),
+                    IconGrid { class: "h-3.5 w-3.5" }
                     "Query"
                 }
                 button {
                     r#type: "button",
-                    style: tab_style(active_tab() == OutputTab::Output),
-                    onclick: move |_| active_tab.set(OutputTab::Output),
-                    "Output"
-                }
-                if show_ai_chat {
-                    button {
-                        r#type: "button",
-                        style: tab_style(active_tab() == OutputTab::AiChat),
-                        onclick: move |_| active_tab.set(OutputTab::AiChat),
-                        "AI Chat"
-                    }
+                    class: tab_class(active_view() == OutputView::Agent),
+                    onclick: move |_| active_view.set(OutputView::Agent),
+                    HexagonMark { class: "h-3.5 w-3.5" }
+                    "Agent"
                 }
             }
             div {
-                class: "output-scroll",
-                style: "flex: 1 1 auto; min-height: 0; overflow: auto; padding: 1rem;",
-                {match active_tab() {
-                    OutputTab::Query => rsx! {
-                        pre {
-                            class: "text-sm text-foreground",
-                            style: "white-space: pre-wrap; overflow-wrap: anywhere;",
-                            if query.is_empty() { "No query submitted yet." } else { "{query}" }
+                class: "output-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-4",
+                {match active_view() {
+                    OutputView::Query => rsx! {
+                        if !query.is_empty() {
+                            span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
+                        }
+                        {render_query_output(output)}
+                        if let Some(stats) = stats {
+                            p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
                         }
                     },
-                    OutputTab::Output => render_query_output(output),
-                    OutputTab::AiChat => rsx! {
+                    OutputView::Agent => rsx! {
                         p {
-                            class: "text-sm text-foreground/60",
-                            "AI chat is not implemented yet."
+                            class: "text-sm text-fg-muted",
+                            "Agent mode is not implemented yet."
                         }
                     },
                 }}

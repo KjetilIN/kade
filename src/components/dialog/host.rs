@@ -37,7 +37,7 @@ pub fn DialogHost() -> Element {
 
     rsx! {
         div {
-            class: "fixed inset-0 bg-background/80 flex items-center justify-center z-50",
+            class: "fixed inset-0 bg-backdrop/72 flex items-center justify-center z-50",
             onclick: move |_| dialog.0.set(DialogKind::None),
 
             {content}

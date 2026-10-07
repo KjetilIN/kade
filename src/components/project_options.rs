@@ -1,4 +1,4 @@
-use crate::components::{use_dialog, DialogKind};
+use crate::components::{use_dialog, DialogKind, IconFolder, IconPlus};
 use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
@@ -29,18 +29,24 @@ pub fn ProjectOptions() -> Element {
     let modifier = modifier_label(cfg!(target_os = "macos"));
 
     rsx! {
-        div { class: "flex flex-col items-center gap-1.5",
+        div { class: "flex w-[480px] flex-col gap-0.5 rounded-[10px] border border-border bg-surface p-1.5",
             button {
-                class: "inline-flex min-w-44 items-center justify-between gap-6 border-none px-3 py-2 text-xs text-foreground/80 transition hover:bg-foreground/5 hover:text-foreground",
-                onclick: move |_| dialog.0.set(DialogKind::OpenProject),
-                span { "Open Project" }
-                span { class: "text-[0.6875rem] opacity-60 max-sm:hidden", "{modifier} + O" }
+                class: "flex items-center justify-between gap-6 rounded-[6px] border-none px-3 py-2.5 font-sans text-[14px] text-fg transition hover:bg-fg/5",
+                onclick: move |_| dialog.0.set(DialogKind::NewProject),
+                span { class: "flex items-center gap-3",
+                    IconPlus { class: "h-[18px] w-[18px] text-fg-muted" }
+                    span { "New project" }
+                }
+                span { class: "rounded-[4px] border border-border bg-bg px-1.5 py-0.5 font-mono text-[11px] text-fg-faint", "{modifier}N" }
             }
             button {
-                class: "inline-flex min-w-44 items-center justify-between gap-6 border-none px-3 py-2 text-xs text-foreground/55 transition hover:bg-foreground/5 hover:text-foreground",
-                onclick: move |_| dialog.0.set(DialogKind::NewProject),
-                span { "New Project" }
-                span { class: "text-[0.6875rem] opacity-60 max-sm:hidden", "{modifier} + N" }
+                class: "flex items-center justify-between gap-6 rounded-[6px] border-none px-3 py-2.5 font-sans text-[14px] text-fg transition hover:bg-fg/5",
+                onclick: move |_| dialog.0.set(DialogKind::OpenProject),
+                span { class: "flex items-center gap-3",
+                    IconFolder { class: "h-[18px] w-[18px] text-fg-muted" }
+                    span { "Open project" }
+                }
+                span { class: "rounded-[4px] border border-border bg-bg px-1.5 py-0.5 font-mono text-[11px] text-fg-faint", "{modifier}O" }
             }
         }
     }
