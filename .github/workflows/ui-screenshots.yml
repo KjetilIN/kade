@@ -1,5 +1,3 @@
-# Copy to .github/workflows/ui-screenshots.yml (the Claude GitHub App cannot
-# write to .github/workflows, so this lives here until a maintainer moves it).
 name: UI screenshots
 
 on:
