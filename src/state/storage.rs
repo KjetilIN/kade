@@ -46,7 +46,7 @@ impl LoadFailure {
     /// Text shown to the user when a saved file could not be loaded.
     pub fn user_message(&self) -> String {
         format!(
-            "Could not load saved project data from {}: {}. \
+            "Could not load saved data from {}: {}. \
              It was skipped. The file on disk was left unchanged.",
             self.path.display(),
             self.message
@@ -174,6 +174,15 @@ pub fn load_projects_from<T: DeserializeOwned>(
         }
     }
     (loaded, failures)
+}
+
+/// Writes `value` to `<base>/<filename>`, creating the base dir.
+pub(super) fn save_file_in<T: Serialize>(
+    base: &Path,
+    filename: &str,
+    value: &T,
+) -> std::io::Result<()> {
+    save_in(base, filename, value)
 }
 
 /// Persists `value` to `dir.join(filename)`. Errors are returned so tests can
