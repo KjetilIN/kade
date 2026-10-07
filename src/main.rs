@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use components::{
     use_dialog, DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState,
 };
-use state::{Persistent, ProjectStateManager};
+use state::ProjectStateManager;
 use views::{Home, ProjectPage};
 
 mod components;
@@ -63,9 +63,9 @@ fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
     let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
     use_context_provider(|| {
-        let (manager, load_failure) = ProjectStateManager::load();
-        // Surface a bad projects.json at startup, before any save can overwrite it.
-        if let Some(failure) = load_failure {
+        let (manager, load_failures) = ProjectStateManager::load();
+        // Surface unreadable project files at startup, before any save can overwrite them.
+        for failure in load_failures {
             toast.warning(failure.user_message());
         }
         Signal::new(manager)
