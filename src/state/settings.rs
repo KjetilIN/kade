@@ -1,0 +1,213 @@
+use super::storage::{self, LoadFailure};
+use std::path::Path;
+
+const FILENAME: &str = "settings.json";
+
+pub const MIN_FONT_SIZE: u8 = 10;
+pub const MAX_FONT_SIZE: u8 = 24;
+pub const DEFAULT_FONT_SIZE: u8 = 14;
+
+/// Accent color presets offered on the General page.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AccentColor {
+    #[default]
+    Amber,
+    Steel,
+    Green,
+    Rust,
+}
+
+impl AccentColor {
+    pub const ALL: [AccentColor; 4] = [Self::Amber, Self::Steel, Self::Green, Self::Rust];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Amber => "Amber",
+            Self::Steel => "Steel",
+            Self::Green => "Green",
+            Self::Rust => "Rust",
+        }
+    }
+
+    pub fn hex(self) -> &'static str {
+        match self {
+            Self::Amber => "#E8A33D",
+            Self::Steel => "#5B8AA6",
+            Self::Green => "#7FA876",
+            Self::Rust => "#C9634A",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SettingsState {
+    pub font_size: u8,
+    pub accent: AccentColor,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            font_size: DEFAULT_FONT_SIZE,
+            accent: AccentColor::default(),
+        }
+    }
+}
+
+impl SettingsState {
+    /// Loads `~/.kade/settings.json`. A missing file gives defaults silently;
+    /// a corrupt one gives defaults plus a failure, leaving the file untouched.
+    pub fn load() -> (Self, Option<LoadFailure>) {
+        Self::load_from(&storage::base_dir())
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        self.save_to(&storage::base_dir())
+    }
+
+    fn load_from(base: &Path) -> (Self, Option<LoadFailure>) {
+        storage::load_from(&base.join(FILENAME))
+    }
+
+    fn save_to(&self, base: &Path) -> std::io::Result<()> {
+        storage::save_file_in(base, FILENAME, self)
+    }
+
+    /// Applies text typed into the font size field. Unparseable input is
+    /// ignored (the field keeps its last valid value); valid input is clamped.
+    pub fn set_font_size_from_input(&mut self, input: &str) {
+        if let Ok(size) = input.trim().parse::<i64>() {
+            self.font_size = size.clamp(i64::from(MIN_FONT_SIZE), i64::from(MAX_FONT_SIZE)) as u8;
+        }
+    }
+
+    pub fn set_accent(&mut self, accent: AccentColor) {
+        self.accent = accent;
+    }
+
+    /// Inline style applied to the app root so the settings take effect live.
+    pub fn root_style(&self) -> String {
+        format!(
+            "font-size: {}px; --color-accent: {};",
+            self.font_size,
+            self.accent.hex()
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, path::PathBuf};
+
+    fn unique_temp_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "kade-settings-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn first_run_returns_defaults_without_failure() {
+        let base = unique_temp_dir("fresh");
+        let (settings, failure) = SettingsState::load_from(&base);
+        assert_eq!(settings, SettingsState::default());
+        assert_eq!(settings.font_size, DEFAULT_FONT_SIZE);
+        assert_eq!(settings.accent, AccentColor::Amber);
+        assert_eq!(failure, None);
+    }
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let base = unique_temp_dir("roundtrip");
+        let settings = SettingsState {
+            font_size: 18,
+            accent: AccentColor::Steel,
+        };
+        settings.save_to(&base).unwrap();
+
+        let (loaded, failure) = SettingsState::load_from(&base);
+
+        assert_eq!(failure, None);
+        assert_eq!(loaded, settings);
+        assert!(base.join(FILENAME).is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn corrupt_file_falls_back_to_defaults_and_is_left_untouched() {
+        let base = unique_temp_dir("corrupt");
+        fs::create_dir_all(&base).unwrap();
+        let path = base.join(FILENAME);
+        fs::write(&path, "{ nope").unwrap();
+
+        let (settings, failure) = SettingsState::load_from(&base);
+
+        assert_eq!(settings, SettingsState::default());
+        assert_eq!(failure.expect("expected failure").path, path);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ nope");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn empty_file_is_reported_as_failure() {
+        let base = unique_temp_dir("empty");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join(FILENAME), "").unwrap();
+
+        let (settings, failure) = SettingsState::load_from(&base);
+
+        assert_eq!(settings, SettingsState::default());
+        assert!(failure.is_some());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let base = unique_temp_dir("partial");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join(FILENAME), r#"{"font_size":16}"#).unwrap();
+
+        let (settings, failure) = SettingsState::load_from(&base);
+
+        assert_eq!(failure, None);
+        assert_eq!(settings.font_size, 16);
+        assert_eq!(settings.accent, AccentColor::default());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn font_size_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_font_size_from_input(" 18 ");
+        assert_eq!(settings.font_size, 18);
+        settings.set_font_size_from_input("3");
+        assert_eq!(settings.font_size, MIN_FONT_SIZE);
+        settings.set_font_size_from_input("500");
+        assert_eq!(settings.font_size, MAX_FONT_SIZE);
+    }
+
+    #[test]
+    fn invalid_font_size_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_font_size_from_input("17");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_font_size_from_input(bad);
+            assert_eq!(settings.font_size, 17, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn set_accent_updates_accent_and_root_style() {
+        let mut settings = SettingsState::default();
+        settings.set_accent(AccentColor::Rust);
+        assert_eq!(settings.accent, AccentColor::Rust);
+        assert!(settings.root_style().contains("#C9634A"));
+        assert!(settings.root_style().contains("14px"));
+    }
+}
