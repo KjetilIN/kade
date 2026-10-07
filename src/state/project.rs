@@ -31,6 +31,10 @@ impl ProjectState {
         self.driver.is_connected()
     }
 
+    pub fn database_name(&self) -> &str {
+        self.driver.database_name()
+    }
+
     pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
         self.driver.connect().await
     }

@@ -20,6 +20,25 @@ cargo test
 npm run wdio   # E2E UI tests — see "End-to-end tests" below
 ```
 
+## Styling
+
+Tailwind CSS v4. Source: `tailwind.css` (repo root) — theme tokens live in its
+`@theme {}` block (v4 has no `tailwind.config.js`). Compiled, checked-in
+output: `assets/tailwind.css`, loaded via `asset!()` in `src/main.rs`.
+
+After editing `tailwind.css`, `assets/fonts.css`, or any Tailwind utility
+classes under `src/components/**`/`src/views/**`, regenerate the compiled
+stylesheet and commit the result:
+
+```bash
+npm install     # first time only
+npm run build:css
+```
+
+CI does not run this step — a stale `assets/tailwind.css` won't fail the
+build, it will just silently not contain the classes your Rust code
+references.
+
 ## Philosophy: small tasks only
 
 The maintainer writes most of the code. AI handles only small, well-scoped, low-judgment tasks.

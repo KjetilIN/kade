@@ -5,7 +5,7 @@ mod nav;
 pub use nav::Nav;
 
 mod output_canvas;
-pub use output_canvas::{OutputCanvas, QueryOutput};
+pub use output_canvas::{OutputCanvas, QueryOutput, QueryStats};
 
 mod project_options;
 pub use project_options::ProjectOptions;
@@ -21,3 +21,9 @@ mod toast;
 pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 
 pub(crate) mod status_dot;
+
+mod icons;
+pub use icons::{
+    HexagonMark, IconCheck, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid,
+    IconPlus, IconWarningTriangle,
+};
