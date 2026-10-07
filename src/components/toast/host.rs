@@ -66,13 +66,12 @@ pub fn use_toast() -> ToastState {
 }
 
 impl ToastState {
-    /// Public API for surfacing errors; call sites land with follow-up issues — see #52.
-    #[allow(dead_code)]
+    /// Surface an error toast.
     pub fn error(&mut self, message: impl Into<String>) {
         self.push(ToastSeverity::Error, message);
     }
 
-    /// Surface a non-fatal warning to the user.
+    /// Surface a warning toast.
     pub fn warning(&mut self, message: impl Into<String>) {
         self.push(ToastSeverity::Warning, message);
     }
@@ -108,7 +107,7 @@ pub fn ToastHost() -> Element {
     let toasts = toast.0.read().toasts.clone();
 
     rsx! {
-        div { class: "pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-2 pt-4",
+        div { class: "pointer-events-none fixed inset-x-0 top-[22px] z-50 flex flex-col items-center gap-[10px]",
             for t in toasts {
                 ToastCard { key: "{t.id}", toast: t, on_dismiss: move |id| toast.dismiss(id) }
             }
