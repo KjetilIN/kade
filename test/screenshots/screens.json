@@ -14,7 +14,6 @@
   },
   "shared": [
     "tailwind.css",
-    "assets/tailwind.css",
     "src/components/dialog/host.rs",
     "src/components/dialog/shell.rs"
   ]
