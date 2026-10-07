@@ -1,5 +1,5 @@
 /// <reference types="@wdio/dioxus-service" />
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -169,6 +169,20 @@ export const config: WebdriverIO.Config = {
             // see https://webdriver.io/docs/desktop-testing/dioxus/configuration for all options
         }
     ]],
+
+    before: async (_capabilities, specs) => {
+        // Issue #28 repro: for the save-failure spec only, make the seeded
+        // projects.json read-only so the app's save fails with a permission
+        // error. Config-file hooks run in the worker process, which re-parsed
+        // this file, so `e2eHome` here is the same $HOME the dioxus service
+        // launched the app with. The app only reads projects.json at startup
+        // (already done by now), so this breaks only the save, not the load.
+        // The tmp home is per-run and discarded, so no restore is needed.
+        // Note: chmod is ineffective for root, so don't run the suite as root.
+        if (specs.some((s) => s.endsWith('save-failure.e2e.ts'))) {
+            chmodSync(join(e2eHome, '.kade', 'projects.json'), 0o444)
+        }
+    },
 
     // Framework you want to run your specs with.
     // The following are supported: Mocha, Jasmine, and Cucumber

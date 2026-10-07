@@ -1,4 +1,4 @@
-use super::storage::{self, LoadFailure};
+use super::storage::{self, LoadFailure, SaveFailure};
 use serde::{de::DeserializeOwned, Serialize};
 
 pub trait Persistent: Serialize + DeserializeOwned + Default {
@@ -8,7 +8,7 @@ pub trait Persistent: Serialize + DeserializeOwned + Default {
         storage::load(Self::filename())
     }
 
-    fn save(&self) {
+    fn save(&self) -> Option<SaveFailure> {
         storage::save(Self::filename(), self)
     }
 }

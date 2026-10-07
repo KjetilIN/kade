@@ -52,6 +52,24 @@ impl LoadFailure {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaveFailure {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl SaveFailure {
+    /// Text shown to the user when projects could not be persisted.
+    pub fn user_message(&self) -> String {
+        format!(
+            "Could not save projects to {}: {}. \
+             The change is only in memory and will be lost when Kade closes.",
+            self.path.display(),
+            self.message
+        )
+    }
+}
+
 fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
     let contents = match fs::read_to_string(path) {
         Ok(s) => s,
@@ -83,19 +101,37 @@ pub fn load<T: DeserializeOwned + Default>(filename: &str) -> (T, Option<LoadFai
     load_from(&path_for(filename))
 }
 
-/// Persists `value` to `dir.join(filename)`. Errors are returned so tests can
-/// observe failures; callers decide whether to log or panic.
-fn save_in<T: Serialize>(dir: &Path, filename: &str, value: &T) -> std::io::Result<()> {
-    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
-    fs::write(path_in(dir, filename), json)
+/// Persists `value` to `dir.join(filename)`. Failures are returned as a
+/// `SaveFailure` so callers can surface them in the UI; the path is computed
+/// first so even a serialization failure carries the intended destination.
+fn save_in<T: Serialize>(dir: &Path, filename: &str, value: &T) -> Option<SaveFailure> {
+    let path = path_in(dir, filename);
+    let json = match serde_json::to_string_pretty(value) {
+        Ok(json) => json,
+        Err(e) => {
+            return Some(SaveFailure {
+                path,
+                message: e.to_string(),
+            })
+        }
+    };
+    if let Err(e) = fs::write(&path, json) {
+        return Some(SaveFailure {
+            path,
+            message: e.to_string(),
+        });
+    }
+    None
 }
 
-/// Saves `value` to the configured storage directory. Failures are surfaced on
-/// stderr and do not panic, matching the file's existing logging convention.
-pub fn save<T: Serialize>(filename: &str, value: &T) {
-    if let Err(e) = save_in(&base_dir(), filename, value) {
-        eprintln!("kade: failed to save {filename}: {e}");
+/// Saves `value` to the configured storage directory. Failures are logged to
+/// stderr and returned so callers can surface them in the UI.
+pub fn save<T: Serialize>(filename: &str, value: &T) -> Option<SaveFailure> {
+    let failure = save_in(&base_dir(), filename, value);
+    if let Some(f) = &failure {
+        eprintln!("kade: failed to save {filename}: {}", f.message);
     }
+    failure
 }
 
 #[cfg(test)]
@@ -244,7 +280,7 @@ mod tests {
         let value = std::collections::BTreeMap::from([("alpha".to_string(), 1u32)]);
 
         let result = save_in(&root, "projects.json", &value);
-        assert!(result.is_ok());
+        assert_eq!(result, None);
 
         let json = fs::read_to_string(root.join("projects.json")).unwrap();
         let parsed: std::collections::BTreeMap<String, u32> = serde_json::from_str(&json).unwrap();
@@ -254,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn save_in_write_failure_returns_err() {
+    fn save_in_write_failure_returns_save_failure() {
         // Regression test for issue #28: write failures must be reported, not
         // silently discarded. Creating a directory at the target path forces
         // fs::write to fail on every platform without relying on permissions.
@@ -264,22 +300,39 @@ mod tests {
         let value = std::collections::BTreeMap::from([("alpha".to_string(), 1u32)]);
 
         let result = save_in(&root, "projects.json", &value);
-        assert!(result.is_err());
+        let failure = result.expect("expected a save failure");
+        assert_eq!(failure.path, root.join("projects.json"));
+        assert!(!failure.message.is_empty());
 
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn save_in_serialization_failure_returns_err() {
+    fn save_in_serialization_failure_returns_save_failure() {
         // Non-string map keys fail to serialize in serde_json. An empty map
         // would not trigger this, so include at least one entry.
         let root = unique_temp_dir("save-serde-fail");
         let value = std::collections::HashMap::from([((42u32, 43u32), 1u32)]);
 
         let result = save_in(&root, "x.json", &value);
-        assert!(result.is_err());
+        let failure = result.expect("expected a save failure");
+        assert_eq!(failure.path, root.join("x.json"));
+        assert!(!failure.message.is_empty());
         assert!(!root.join("x.json").exists());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_failure_user_message_includes_path_error_and_reassurance() {
+        let failure = SaveFailure {
+            path: PathBuf::from("/home/user/.kade/projects.json"),
+            message: "Permission denied (os error 13)".to_string(),
+        };
+        let message = failure.user_message();
+        assert!(message.contains("/home/user/.kade/projects.json"));
+        assert!(message.contains("Permission denied (os error 13)"));
+        assert!(message.contains("only in memory"));
+        assert!(message.contains("lost when Kade closes"));
     }
 }

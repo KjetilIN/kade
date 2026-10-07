@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use crate::components::dialog::host::use_dialog;
 use crate::components::dialog::host::DialogKind;
 use crate::components::dialog::Dialog;
-use crate::components::use_toast;
+use crate::components::{use_toast, ToastState};
 use crate::components::{IconCheck, IconEyeOff, IconEyeOpen};
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{Persistent, ProjectState, ProjectStateManager};
@@ -76,6 +76,7 @@ fn missing_connection_fields(host: &str, username: &str, password: &str) -> Opti
 
 async fn handle_create_project(
     mut projects: Signal<ProjectStateManager>,
+    mut toast: ToastState,
     name: String,
     driver_type: DatabaseDriverType,
     connection_info: ConnectionInfo,
@@ -91,10 +92,14 @@ async fn handle_create_project(
     let project_id = new_project_id();
     let project = ProjectState::new(project_id.clone(), name, String::new(), driver);
 
-    projects.with_mut(|manager| {
+    let save_failure = projects.with_mut(|manager| {
         manager.add_project(project);
-        manager.save();
+        manager.save()
     });
+
+    if let Some(failure) = save_failure {
+        toast.warning(failure.user_message());
+    }
 
     Ok(Some(project_id))
 }
@@ -224,6 +229,7 @@ pub fn CreateNewProjectDialog() -> Element {
                     spawn(async move {
                         match handle_create_project(
                             projects,
+                            toast,
                             name,
                             DatabaseDriverType::default(),
                             connection_info,
