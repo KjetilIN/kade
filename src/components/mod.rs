@@ -11,7 +11,7 @@ mod project_options;
 pub use project_options::ProjectOptions;
 
 mod dialog;
-pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
+pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState, RenameTarget};
 
 mod input;
 pub use input::{InputModel, InputSection, InputSubmission};
@@ -23,5 +23,5 @@ pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 mod icons;
 pub use icons::{
     HexagonMark, IconCheck, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid,
-    IconPlus, IconWarningTriangle,
+    IconPencil, IconPlus, IconWarningTriangle,
 };

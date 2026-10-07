@@ -96,6 +96,7 @@ pub fn ProjectPage(id: String) -> Element {
                 class: "flex min-h-screen w-full flex-col overflow-hidden bg-bg text-fg",
                 style: "height: 100vh;",
                 Nav {
+                    project_id: id.clone(),
                     project_name: name,
                     connected,
                     database_name,

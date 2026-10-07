@@ -1,8 +1,15 @@
-use crate::components::HexagonMark;
+use crate::components::{use_dialog, DialogKind, HexagonMark, IconPencil, RenameTarget};
 use dioxus::prelude::*;
 
 #[component]
-pub fn Nav(project_name: String, connected: bool, database_name: String) -> Element {
+pub fn Nav(
+    project_id: String,
+    project_name: String,
+    connected: bool,
+    database_name: String,
+) -> Element {
+    let mut dialog = use_dialog();
+    let mut rename_target = use_context::<RenameTarget>();
     let connection_label = if connected {
         "Connected"
     } else {
@@ -25,6 +32,16 @@ pub fn Nav(project_name: String, connected: bool, database_name: String) -> Elem
             HexagonMark { class: "h-4 w-4 text-accent" }
             span { class: "font-display text-sm font-medium text-fg", "kade" }
             span { class: "ml-2 text-sm font-medium text-fg", "{project_name}" }
+            button {
+                class: "border-none text-fg-faint transition hover:text-fg",
+                aria_label: "Rename project",
+                title: "Rename project",
+                onclick: move |_| {
+                    rename_target.0.set(Some((project_id.clone(), false)));
+                    dialog.0.set(DialogKind::RenameProject);
+                },
+                IconPencil { class: "h-3.5 w-3.5" }
+            }
             div { class: "flex-1" }
             div {
                 class: "{pill_class}",
