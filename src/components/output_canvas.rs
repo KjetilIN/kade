@@ -189,3 +189,27 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_optional_none_is_null() {
+        assert_eq!(format_optional::<i32>(None), "NULL");
+        assert_eq!(format_optional::<String>(None), "NULL");
+    }
+
+    #[test]
+    fn format_optional_formats_some_values() {
+        assert_eq!(format_optional(Some(42_i64)), "42");
+        assert_eq!(format_optional(Some(1.5_f64)), "1.5");
+        assert_eq!(format_optional(Some(true)), "true");
+        assert_eq!(format_optional(Some("text".to_string())), "text");
+    }
+
+    #[test]
+    fn format_optional_keeps_empty_string_distinct_from_null() {
+        assert_eq!(format_optional(Some(String::new())), "");
+    }
+}
