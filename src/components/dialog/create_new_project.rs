@@ -74,6 +74,18 @@ fn missing_connection_fields(host: &str, username: &str, password: &str) -> Opti
     }
 }
 
+/// A non-empty port must parse as a `u16`; an empty port means "use the default".
+fn invalid_port_message(port: &str) -> Option<String> {
+    let port = port.trim();
+    if port.is_empty() || port.parse::<u16>().is_ok() {
+        None
+    } else {
+        Some(format!(
+            "Invalid port \"{port}\": must be a number between 0 and 65535"
+        ))
+    }
+}
+
 async fn handle_create_project(
     mut projects: Signal<ProjectStateManager>,
     name: String,
@@ -201,7 +213,12 @@ pub fn CreateNewProjectDialog() -> Element {
                         return;
                     }
 
-                    if connection_status() != ConnectionStatus::Connected {
+                    if let Some(message) = invalid_port_message(&port()) {
+                        toast.error(message);
+                        return;
+                    }
+
+                    if connection_status() !=ConnectionStatus::Connected {
                         connection_error.set(Some(
                             "Test the database connection successfully before creating the project."
                                 .to_string(),
@@ -391,6 +408,11 @@ pub fn CreateNewProjectDialog() -> Element {
                                 return;
                             }
 
+                            if let Some(message) = invalid_port_message(&port()) {
+                                toast.error(message);
+                                return;
+                            }
+
                             let connection_info = connection_info_from_inputs(
                                 host(),
                                 port(),
@@ -569,6 +591,21 @@ mod tests {
         );
 
         assert_eq!(info.port, 5432);
+    }
+
+    #[test]
+    fn invalid_port_message_rejects_unparseable_ports() {
+        for port in ["abc", "99999", "65536", "1.5", " 99999 "] {
+            assert!(invalid_port_message(port).is_some(), "{port}");
+        }
+        assert!(invalid_port_message("99999").unwrap().contains("\"99999\""));
+    }
+
+    #[test]
+    fn invalid_port_message_accepts_valid_or_empty_ports() {
+        for port in ["5433", " 5433 ", "65535", "", "   "] {
+            assert_eq!(invalid_port_message(port), None, "{port}");
+        }
     }
 
     #[test]

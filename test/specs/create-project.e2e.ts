@@ -52,6 +52,22 @@ describe('Create New Project dialog', () => {
         await closeButtons[0].click()
     })
 
+    it('blocks Test connection with a toast for an invalid port', async () => {
+        await openNewProjectDialog()
+        await fillConnection(testDb.host, '99999', testDb.username, testDb.password)
+
+        await $('button=Test connection').click()
+
+        const toast = $('span*=Invalid port')
+        await expect(toast).toBeDisplayed()
+        await expect($('span[aria-label="Not tested"]')).toBeDisplayed()
+
+        // Same dismissal order as the missing-fields test above.
+        const closeButtons = $$('button=×')
+        await closeButtons[1].click()
+        await closeButtons[0].click()
+    })
+
     it('shows Connection failed and keeps Create project disabled for a bad connection', async () => {
         await openNewProjectDialog()
         await $('#project-name').setValue('E2E Should Not Be Created')
