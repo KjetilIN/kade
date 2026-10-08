@@ -15,6 +15,8 @@ permission:
     "npx *": allow
     "git diff*": allow
     "git status*": allow
+  external_directory:
+    "*": allow
 ---
 
 Implement the given plan.

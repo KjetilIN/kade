@@ -52,7 +52,7 @@ Keep diffs minimal.
 
 ## Unverified UI
 
-The E2E suite (below) verifies *behavior* — clicks, form state, navigation, query results — but not visual appearance. agent-run.yml also makes a best-effort attempt to build and screenshot the app headlessly (Xvfb) and post the image on the PR; treat that as a starting point, not proof. Any purely visual change (colors, spacing, layout polish) with no new E2E coverage must still be listed as **not fully verified** in the PR description, and you should look at it yourself before merging.
+The E2E suite (below) verifies *behavior* — clicks, form state, navigation, query results — but not visual appearance. There is no automated screenshot step. Any purely visual change (colors, spacing, layout polish) with no new E2E coverage must still be listed as **not fully verified** in the PR description, and you should look at it yourself before merging.
 
 ## End-to-end tests
 
