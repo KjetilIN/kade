@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -29,6 +31,8 @@ jobs:
           packages: libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev lld
           version: 1.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,14 +48,17 @@ jobs:
       - name: Unit tests
         run: cargo test
       - name: Install Dioxus CLI
+        if: github.event_name == 'push'
         uses: taiki-e/install-action@v2
         with:
           tool: dioxus-cli@0.7.1
       - name: Desktop build
+        if: github.event_name == 'push'
         run: dx build --platform desktop
 
   e2e:
     name: E2E UI tests
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -83,6 +90,8 @@ jobs:
           packages: libwebkit2gtk-4.1-dev libgtk-3-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev lld xvfb postgresql-client
           version: 1.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
       - uses: actions/setup-node@v4
         with:
           node-version: 22
