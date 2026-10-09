@@ -57,7 +57,7 @@ The E2E suite (below) verifies *behavior* — clicks, form state, navigation, qu
 ## End-to-end tests
 
 **Any change under `src/components/**` or `src/views/**` needs a new or updated spec under
-`test/specs/`** — this is required by the `rust-verify` skill and checked by `@reviewer`,
+`test/specs/`** — this is required by the `rust-verify` skill and checked in review,
 not by CI (CI's `e2e` job only fails the build if the `test/specs/` suite is removed
 entirely). Unless the change has no user-visible behavior (pure internal refactor), in
 which case say so in the PR instead. Conventions and gotchas: skill `ui-testing`.
