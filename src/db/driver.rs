@@ -3,7 +3,7 @@ use strum::EnumString;
 use strum::IntoStaticStr;
 use strum::VariantArray;
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ConnectionInfo {
     pub host: String,
     pub port: u16,
@@ -20,11 +20,11 @@ impl ConnectionInfo {
         url.set_host(Some(&self.host))
             .map_err(|error| sqlx::Error::Configuration(Box::new(error)))?;
         url.set_port(Some(self.port))
-            .map_err(|_| sqlx::Error::InvalidArgument("invalid database port".to_string()))?;
+            .map_err(|()| sqlx::Error::InvalidArgument("invalid database port".to_string()))?;
         url.set_username(&self.username)
-            .map_err(|_| sqlx::Error::InvalidArgument("invalid database username".to_string()))?;
+            .map_err(|()| sqlx::Error::InvalidArgument("invalid database username".to_string()))?;
         url.set_password(Some(&self.password))
-            .map_err(|_| sqlx::Error::InvalidArgument("invalid database password".to_string()))?;
+            .map_err(|()| sqlx::Error::InvalidArgument("invalid database password".to_string()))?;
         if !self.database.is_empty() {
             url.set_path(&format!("/{}", self.database));
         }
@@ -38,6 +38,7 @@ impl ConnectionInfo {
     Clone,
     Copy,
     PartialEq,
+    Eq,
     Default,
     serde::Serialize,
     serde::Deserialize,
@@ -55,11 +56,11 @@ pub enum DatabaseDriverType {
 impl DatabaseDriverType {
     pub const ALL: &'static [Self] = Self::VARIANTS;
 
-    pub fn as_str(&self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         self.into()
     }
 
-    fn scheme(&self) -> &'static str {
+    const fn scheme(self) -> &'static str {
         match self {
             Self::Postgres => "postgres",
         }
@@ -95,10 +96,9 @@ impl SqlDriver {
     }
 
     pub fn is_connected(&self) -> bool {
-        match &self.connection_pool {
-            Some(pool) => !pool.is_closed(),
-            None => false,
-        }
+        self.connection_pool
+            .as_ref()
+            .is_some_and(|pool| !pool.is_closed())
     }
 
     pub fn database_name(&self) -> &str {
@@ -132,6 +132,7 @@ impl SqlDriver {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -163,7 +164,7 @@ mod tests {
             port: 5432,
             username: "postgres".to_string(),
             password: "password".to_string(),
-            database: "".to_string(),
+            database: String::new(),
         };
 
         let connection_string = info

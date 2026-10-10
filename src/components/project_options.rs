@@ -2,7 +2,7 @@ use crate::components::{use_dialog, DialogKind, IconFolder, IconPlus};
 use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
-fn modifier_label(is_macos: bool) -> &'static str {
+const fn modifier_label(is_macos: bool) -> &'static str {
     if is_macos {
         "⌘"
     } else {

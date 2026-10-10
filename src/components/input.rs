@@ -57,13 +57,13 @@ pub enum InputModel {
     Agent,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSubmission {
     pub value: String,
     pub model: InputModel,
 }
 
-fn modifier_label(is_macos: bool) -> &'static str {
+const fn modifier_label(is_macos: bool) -> &'static str {
     if is_macos {
         "⌘"
     } else {

@@ -1,7 +1,7 @@
-//! Ports WebdriverIO's `button=Text`/`button*=Partial`/`aria/Label` selector
-//! sugar to raw XPath, since the embedded driver's wire protocol only
+//! Ports `WebdriverIO`'s `button=Text`/`button*=Partial`/`aria/Label` selector
+//! sugar to raw `XPath`, since the embedded driver's wire protocol only
 //! understands plain css/xpath/link-text/tag-name strategies. Logic ported
-//! from WebdriverIO v10's "xpath extended" case and `getAriaXPathSelector`,
+//! from `WebdriverIO` v10's "xpath extended" case and `getAriaXPathSelector`,
 //! trimmed to the case-sensitive, no-class/id/attribute-combo forms this
 //! suite uses.
 

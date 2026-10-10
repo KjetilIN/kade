@@ -2,6 +2,8 @@
 // was not built with the embedded WebDriver bridge, so these would just
 // hang waiting to connect. This also keeps plain `cargo test` fast.
 #![cfg(feature = "e2e-testing")]
+// Integration test helpers panic on failure by design.
+#![allow(clippy::unwrap_used)]
 
 mod support;
 

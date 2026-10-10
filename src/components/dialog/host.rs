@@ -1,7 +1,7 @@
 use super::{CreateNewProjectDialog, OpenProjectDialog, SettingsDialog};
 use dioxus::prelude::*;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
     None,
     NewProject,

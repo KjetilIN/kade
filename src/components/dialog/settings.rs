@@ -19,7 +19,7 @@ enum Page {
 }
 
 impl Page {
-    fn title(self) -> &'static str {
+    const fn title(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
@@ -34,12 +34,16 @@ impl Page {
         }
     }
 
-    fn eyebrow(self) -> &'static str {
+    const fn eyebrow(self) -> &'static str {
         match self {
-            Self::General | Self::Appearance | Self::Connections | Self::Editor => "SETTINGS",
             Self::ProviderAnthropic | Self::ProviderOpenAi | Self::ProviderLocal => "PROVIDERS",
             Self::AgentCheckpoints => "AGENT",
-            Self::Keymap | Self::Advanced => "SETTINGS",
+            Self::General
+            | Self::Appearance
+            | Self::Connections
+            | Self::Editor
+            | Self::Keymap
+            | Self::Advanced => "SETTINGS",
         }
     }
 }
@@ -98,7 +102,7 @@ const TREE: [TreeEntry; 8] = [
     },
 ];
 
-fn row_class(selected: bool) -> &'static str {
+const fn row_class(selected: bool) -> &'static str {
     if selected {
         "flex w-full items-center gap-2.5 rounded-[6px] bg-accent/12 px-2.5 py-1.5 text-left text-[13px] text-fg"
     } else {
