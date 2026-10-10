@@ -46,10 +46,9 @@ description: Rust/fantoccini E2E conventions and gotchas for this repo's UI. Loa
   text — use for anything that updates asynchronously after an action), and
   `press_ctrl_enter` (keyboard action for the Cmd/Ctrl+Enter submit shortcut).
 - To explore the app or verify a selector live, `.agents/skills/wdio-session/SKILL.md`'s
-  `npx wdio session` still works — the embedded WebDriver driver and `wdio.conf.ts` are
-  still installed and functional, just via the separate screenshot-harness path now. But a
-  result from it must be hand-translated into a Rust test here per these conventions —
-  it's no longer where a spec gets authored or exported directly.
+  `npx wdio session` still works against the embedded WebDriver driver. But a result from
+  it must be hand-translated into a Rust test here per these conventions — it's not where
+  a spec gets authored or exported directly.
 - When a test fails, re-run just that file with `cargo test --test <name> --features
   e2e-testing -- --test-threads=1 --nocapture` to see the `eprintln!` step markers and the
   panic message/assertion diff.

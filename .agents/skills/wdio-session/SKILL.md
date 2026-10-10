@@ -61,19 +61,19 @@ WebdriverIO v10 rules: always `await` commands; `$` returns exactly one element 
 Every action prints the WebdriverIO code it ran (`→ …`). `export` writes those steps as a spec:
 
 ```sh
-npx wdio session export --out test/specs/cart.e2e.ts
-npx wdio run wdio.conf.ts --spec test/specs/cart.e2e.ts
+npx wdio session export --out /tmp/cart.e2e.ts
 ```
 
-This is a fast way to validate a selector or flow interactively, or to hand off to the
-screenshot harness (which still consumes this `.e2e.ts` format) — but it is **not** where
-a checked-in behavioral e2e test goes anymore. `test/specs/` no longer exists; a real e2e
-test must be hand-translated into a Rust test under `tests/` per the `ui-testing` skill's
-conventions, not committed as an exported `.e2e.ts` file.
+This is a fast way to validate a selector or flow interactively — but it is **not** where
+a checked-in behavioral e2e test goes. A real e2e test must be hand-translated into a Rust
+test under `tests/` per the `ui-testing` skill's conventions, not committed as an exported
+`.e2e.ts` file.
 
 No `wdio.conf.ts` yet? `npm init wdio@latest . -- --yes --typescript --framework mocha --browsers chrome --reporters spec`
 
 ## Debug a failing test
+
+Given a project's own `wdio.conf.ts` and a spec file:
 
 ```sh
 npx wdio run wdio.conf.ts --debug=agent
