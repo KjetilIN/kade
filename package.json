@@ -13,7 +13,6 @@
     "expect-webdriverio": "^8.0.0-alpha.3"
   },
   "scripts": {
-    "build:css": "tailwindcss -i tailwind.css -o assets/tailwind.css --minify",
-    "wdio": "./scripts/run-e2e.sh"
+    "build:css": "tailwindcss -i tailwind.css -o assets/tailwind.css --minify"
   }
 }

@@ -17,7 +17,7 @@ Minimal AI-assisted SQL client written in Rust with Dioxus 0.7 (desktop). Single
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
-npm run wdio   # E2E UI tests — see "End-to-end tests" below
+./scripts/run-e2e.sh   # E2E UI tests (Rust) — see "End-to-end tests" below
 ```
 
 ## Styling
@@ -56,9 +56,9 @@ The E2E suite (below) verifies *behavior* — clicks, form state, navigation, qu
 
 ## End-to-end tests
 
-**Any change under `src/components/**` or `src/views/**` needs a new or updated spec under
-`test/specs/`** — this is required by the `rust-verify` skill and checked in review,
-not by CI (CI's `e2e` job only fails the build if the `test/specs/` suite is removed
+**Any change under `src/components/**` or `src/views/**` needs a new or updated Rust e2e
+test under `tests/`** — this is required by the `rust-verify` skill and checked in review,
+not by CI (CI's `e2e` job only fails the build if the `tests/e2e_*.rs` files are removed
 entirely). Unless the change has no user-visible behavior (pure internal refactor), in
 which case say so in the PR instead. Conventions and gotchas: skill `ui-testing`.
 

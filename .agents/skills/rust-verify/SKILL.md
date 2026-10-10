@@ -10,16 +10,16 @@ Run in order from the repo root:
 1. `cargo fmt --check` (fix with `cargo fmt`)
 2. `cargo clippy --all-targets --all-features -- -D warnings`
 3. `cargo test`
-4. If the diff touches `src/components/**` or `src/views/**`: add or update a WebdriverIO
-   spec under `test/specs/` covering the user-visible behavior (see AGENTS.md's
-   `End-to-end tests` section for conventions/selectors), then run the suite:
-   `npm ci && cargo build --features e2e-testing && npm run wdio`. Always use `npm run
-   wdio` (never `npx wdio run wdio.conf.ts` directly for more than one spec file) — it
-   runs each spec file as its own invocation via `scripts/run-e2e.sh`, which matters
-   because the embedded driver launches one app instance per `wdio run` invocation, not
-   per spec file, and the app has no in-UI way back to the home screen. DB-backed
-   assertions need a reachable Postgres (`docker/docker-compose.yml`); if none is
-   reachable, skip just those assertions and say so.
+4. If the diff touches `src/components/**` or `src/views/**`: add or update a Rust e2e test
+   under `tests/` covering the user-visible behavior (see AGENTS.md's `End-to-end tests`
+   section for conventions/selectors), then run the suite: `cargo build --features
+   e2e-testing && ./scripts/run-e2e.sh`. Always use `./scripts/run-e2e.sh` (never run more
+   than one `tests/e2e_*.rs` file's worth of the suite via a single `cargo test`
+   invocation) — it runs each e2e test file as its own process via a loop, which matters
+   because the embedded driver launches one app instance per process, not per test file,
+   and the app has no in-UI way back to the home screen. DB-backed assertions need a
+   reachable Postgres (`docker/docker-compose.yml`); if none is reachable, skip just those
+   assertions and say so.
 
 `dx check` is optional: run it only if `dx` is installed (`command -v dx`); the repo does not require dx for checks.
 
