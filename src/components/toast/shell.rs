@@ -1,4 +1,4 @@
-use super::host::{Toast, ToastSeverity};
+use super::state::{Toast, ToastSeverity};
 use crate::components::{IconErrorCircle, IconWarningTriangle};
 use dioxus::prelude::*;
 
