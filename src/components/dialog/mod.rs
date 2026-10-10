@@ -10,5 +10,8 @@ pub use open_project::OpenProjectDialog;
 mod settings;
 pub use settings::SettingsDialog;
 
-mod host;
-pub use host::{use_dialog, DialogHost, DialogKind, DialogState};
+mod state;
+pub use state::{use_dialog, DialogKind, DialogState};
+
+mod dialog_host;
+pub use dialog_host::DialogHost;

@@ -1,7 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::components::dialog::host::{use_dialog, DialogKind};
-use crate::components::dialog::Dialog;
+use crate::components::dialog::{use_dialog, Dialog, DialogKind};
 use crate::state::ProjectStateManager;
 use crate::Route;
 
