@@ -1,14 +1,11 @@
-mod hero;
-pub use hero::Hero;
+mod home;
+pub use home::{Hero, ProjectOptions};
 
 mod nav;
 pub use nav::Nav;
 
 mod output_canvas;
 pub use output_canvas::{OutputCanvas, QueryOutput, QueryStats};
-
-mod project_options;
-pub use project_options::ProjectOptions;
 
 mod dialog;
 pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
