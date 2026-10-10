@@ -2,7 +2,10 @@ use dioxus::prelude::*;
 
 use crate::components::dialog::{use_dialog, DialogKind};
 use crate::components::use_toast;
-use crate::components::{Button, ButtonVariant, IconButton, TextField, LABEL_CLASS};
+use crate::components::{
+    Button, ButtonVariant, IconButton, IconChevron, IconSearch, IconSliders, TextField,
+    LABEL_CLASS,
+};
 use crate::state::{AccentColor, SettingsState, MAX_FONT_SIZE, MIN_FONT_SIZE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,57 +111,6 @@ const fn row_class(selected: bool) -> &'static str {
         "flex w-full items-center gap-2.5 rounded-[6px] bg-accent/12 px-2.5 py-1.5 text-left text-[13px] text-fg"
     } else {
         "flex w-full items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left text-[13px] text-fg-muted transition hover:bg-fg/5"
-    }
-}
-
-#[component]
-fn IconSearch(class: String) -> Element {
-    rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            circle { cx: "11", cy: "11", r: "7" }
-            path { d: "m20 20-3.5-3.5" }
-        }
-    }
-}
-
-#[component]
-fn IconChevron(class: String, open: bool) -> Element {
-    let rotation = if open { "rotate-90" } else { "" };
-    rsx! {
-        svg {
-            class: "{class} {rotation}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            path { d: "m9 6 6 6-6 6" }
-        }
-    }
-}
-
-#[component]
-fn IconSliders(class: String) -> Element {
-    rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            path { d: "M4 7h10M18 7h2M4 17h2M10 17h10" }
-            circle { cx: "16", cy: "7", r: "2" }
-            circle { cx: "8", cy: "17", r: "2" }
-        }
     }
 }
 

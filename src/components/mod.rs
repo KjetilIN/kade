@@ -22,8 +22,8 @@ pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 
 mod icons;
 pub use icons::{
-    HexagonMark, IconCheck, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid,
-    IconPlus, IconWarningTriangle,
+    HexagonMark, IconCheck, IconChevron, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder,
+    IconGrid, IconPlus, IconSearch, IconSliders, IconWarningTriangle,
 };
 
 mod ui;

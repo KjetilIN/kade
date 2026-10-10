@@ -161,3 +161,54 @@ pub fn IconCheck(class: String) -> Element {
         }
     }
 }
+
+#[component]
+pub fn IconSearch(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            circle { cx: "11", cy: "11", r: "7" }
+            path { d: "m20 20-3.5-3.5" }
+        }
+    }
+}
+
+#[component]
+pub fn IconChevron(class: String, open: bool) -> Element {
+    let rotation = if open { "rotate-90" } else { "" };
+    rsx! {
+        svg {
+            class: "{class} {rotation}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "m9 6 6 6-6 6" }
+        }
+    }
+}
+
+#[component]
+pub fn IconSliders(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            path { d: "M4 7h10M18 7h2M4 17h2M10 17h10" }
+            circle { cx: "16", cy: "7", r: "2" }
+            circle { cx: "8", cy: "17", r: "2" }
+        }
+    }
+}
