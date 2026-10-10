@@ -66,12 +66,10 @@ pub fn use_toast() -> ToastState {
 }
 
 impl ToastState {
-    /// Surface an error toast.
     pub fn error(&mut self, message: impl Into<String>) {
         self.push(ToastSeverity::Error, message);
     }
 
-    /// Surface a warning toast.
     pub fn warning(&mut self, message: impl Into<String>) {
         self.push(ToastSeverity::Warning, message);
     }

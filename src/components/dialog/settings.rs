@@ -182,7 +182,6 @@ pub fn SettingsDialog() -> Element {
             class: "flex h-[680px] max-h-[95vh] w-[1040px] max-w-[95vw] flex-col overflow-hidden rounded-[12px] border border-accent-border bg-surface font-sans text-fg",
             onclick: move |evt| evt.stop_propagation(),
 
-            // Title bar
             div { class: "flex flex-none items-center justify-between border-b border-border px-5 py-3.5",
                 span { class: "font-display text-[16px] font-bold text-fg", "Settings" }
                 button {
@@ -194,7 +193,7 @@ pub fn SettingsDialog() -> Element {
                 }
             }
 
-            // Search bar (not wired up yet)
+            // Not wired up yet.
             div { class: "flex-none border-b border-border px-5 py-3",
                 div { class: "flex items-center gap-2 rounded-[7px] border border-border bg-bg px-3 py-2",
                     IconSearch { class: "h-4 w-4 text-fg-faint" }
@@ -205,9 +204,7 @@ pub fn SettingsDialog() -> Element {
                 }
             }
 
-            // Body
             div { class: "flex min-h-0 flex-1",
-                // Category tree
                 nav { class: "w-[230px] flex-none overflow-y-auto border-r border-border p-2.5",
                     for entry in TREE.iter() {
                         if let Some(leaf) = entry.page {
@@ -261,7 +258,6 @@ pub fn SettingsDialog() -> Element {
                     }
                 }
 
-                // Detail pane
                 div { class: "min-w-0 flex-1 overflow-y-auto p-8",
                     div { class: "mb-6 flex flex-col gap-1",
                         span { class: "font-mono text-[10px] tracking-[0.14em] text-fg-faint", "{page.eyebrow()}" }
@@ -317,7 +313,6 @@ pub fn SettingsDialog() -> Element {
                 }
             }
 
-            // Footer
             div { class: "flex flex-none items-center justify-end gap-2 border-t border-border px-5 py-3.5",
                 button {
                     r#type: "button",
