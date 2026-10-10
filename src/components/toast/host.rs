@@ -16,7 +16,7 @@ pub enum ToastSeverity {
     Warning,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Toast {
     pub id: u64,
     pub severity: ToastSeverity,

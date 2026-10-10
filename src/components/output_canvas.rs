@@ -8,7 +8,7 @@ enum OutputView {
     Agent,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryOutput {
     Message(String),
     Table {
@@ -17,7 +17,7 @@ pub enum QueryOutput {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryStats {
     pub row_count: usize,
     pub elapsed_ms: u128,
@@ -80,21 +80,17 @@ fn format_row_value(row: &sqlx::postgres::PgRow, index: usize) -> String {
         return format_optional(value);
     }
     if let Ok(value) = row.try_get::<Option<Vec<u8>>, _>(index) {
-        return value
-            .map(|value| format!("{value:?}"))
-            .unwrap_or_else(|| "NULL".to_string());
+        return value.map_or_else(|| "NULL".to_string(), |value| format!("{value:?}"));
     }
 
     "<unsupported value>".to_string()
 }
 
 fn format_optional<T: std::fmt::Display>(value: Option<T>) -> String {
-    value
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "NULL".to_string())
+    value.map_or_else(|| "NULL".to_string(), |value| value.to_string())
 }
 
-fn tab_class(active: bool) -> &'static str {
+const fn tab_class(active: bool) -> &'static str {
     if active {
         "flex items-center gap-1.5 rounded-[6px] bg-surface px-3 py-1.5 text-xs font-medium text-fg"
     } else {

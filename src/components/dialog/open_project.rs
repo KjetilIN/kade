@@ -21,7 +21,7 @@ pub fn OpenProjectDialog() -> Element {
     rsx! {
         Dialog {
             title: "Open Project".to_string(),
-            on_close: move |_| dialog.0.set(DialogKind::None),
+            on_close: move |()| dialog.0.set(DialogKind::None),
 
             div { class: "flex min-w-80 flex-col gap-2",
                 if saved_projects.is_empty() {

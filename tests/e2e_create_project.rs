@@ -2,6 +2,9 @@
 // was not built with the embedded WebDriver bridge, so these would just
 // hang waiting to connect. This also keeps plain `cargo test` fast.
 #![cfg(feature = "e2e-testing")]
+// Integration test helpers panic on failure by design, and these async
+// end-to-end flows read more clearly as one linear function than split apart.
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
 
 mod support;
 
@@ -179,9 +182,7 @@ async fn create_project_dialog() {
         .await
         .expect("failed to read error message class");
     assert!(
-        error_message_class
-            .map(|c| c.split_whitespace().any(|tok| tok == "text-error"))
-            .unwrap_or(false),
+        error_message_class.is_some_and(|c| c.split_whitespace().any(|tok| tok == "text-error")),
         "error message should have the text-error class"
     );
     let connect_enabled = dom::find(&client, Locator::XPath(&connect_xpath))

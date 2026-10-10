@@ -1,3 +1,8 @@
+// Dioxus's `asset!` macro expands to code that `clippy::nursery`'s
+// `volatile_composites` doesn't recognize as volatile-compatible; this is a
+// false positive against generated code, not a real defect.
+#![allow(clippy::volatile_composites)]
+
 use dioxus::desktop::{
     icon_from_memory,
     tao::{
@@ -22,7 +27,7 @@ mod menu;
 mod state;
 mod views;
 
-#[derive(Debug, Clone, Routable, PartialEq)]
+#[derive(Debug, Clone, Routable, PartialEq, Eq)]
 #[rustfmt::skip]
 pub enum Route {
     #[layout(AppLayout)]

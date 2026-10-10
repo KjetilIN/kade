@@ -56,7 +56,7 @@ pub async fn exists(client: &Client, locator: Locator<'_>) -> bool {
     }
 }
 
-/// WebdriverIO's `not.toExist()` — polls up to 10s for absence.
+/// `WebdriverIO`'s `not.toExist()` — polls up to 10s for absence.
 pub async fn not_exists(client: &Client, locator: Locator<'_>) -> bool {
     let deadline = Instant::now() + TIMEOUT;
     loop {
@@ -93,20 +93,21 @@ pub async fn find(client: &Client, locator: Locator<'_>) -> Element {
         if let Some(el) = find_once(client, locator).await {
             return el;
         }
-        if Instant::now() >= deadline {
-            panic!("element not found before timeout for locator: {locator:?}");
-        }
+        assert!(
+            Instant::now() < deadline,
+            "element not found before timeout for locator: {locator:?}"
+        );
         tokio::time::sleep(POLL).await;
     }
 }
 
-/// WebdriverIO's `$$` — single shot, no retry.
+/// `WebdriverIO`'s `$$` — single shot, no retry.
 pub async fn find_all(client: &Client, locator: Locator<'_>) -> Vec<Element> {
     client.find_all(locator).await.expect("find_all failed")
 }
 
 /// `await $(locator).setValue(text)` — clears then types, matching
-/// WebdriverIO's `setValue` (fantoccini's own `send_keys` only appends).
+/// `WebdriverIO`'s `setValue` (fantoccini's own `send_keys` only appends).
 pub async fn set_value(client: &Client, locator: Locator<'_>, text: &str) {
     let el = find(client, locator).await;
     el.clear().await.expect("failed to clear element");
@@ -122,7 +123,7 @@ pub async fn text_of(client: &Client, locator: Locator<'_>) -> String {
         .expect("failed to read element text")
 }
 
-/// Polls up to 10s for `pred` to hold on the element's text — WebdriverIO's
+/// Polls up to 10s for `pred` to hold on the element's text — `WebdriverIO`'s
 /// `toHaveText(expect.stringContaining(...))`/regex matchers.
 pub async fn wait_for_text(
     client: &Client,
@@ -141,9 +142,10 @@ pub async fn wait_for_text(
                 }
             }
         }
-        if Instant::now() >= deadline {
-            panic!("element never appeared for locator: {locator:?}");
-        }
+        assert!(
+            Instant::now() < deadline,
+            "element never appeared for locator: {locator:?}"
+        );
         tokio::time::sleep(POLL).await;
     }
 }

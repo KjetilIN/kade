@@ -20,7 +20,7 @@ enum ConnectionStatus {
 }
 
 impl ConnectionStatus {
-    fn dot_style(self) -> &'static str {
+    const fn dot_style(self) -> &'static str {
         match self {
             Self::NotTested => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #6b7280;",
             Self::Connecting => "display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #eab308;",
@@ -29,7 +29,7 @@ impl ConnectionStatus {
         }
     }
 
-    fn label(self) -> &'static str {
+    const fn label(self) -> &'static str {
         match self {
             Self::NotTested => "Not tested",
             Self::Connecting => "Connecting...",
@@ -40,11 +40,11 @@ impl ConnectionStatus {
 }
 
 fn connection_info_from_inputs(
-    host: String,
-    port: String,
-    username: String,
+    host: &str,
+    port: &str,
+    username: &str,
     password: String,
-    database: String,
+    database: &str,
 ) -> ConnectionInfo {
     ConnectionInfo {
         host: host.trim().to_string(),
@@ -86,6 +86,9 @@ fn invalid_port_message(port: &str) -> Option<String> {
     }
 }
 
+// Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
+// single-threaded local executor, so `Send` is never actually required here.
+#[allow(clippy::future_not_send)]
 async fn handle_create_project(
     mut projects: Signal<ProjectStateManager>,
     name: String,
@@ -122,14 +125,14 @@ fn new_project_id() -> String {
     format!("project-{timestamp}")
 }
 
-fn handle_project_name_input(mut project_name: Signal<String>, event: FormEvent) {
+fn handle_project_name_input(mut project_name: Signal<String>, event: &FormEvent) {
     project_name.set(event.value());
 }
 
 fn handle_host_input(
     mut host: Signal<String>,
     mut connection_status: Signal<ConnectionStatus>,
-    event: FormEvent,
+    event: &FormEvent,
 ) {
     host.set(event.value());
     connection_status.set(ConnectionStatus::NotTested);
@@ -138,7 +141,7 @@ fn handle_host_input(
 fn handle_port_input(
     mut port: Signal<String>,
     mut connection_status: Signal<ConnectionStatus>,
-    event: FormEvent,
+    event: &FormEvent,
 ) {
     port.set(event.value());
     connection_status.set(ConnectionStatus::NotTested);
@@ -147,7 +150,7 @@ fn handle_port_input(
 fn handle_database_input(
     mut database: Signal<String>,
     mut connection_status: Signal<ConnectionStatus>,
-    event: FormEvent,
+    event: &FormEvent,
 ) {
     database.set(event.value());
     connection_status.set(ConnectionStatus::NotTested);
@@ -156,7 +159,7 @@ fn handle_database_input(
 fn handle_username_input(
     mut username: Signal<String>,
     mut connection_status: Signal<ConnectionStatus>,
-    event: FormEvent,
+    event: &FormEvent,
 ) {
     username.set(event.value());
     connection_status.set(ConnectionStatus::NotTested);
@@ -165,7 +168,7 @@ fn handle_username_input(
 fn handle_password_input(
     mut password: Signal<String>,
     mut connection_status: Signal<ConnectionStatus>,
-    event: FormEvent,
+    event: &FormEvent,
 ) {
     password.set(event.value());
     connection_status.set(ConnectionStatus::NotTested);
@@ -181,12 +184,12 @@ pub fn CreateNewProjectDialog() -> Element {
     let input_class = "w-full rounded-[6px] border border-border bg-bg px-3.5 py-2.5 font-mono text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent-border focus:ring-2 focus:ring-accent/10";
     let label_class = "text-[12px] font-medium text-fg-muted";
 
-    let project_name = use_signal(|| "".to_string());
-    let host = use_signal(|| "".to_string());
-    let port = use_signal(|| "".to_string());
-    let database = use_signal(|| "".to_string());
-    let username = use_signal(|| "".to_string());
-    let password = use_signal(|| "".to_string());
+    let project_name = use_signal(String::new);
+    let host = use_signal(String::new);
+    let port = use_signal(String::new);
+    let database = use_signal(String::new);
+    let username = use_signal(String::new);
+    let password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
     let connection_status = use_signal(|| ConnectionStatus::NotTested);
     let connection_error = use_signal(|| None::<String>);
@@ -195,7 +198,7 @@ pub fn CreateNewProjectDialog() -> Element {
     rsx! {
         Dialog {
             title: "New connection".to_string(),
-            on_close: move |_| dialog.0.set(DialogKind::None),
+            on_close: move |()| dialog.0.set(DialogKind::None),
 
             form {
                 class: "flex flex-col gap-5",
@@ -231,11 +234,11 @@ pub fn CreateNewProjectDialog() -> Element {
 
                     let name = project_name();
                     let connection_info = connection_info_from_inputs(
-                        host(),
-                        port(),
-                        username(),
+                        &host(),
+                        &port(),
+                        &username(),
                         password(),
-                        database(),
+                        &database(),
                     );
 
                     spawn(async move {
@@ -270,7 +273,7 @@ pub fn CreateNewProjectDialog() -> Element {
                     input {
                         id: "project-name",
                         class: input_class,
-                        oninput: move |event| handle_project_name_input(project_name, event),
+                        oninput: move |event| handle_project_name_input(project_name, &event),
                         name: "name",
                         placeholder: "Enter a project name"
                     }
@@ -293,7 +296,7 @@ pub fn CreateNewProjectDialog() -> Element {
                                 placeholder: "localhost",
                                 disabled: connection_status() == ConnectionStatus::Connecting,
                                 oninput: move |event| {
-                                    handle_host_input(host, connection_status, event)
+                                    handle_host_input(host, connection_status, &event);
                                 }
                             }
                         }
@@ -312,7 +315,7 @@ pub fn CreateNewProjectDialog() -> Element {
                                 placeholder: "5432",
                                 disabled: connection_status() == ConnectionStatus::Connecting,
                                 oninput: move |event| {
-                                    handle_port_input(port, connection_status, event)
+                                    handle_port_input(port, connection_status, &event);
                                 }
                             }
                         }
@@ -331,7 +334,7 @@ pub fn CreateNewProjectDialog() -> Element {
                             placeholder: "orders_db",
                             disabled: connection_status() == ConnectionStatus::Connecting,
                             oninput: move |event| {
-                                handle_database_input(database, connection_status, event)
+                                handle_database_input(database, connection_status, &event);
                             }
                         }
                     }
@@ -352,7 +355,7 @@ pub fn CreateNewProjectDialog() -> Element {
                                 placeholder: "Database username",
                                 disabled: connection_status() == ConnectionStatus::Connecting,
                                 oninput: move |event| {
-                                    handle_username_input(username, connection_status, event)
+                                    handle_username_input(username, connection_status, &event);
                                 }
                             }
                         }
@@ -374,7 +377,7 @@ pub fn CreateNewProjectDialog() -> Element {
                                     placeholder: "Database password",
                                     disabled: connection_status() == ConnectionStatus::Connecting,
                                     oninput: move |event| {
-                                        handle_password_input(password, connection_status, event)
+                                        handle_password_input(password, connection_status, &event);
                                     }
                                 }
                                 button {
@@ -414,11 +417,11 @@ pub fn CreateNewProjectDialog() -> Element {
                             }
 
                             let connection_info = connection_info_from_inputs(
-                                host(),
-                                port(),
-                                username(),
+                                &host(),
+                                &port(),
+                                &username(),
                                 password(),
-                                database(),
+                                &database(),
                             );
                             let mut connection_status = connection_status;
                             let mut connection_error = connection_error;
@@ -500,17 +503,18 @@ pub fn CreateNewProjectDialog() -> Element {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
     #[test]
     fn trims_host_username_port_and_database() {
         let info = connection_info_from_inputs(
-            "  localhost  ".to_string(),
-            " 5433 ".to_string(),
-            "  postgres ".to_string(),
+            "  localhost  ",
+            " 5433 ",
+            "  postgres ",
             "password".to_string(),
-            "  orders_db  ".to_string(),
+            "  orders_db  ",
         );
 
         assert_eq!(info.host, "localhost");
@@ -523,11 +527,11 @@ mod tests {
     #[test]
     fn does_not_trim_password() {
         let info = connection_info_from_inputs(
-            "localhost".to_string(),
-            "5432".to_string(),
-            "postgres".to_string(),
+            "localhost",
+            "5432",
+            "postgres",
             "  secret  ".to_string(),
-            "".to_string(),
+            "",
         );
 
         assert_eq!(info.password, "  secret  ");
@@ -536,11 +540,11 @@ mod tests {
     #[test]
     fn valid_port_passthrough() {
         let info = connection_info_from_inputs(
-            "localhost".to_string(),
-            "5433".to_string(),
-            "postgres".to_string(),
+            "localhost",
+            "5433",
+            "postgres",
             "password".to_string(),
-            "".to_string(),
+            "",
         );
 
         assert_eq!(info.port, 5433);
@@ -548,46 +552,31 @@ mod tests {
 
     #[test]
     fn non_numeric_port_defaults_to_5432() {
-        let info = connection_info_from_inputs(
-            "localhost".to_string(),
-            "abc".to_string(),
-            "postgres".to_string(),
-            "password".to_string(),
-            "".to_string(),
-        );
+        let info =
+            connection_info_from_inputs("localhost", "abc", "postgres", "password".to_string(), "");
 
         assert_eq!(info.port, 5432);
     }
 
     #[test]
     fn empty_or_whitespace_port_defaults_to_5432() {
-        let empty = connection_info_from_inputs(
-            "localhost".to_string(),
-            "".to_string(),
-            "postgres".to_string(),
-            "password".to_string(),
-            "".to_string(),
-        );
+        let empty =
+            connection_info_from_inputs("localhost", "", "postgres", "password".to_string(), "");
         assert_eq!(empty.port, 5432);
 
-        let whitespace = connection_info_from_inputs(
-            "localhost".to_string(),
-            "   ".to_string(),
-            "postgres".to_string(),
-            "password".to_string(),
-            "".to_string(),
-        );
+        let whitespace =
+            connection_info_from_inputs("localhost", "   ", "postgres", "password".to_string(), "");
         assert_eq!(whitespace.port, 5432);
     }
 
     #[test]
     fn out_of_range_port_defaults_to_5432() {
         let info = connection_info_from_inputs(
-            "localhost".to_string(),
-            "99999".to_string(),
-            "postgres".to_string(),
+            "localhost",
+            "99999",
+            "postgres",
             "password".to_string(),
-            "".to_string(),
+            "",
         );
 
         assert_eq!(info.port, 5432);

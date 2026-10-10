@@ -3,17 +3,17 @@ use crate::components::{IconErrorCircle, IconWarningTriangle};
 use dioxus::prelude::*;
 
 impl ToastSeverity {
-    fn border_class(self) -> &'static str {
+    const fn border_class(self) -> &'static str {
         match self {
-            ToastSeverity::Error => "border-error-border",
-            ToastSeverity::Warning => "border-accent-border",
+            Self::Error => "border-error-border",
+            Self::Warning => "border-accent-border",
         }
     }
 
-    fn icon_class(self) -> &'static str {
+    const fn icon_class(self) -> &'static str {
         match self {
-            ToastSeverity::Error => "text-error",
-            ToastSeverity::Warning => "text-accent",
+            Self::Error => "text-error",
+            Self::Warning => "text-accent",
         }
     }
 }
