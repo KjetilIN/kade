@@ -53,3 +53,24 @@ description: Rust/fantoccini E2E conventions and gotchas for this repo's UI. Loa
 - When a test fails, re-run just that file with `cargo test --test <name> --features
   e2e-testing -- --test-threads=1 --nocapture` to see the `eprintln!` step markers and the
   panic message/assertion diff.
+
+## Adding a new e2e test file
+
+1. Create `tests/e2e_<name>.rs`, named after the screen/flow it tests.
+2. Start with `#![cfg(feature = "e2e-testing")]` then `mod support;`. The cfg gate is required,
+   not optional: without it, plain `cargo test` tries to launch the app and hangs ~60s per file,
+   because `target/debug/kade` isn't built with the embedded driver outside this feature — it's
+   what keeps unit tests fast.
+3. Pick a `const PORT: u16` not already used by another `tests/e2e_*.rs` file (4501–4505 are
+   taken as of this writing — check the other files rather than trusting this list blindly).
+4. One `#[tokio::test(flavor = "current_thread")]` per screen/flow, running its cases in order
+   against one `process::launch`-ed app instance, with an `eprintln!("== <case name> ==")`
+   before each case.
+5. Use `support::locator`'s `text_exact`/`text_partial`/`aria` for WebdriverIO-sugar-equivalent
+   matching, `fantoccini::Locator::Css` directly for plain CSS/id/attribute selectors, and
+   `support::dom`'s auto-waiting helpers (`displayed`/`exists`/`find`/`set_value`/
+   `wait_for_text`/`press_ctrl_enter`) instead of raw `fantoccini::Client`/`Element` calls.
+6. Verify with `cargo check --test e2e_<name> --features e2e-testing` and `cargo clippy --test
+   e2e_<name> --all-features -- -D warnings` before considering it done; don't run
+   `--all-targets` while another e2e file is mid-edit elsewhere.
+7. Nothing to register by hand — `scripts/run-e2e.sh` globs `tests/e2e_*.rs` automatically.

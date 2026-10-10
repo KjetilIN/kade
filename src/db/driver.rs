@@ -53,7 +53,6 @@ pub enum DatabaseDriverType {
 }
 
 impl DatabaseDriverType {
-    /// Every variant, in declaration order.
     pub const ALL: &'static [Self] = Self::VARIANTS;
 
     pub fn as_str(&self) -> &'static str {

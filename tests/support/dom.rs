@@ -1,12 +1,8 @@
-//! Thin convenience wrappers over `fantoccini`, mirroring the
-//! `expect-webdriverio` ergonomics (`toBeDisplayed`, `not.toExist`,
-//! `toHaveText`) the original TypeScript specs relied on — including their
-//! auto-waiting, since the app's DOM updates asynchronously (through the
-//! bridge's IPC eval loop) relative to a preceding click/setValue.
-//!
-//! This module is compiled fresh into every `tests/e2e_*.rs` binary (each
-//! does `mod support;`), so not every function is used by every spec file.
+//! `expect-webdriverio`-style assertion/action helpers, with auto-waiting
+//! since the app's DOM updates asynchronously after a click/setValue.
 
+// Compiled fresh into every tests/e2e_*.rs binary — not every fn is used by
+// every spec file.
 #![allow(dead_code)]
 
 use std::time::{Duration, Instant};
@@ -60,8 +56,7 @@ pub async fn exists(client: &Client, locator: Locator<'_>) -> bool {
     }
 }
 
-/// `await expect($(locator)).not.toExist()` — polls up to 10s for the
-/// element to disappear (mirrors `not.toExist`'s own auto-waiting).
+/// WebdriverIO's `not.toExist()` — polls up to 10s for absence.
 pub async fn not_exists(client: &Client, locator: Locator<'_>) -> bool {
     let deadline = Instant::now() + TIMEOUT;
     loop {
@@ -91,9 +86,7 @@ pub async fn displayed(client: &Client, locator: Locator<'_>) -> bool {
     }
 }
 
-/// `await $(locator)` — waits up to 10s for the element, then panics with a
-/// clear message if it never appears (most call sites assume it's there,
-/// same as the original specs' reliance on auto-waiting).
+/// Waits up to 10s, panics if never found — most callers assume it's there.
 pub async fn find(client: &Client, locator: Locator<'_>) -> Element {
     let deadline = Instant::now() + TIMEOUT;
     loop {
@@ -107,9 +100,7 @@ pub async fn find(client: &Client, locator: Locator<'_>) -> Element {
     }
 }
 
-/// `await $$(locator)` — single shot (WebdriverIO's `$$` doesn't auto-wait
-/// either; callers that need a non-empty result wait on something else
-/// first, as the original specs do).
+/// WebdriverIO's `$$` — single shot, no retry.
 pub async fn find_all(client: &Client, locator: Locator<'_>) -> Vec<Element> {
     client.find_all(locator).await.expect("find_all failed")
 }
@@ -122,8 +113,7 @@ pub async fn set_value(client: &Client, locator: Locator<'_>, text: &str) {
     el.send_keys(text).await.expect("failed to send keys");
 }
 
-/// `await expect($(locator)).toHaveText(...)` base: waits for the element,
-/// then reads its text.
+/// Waits for the element, then reads its text — the `toHaveText` base case.
 pub async fn text_of(client: &Client, locator: Locator<'_>) -> String {
     find(client, locator)
         .await
@@ -132,9 +122,8 @@ pub async fn text_of(client: &Client, locator: Locator<'_>) -> String {
         .expect("failed to read element text")
 }
 
-/// Polls `text_of` up to 10s for the predicate to hold — mirrors
-/// `toHaveText(expect.stringContaining(...))`/regex matchers, which retry
-/// until the text settles (e.g. after a query result comes back).
+/// Polls up to 10s for `pred` to hold on the element's text — WebdriverIO's
+/// `toHaveText(expect.stringContaining(...))`/regex matchers.
 pub async fn wait_for_text(
     client: &Client,
     locator: Locator<'_>,

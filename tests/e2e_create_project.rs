@@ -1,10 +1,3 @@
-//! Ported from `test/specs/create-project.e2e.ts`.
-//!
-//! All five original `it()` blocks run in order inside a single test
-//! function against one shared app session: this app has no in-UI way back
-//! to the Home screen, and the final case navigates away to the Workspace
-//! page, so it must run last and no other case can run after it.
-
 // Only compiled/run with --features e2e-testing: without it, target/debug/kade
 // was not built with the embedded WebDriver bridge, so these would just
 // hang waiting to connect. This also keeps plain `cargo test` fast.
@@ -147,7 +140,6 @@ async fn create_project_dialog() {
         "status should stay Not tested"
     );
 
-    // Same dismissal order as the missing-fields test above.
     let close_buttons = dom::find_all(&client, Locator::XPath(&close_xpath)).await;
     close_buttons[1].clone().click().await.unwrap();
     close_buttons[0].clone().click().await.unwrap();

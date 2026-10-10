@@ -1,5 +1,3 @@
-//! Ported from `test/specs/project-page-connected.e2e.ts`.
-
 // Only compiled/run with --features e2e-testing: without it, target/debug/kade
 // was not built with the embedded WebDriver bridge, so these would just
 // hang waiting to connect. This also keeps plain `cargo test` fast.
@@ -12,8 +10,6 @@ use support::{dom, fixtures, locator, process};
 
 const PORT: u16 = 4504;
 
-/// Mirrors the original `runQuery` helper: sets the SQL editor's value then
-/// clicks the "Run query" button.
 async fn run_query(client: &Client, sql: &str) {
     dom::set_value(client, Locator::Css("#sql-editor"), sql).await;
     let run_xpath = locator::aria("Run query");
@@ -24,10 +20,7 @@ async fn run_query(client: &Client, sql: &str) {
         .unwrap();
 }
 
-/// Checks the row-count/timing summary text, e.g. "3 rows · 12ms" or
-/// "1 row · 4ms", without a regex crate: split on the " · " separator and
-/// verify the piece before ends with a digit followed by "row"/"rows", and
-/// the piece after is digits followed by "ms".
+// No regex crate available — matches "<N> row(s) · <N>ms" manually.
 fn matches_row_timing_summary(text: &str) -> bool {
     for line in text.split(['\n', '\r']) {
         let Some((before, after)) = line.split_once(" · ") else {

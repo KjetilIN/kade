@@ -19,7 +19,6 @@ pub fn HexagonMark(class: String) -> Element {
     }
 }
 
-/// 2x2 grid — the Query tab icon in the workspace view switcher.
 #[component]
 pub fn IconGrid(class: String) -> Element {
     rsx! {
@@ -79,7 +78,6 @@ pub fn IconWarningTriangle(class: String) -> Element {
     }
 }
 
-/// Eye outline — "show password".
 #[component]
 pub fn IconEyeOpen(class: String) -> Element {
     rsx! {
@@ -97,7 +95,6 @@ pub fn IconEyeOpen(class: String) -> Element {
     }
 }
 
-/// Eye outline with a slash through it — "hide password".
 #[component]
 pub fn IconEyeOff(class: String) -> Element {
     rsx! {
@@ -116,7 +113,6 @@ pub fn IconEyeOff(class: String) -> Element {
     }
 }
 
-/// Plus-in-circle — the Welcome screen's "New project" row.
 #[component]
 pub fn IconPlus(class: String) -> Element {
     rsx! {
@@ -134,7 +130,6 @@ pub fn IconPlus(class: String) -> Element {
     }
 }
 
-/// Folder outline — the Welcome screen's "Open project" row.
 #[component]
 pub fn IconFolder(class: String) -> Element {
     rsx! {
@@ -151,7 +146,6 @@ pub fn IconFolder(class: String) -> Element {
     }
 }
 
-/// Single checkmark stroke — the dialog's inline "Connected" success state.
 #[component]
 pub fn IconCheck(class: String) -> Element {
     rsx! {

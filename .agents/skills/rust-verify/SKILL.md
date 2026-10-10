@@ -21,6 +21,8 @@ Run in order from the repo root:
    reachable Postgres (`docker/docker-compose.yml`); if none is reachable, skip just those
    assertions and say so.
 
+If the diff adds or changes comments, check them against the `rust-style` skill before finishing.
+
 `dx check` is optional: run it only if `dx` is installed (`command -v dx`); the repo does not require dx for checks.
 
 Iterate until all are green, at most 3 attempts. If failures remain, stop and report them honestly (command + output summary); never claim green when it isn't. A change with no user-visible UI/behavior difference (pure internal refactor) doesn't need a new E2E spec — say so explicitly when that's why step 4 was skipped.

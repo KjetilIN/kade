@@ -1,18 +1,12 @@
-//! Ports WebdriverIO's client-side selector sugar to raw XPath, since the
-//! embedded WebDriver server only understands the plain `css selector` /
-//! `xpath` / `link text` / `partial link text` / `tag name` strategies — it
-//! never sees `button=Text`, `button*=Partial` or `aria/Label` directly.
-//!
-//! These are ports of WebdriverIO v10's "xpath extended" selector case and
-//! `getAriaXPathSelector` (`node_modules/webdriverio/build/index.js`),
-//! trimmed to the no-class/no-id/no-attribute-combo, case-sensitive forms
-//! actually used by this suite. Callers are expected to pass simple literal
-//! strings (no embedded `"`), matching the fixed set of selectors ported
-//! from the original TypeScript specs.
-//!
-//! Compiled fresh into every `tests/e2e_*.rs` binary — not every helper is
-//! used by every spec file (e.g. only the project-page specs use `aria`).
+//! Ports WebdriverIO's `button=Text`/`button*=Partial`/`aria/Label` selector
+//! sugar to raw XPath, since the embedded driver's wire protocol only
+//! understands plain css/xpath/link-text/tag-name strategies. Logic ported
+//! from WebdriverIO v10's "xpath extended" case and `getAriaXPathSelector`,
+//! trimmed to the case-sensitive, no-class/id/attribute-combo forms this
+//! suite uses.
 
+// Compiled fresh into every tests/e2e_*.rs binary — not every fn is used by
+// every spec file.
 #![allow(dead_code)]
 
 /// `tag=text` — exact text match, e.g. `text_exact("button", "×")`. Pass

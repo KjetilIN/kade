@@ -1,17 +1,12 @@
-//! Seeds an isolated `$HOME` with the two e2e fixture projects, mirroring
-//! what `wdio.conf.ts` seeds for the (still-TypeScript) screenshot harness.
-//! Schema verified against `src/state/project.rs` / `src/db/driver.rs`
-//! (`ProjectStateManager { id_to_state }`, `SqlDriver { driver_type,
-//! connection_info }`, `DatabaseDriverType::Postgres` serializing as the
-//! plain string `"Postgres"`).
+//! JSON schema verified against `src/state/project.rs`/`src/db/driver.rs`
+//! (`ProjectStateManager`/`SqlDriver`), not guessed.
 
 use std::fs;
 
 use serde_json::json;
 use tempfile::TempDir;
 
-/// A fresh, isolated `$HOME` seeded with `.kade/projects.json`. Dropping this
-/// deletes the temp directory.
+/// Dropping this deletes the temp directory.
 pub struct Home(TempDir);
 
 impl Home {
@@ -24,12 +19,8 @@ fn env_or(var: &str, default: &str) -> String {
     std::env::var(var).unwrap_or_else(|_| default.to_string())
 }
 
-/// Create a fresh temp `$HOME` with the two seeded fixture projects:
-/// `E2E Connected Project` (a real Postgres, configurable via
-/// `TEST_DB_HOST`/`PORT`/`USER`/`PASSWORD`/`NAME`) and `E2E Unreachable
-/// Project` (points at the reserved-invalid `nonexistent.invalid` host, which
-/// fails DNS resolution almost instantly instead of hanging on a TCP
-/// timeout).
+/// `E2E Unreachable Project` uses the reserved-invalid `nonexistent.invalid`
+/// host so DNS fails almost instantly instead of hanging on a TCP timeout.
 pub fn seeded_home() -> Home {
     let dir = tempfile::Builder::new()
         .prefix("kade-e2e-home-")

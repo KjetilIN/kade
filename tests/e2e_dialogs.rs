@@ -1,12 +1,3 @@
-//! Ported from `test/specs/dialogs.e2e.ts`.
-//!
-//! Regression coverage for the "always-mounted dialog backdrop silently
-//! swallows every click" bug: an invisible, full-viewport `.fixed.inset-0.z-50`
-//! overlay was kept mounted at all times (even with no dialog open) and ended
-//! up intercepting clicks meant for the "Open project"/"New project" buttons.
-//! `DialogHost` now renders nothing at all while no dialog is open, so this
-//! selector only ever exists in the DOM while a dialog is actually displayed.
-
 // Only compiled/run with --features e2e-testing: without it, target/debug/kade
 // was not built with the embedded WebDriver bridge, so these would just
 // hang waiting to connect. This also keeps plain `cargo test` fast.
@@ -22,6 +13,9 @@ const PORT: u16 = 4501;
 const DIALOG_BACKDROP: Locator = Locator::Css(".fixed.inset-0.z-50");
 const DIALOG_TITLE: Locator = Locator::Css("span.font-display.font-bold");
 
+// Regression coverage: an always-mounted invisible backdrop used to swallow
+// clicks even with no dialog open, so `DIALOG_BACKDROP` must not exist
+// except while a dialog is actually displayed.
 #[tokio::test(flavor = "current_thread")]
 async fn home_screen() {
     let home = fixtures::seeded_home();

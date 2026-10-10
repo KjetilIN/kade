@@ -1,5 +1,3 @@
-//! Ported from `test/specs/project-page-unreachable.e2e.ts`.
-
 // Only compiled/run with --features e2e-testing: without it, target/debug/kade
 // was not built with the embedded WebDriver bridge, so these would just
 // hang waiting to connect. This also keeps plain `cargo test` fast.
@@ -24,7 +22,6 @@ async fn project_page_unreachable() {
 
     eprintln!("== stays Disconnected and reports a query failure ==");
 
-    // openSavedProject('E2E Unreachable Project')
     dom::find(&client, Locator::XPath(&open_project_xpath))
         .await
         .click()

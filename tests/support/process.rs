@@ -1,7 +1,3 @@
-//! Launches and tears down the `kade` desktop binary (built with
-//! `--features e2e-testing`) for one e2e test file, and connects a
-//! `fantoccini` client to its embedded WebDriver server.
-
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -20,13 +16,8 @@ impl Drop for AppProcess {
     }
 }
 
-/// Launches `kade` with `HOME` pointed at the given (already-seeded) isolated
-/// directory and the embedded WebDriver server bound to `port`, then
-/// retries connecting a WebDriver session until the server is ready.
-///
-/// Uses `std::process::Command` rather than `tokio::process` so `Drop` can
-/// kill the child synchronously even when called from within a panicking
-/// async test.
+/// Uses `std::process::Command` (not `tokio::process`) so `Drop` can kill the
+/// child synchronously even from within a panicking async test.
 pub async fn launch(port: u16, home: &Path) -> (AppProcess, Client) {
     let bin = std::env::var("KADE_BIN")
         .unwrap_or_else(|_| format!("{}/target/debug/kade", env!("CARGO_MANIFEST_DIR")));

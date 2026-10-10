@@ -1,5 +1,3 @@
-//! Ported from `test/specs/open-project-list.e2e.ts`.
-
 // Only compiled/run with --features e2e-testing: without it, target/debug/kade
 // was not built with the embedded WebDriver bridge, so these would just
 // hang waiting to connect. This also keeps plain `cargo test` fast.
