@@ -42,7 +42,7 @@ const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 /// Window/taskbar icon (256×256), embedded at compile time.
-const APP_ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
+const APP_ICON: &[u8] = include_bytes!("../assets/icons/128x128@2x.png");
 
 fn main() {
     let window = WindowBuilder::new()
