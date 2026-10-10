@@ -4,14 +4,13 @@ pub use home::{Hero, ProjectOptions};
 mod nav;
 pub use nav::Nav;
 
-mod output_canvas;
-pub use output_canvas::{OutputCanvas, QueryOutput, QueryStats};
+mod project;
+pub use project::{
+    InputModel, InputSection, InputSubmission, OutputCanvas, QueryOutput, QueryStats,
+};
 
 mod dialog;
 pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
-
-mod input;
-pub use input::{InputModel, InputSection, InputSubmission};
 
 mod toast;
 #[allow(unused_imports)]

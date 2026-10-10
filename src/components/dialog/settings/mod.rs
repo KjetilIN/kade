@@ -3,8 +3,7 @@ use dioxus::prelude::*;
 use crate::components::dialog::{use_dialog, DialogKind};
 use crate::components::use_toast;
 use crate::components::{
-    Button, ButtonVariant, IconButton, IconChevron, IconSearch, IconSliders, TextField,
-    LABEL_CLASS,
+    Button, ButtonVariant, IconButton, IconChevron, IconSearch, IconSliders, TextField, LABEL_CLASS,
 };
 use crate::state::{AccentColor, SettingsState, MAX_FONT_SIZE, MIN_FONT_SIZE};
 
