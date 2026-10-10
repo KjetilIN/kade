@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 
-use crate::components::dialog::host::{use_dialog, DialogKind};
+use crate::components::dialog::{use_dialog, DialogKind};
 use crate::components::use_toast;
+use crate::components::{Button, ButtonVariant, IconButton, TextField, LABEL_CLASS};
 use crate::state::{AccentColor, SettingsState, MAX_FONT_SIZE, MIN_FONT_SIZE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -175,9 +176,6 @@ pub fn SettingsDialog() -> Element {
     let mut providers_open = use_signal(|| true);
     let mut agent_open = use_signal(|| false);
 
-    let input_class = "w-full rounded-[6px] border border-border bg-bg px-3.5 py-2.5 font-mono text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent-border focus:ring-2 focus:ring-accent/10";
-    let label_class = "text-[12px] font-medium text-fg-muted";
-
     let page = selected();
     let current_accent = draft.read().accent;
 
@@ -188,10 +186,8 @@ pub fn SettingsDialog() -> Element {
 
             div { class: "flex flex-none items-center justify-between border-b border-border px-5 py-3.5",
                 span { class: "font-display text-[16px] font-bold text-fg", "Settings" }
-                button {
-                    r#type: "button",
-                    class: "border-none text-fg-faint transition hover:text-fg",
-                    aria_label: "Close settings",
+                IconButton {
+                    aria_label: "Close settings".to_string(),
                     onclick: move |_| dialog.0.set(DialogKind::None),
                     "×"
                 }
@@ -271,7 +267,7 @@ pub fn SettingsDialog() -> Element {
                     if page == Page::General {
                         div { class: "flex max-w-[600px] flex-col gap-[18px]",
                             div { class: "flex flex-col gap-2",
-                                span { class: label_class, "Theme / accent color" }
+                                span { class: LABEL_CLASS, "Theme / accent color" }
                                 div { class: "flex items-center gap-2",
                                     for accent in AccentColor::ALL {
                                         button {
@@ -294,21 +290,20 @@ pub fn SettingsDialog() -> Element {
                                     }
                                 }
                             }
-                            div { class: "flex flex-col gap-2",
-                                label { r#for: "settings-font-size", class: label_class, "Font size ({MIN_FONT_SIZE}–{MAX_FONT_SIZE} px)" }
-                                input {
-                                    id: "settings-font-size",
-                                    class: "{input_class} max-w-[140px]",
-                                    r#type: "number",
-                                    min: "{MIN_FONT_SIZE}",
-                                    max: "{MAX_FONT_SIZE}",
-                                    value: "{font_text}",
-                                    oninput: move |event| {
-                                        let text = event.value();
-                                        draft.with_mut(|d| d.set_font_size_from_input(&text));
-                                        font_text.set(text);
-                                    },
-                                }
+                            TextField {
+                                id: "settings-font-size".to_string(),
+                                label: format!("Font size ({MIN_FONT_SIZE}–{MAX_FONT_SIZE} px)"),
+                                input_type: "number".to_string(),
+                                extra_class: "max-w-[140px]".to_string(),
+                                min: Some(MIN_FONT_SIZE.to_string()),
+                                max: Some(MAX_FONT_SIZE.to_string()),
+                                value: Some(font_text()),
+                                disabled: false,
+                                oninput: move |event: FormEvent| {
+                                    let text = event.value();
+                                    draft.with_mut(|d| d.set_font_size_from_input(&text));
+                                    font_text.set(text);
+                                },
                             }
                         }
                     } else {
@@ -318,15 +313,17 @@ pub fn SettingsDialog() -> Element {
             }
 
             div { class: "flex flex-none items-center justify-end gap-2 border-t border-border px-5 py-3.5",
-                button {
-                    r#type: "button",
-                    class: "rounded-[6px] border border-border px-4 py-2.5 text-sm text-fg transition",
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    button_type: "button".to_string(),
+                    disabled: false,
                     onclick: move |_| dialog.0.set(DialogKind::None),
                     "Cancel"
                 }
-                button {
-                    r#type: "button",
-                    class: "rounded-[6px] border border-accent-border bg-accent px-4 py-2.5 text-sm font-medium text-bg transition hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-accent/30",
+                Button {
+                    variant: ButtonVariant::Primary,
+                    button_type: "button".to_string(),
+                    disabled: false,
                     onclick: move |_| {
                         let next = draft.read().clone();
                         if let Err(error) = next.save() {

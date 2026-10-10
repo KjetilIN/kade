@@ -2,11 +2,11 @@ use std::time::Instant;
 
 use dioxus::prelude::*;
 
-use crate::components::dialog::host::use_dialog;
-use crate::components::dialog::host::DialogKind;
-use crate::components::dialog::Dialog;
+use crate::components::dialog::{use_dialog, Dialog, DialogKind};
 use crate::components::use_toast;
-use crate::components::{IconCheck, IconEyeOff, IconEyeOpen};
+use crate::components::{
+    Button, ButtonVariant, IconCheck, IconEyeOff, IconEyeOpen, TextField, INPUT_CLASS, LABEL_CLASS,
+};
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
 use crate::state::{ProjectState, ProjectStateManager};
 use crate::Route;
@@ -181,9 +181,6 @@ pub fn CreateNewProjectDialog() -> Element {
     let projects = use_context::<Signal<ProjectStateManager>>();
     let navigator = use_navigator();
 
-    let input_class = "w-full rounded-[6px] border border-border bg-bg px-3.5 py-2.5 font-mono text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent-border focus:ring-2 focus:ring-accent/10";
-    let label_class = "text-[12px] font-medium text-fg-muted";
-
     let project_name = use_signal(String::new);
     let host = use_signal(String::new);
     let port = use_signal(String::new);
@@ -263,114 +260,85 @@ pub fn CreateNewProjectDialog() -> Element {
                         }
                     });
                 },
-                div {
-                    class: "flex flex-col gap-2",
-                    label {
-                        r#for: "project-name",
-                        class: label_class,
-                        "Name"
-                    }
-                    input {
-                        id: "project-name",
-                        class: input_class,
-                        oninput: move |event| handle_project_name_input(project_name, &event),
-                        name: "name",
-                        placeholder: "Enter a project name"
-                    }
+                TextField {
+                    id: "project-name".to_string(),
+                    label: "Name".to_string(),
+                    name: Some("name".to_string()),
+                    input_type: "text".to_string(),
+                    placeholder: Some("Enter a project name".to_string()),
+                    extra_class: String::new(),
+                    disabled: false,
+                    oninput: move |event| handle_project_name_input(project_name, &event),
                 }
                 div {
                     class: "flex flex-col gap-4",
                     div {
                         class: "grid grid-cols-4 gap-4",
-                        div {
-                            class: "col-span-3 flex flex-col gap-2",
-                            label {
-                                r#for: "db-host",
-                                class: label_class,
-                                "Host"
-                            }
-                            input {
-                                id: "db-host",
-                                class: input_class,
-                                name: "host",
-                                placeholder: "localhost",
-                                disabled: connection_status() == ConnectionStatus::Connecting,
-                                oninput: move |event| {
-                                    handle_host_input(host, connection_status, &event);
-                                }
-                            }
-                        }
-                        div {
-                            class: "flex flex-col gap-2",
-                            label {
-                                r#for: "db-port",
-                                class: label_class,
-                                "Port"
-                            }
-                            input {
-                                id: "db-port",
-                                class: input_class,
-                                name: "port",
-                                r#type: "number",
-                                placeholder: "5432",
-                                disabled: connection_status() == ConnectionStatus::Connecting,
-                                oninput: move |event| {
-                                    handle_port_input(port, connection_status, &event);
-                                }
-                            }
-                        }
-                    }
-                    div {
-                        class: "flex flex-col gap-2",
-                        label {
-                            r#for: "db-database",
-                            class: label_class,
-                            "Database"
-                        }
-                        input {
-                            id: "db-database",
-                            class: input_class,
-                            name: "database",
-                            placeholder: "orders_db",
+                        TextField {
+                            id: "db-host".to_string(),
+                            label: "Host".to_string(),
+                            name: Some("host".to_string()),
+                            input_type: "text".to_string(),
+                            placeholder: Some("localhost".to_string()),
+                            extra_class: String::new(),
+                            wrapper_class: "col-span-3".to_string(),
                             disabled: connection_status() == ConnectionStatus::Connecting,
                             oninput: move |event| {
-                                handle_database_input(database, connection_status, &event);
-                            }
+                                handle_host_input(host, connection_status, &event);
+                            },
                         }
+                        TextField {
+                            id: "db-port".to_string(),
+                            label: "Port".to_string(),
+                            name: Some("port".to_string()),
+                            input_type: "number".to_string(),
+                            placeholder: Some("5432".to_string()),
+                            extra_class: String::new(),
+                            disabled: connection_status() == ConnectionStatus::Connecting,
+                            oninput: move |event| {
+                                handle_port_input(port, connection_status, &event);
+                            },
+                        }
+                    }
+                    TextField {
+                        id: "db-database".to_string(),
+                        label: "Database".to_string(),
+                        name: Some("database".to_string()),
+                        input_type: "text".to_string(),
+                        placeholder: Some("orders_db".to_string()),
+                        extra_class: String::new(),
+                        disabled: connection_status() == ConnectionStatus::Connecting,
+                        oninput: move |event| {
+                            handle_database_input(database, connection_status, &event);
+                        },
                     }
                     div {
                         class: "grid grid-cols-2 gap-4",
-                        div {
-                            class: "flex flex-col gap-2",
-                            label {
-                                r#for: "db-username",
-                                class: label_class,
-                                "Username"
-                            }
-                            input {
-                                id: "db-username",
-                                class: input_class,
-                                name: "username",
-                                autocomplete: "username",
-                                placeholder: "Database username",
-                                disabled: connection_status() == ConnectionStatus::Connecting,
-                                oninput: move |event| {
-                                    handle_username_input(username, connection_status, &event);
-                                }
-                            }
+                        TextField {
+                            id: "db-username".to_string(),
+                            label: "Username".to_string(),
+                            name: Some("username".to_string()),
+                            input_type: "text".to_string(),
+                            placeholder: Some("Database username".to_string()),
+                            extra_class: String::new(),
+                            autocomplete: Some("username".to_string()),
+                            disabled: connection_status() == ConnectionStatus::Connecting,
+                            oninput: move |event| {
+                                handle_username_input(username, connection_status, &event);
+                            },
                         }
                         div {
                             class: "flex flex-col gap-2",
                             label {
                                 r#for: "db-password",
-                                class: label_class,
+                                class: LABEL_CLASS,
                                 "Password"
                             }
                             div {
                                 class: "relative",
                                 input {
                                     id: "db-password",
-                                    class: "{input_class} pr-10",
+                                    class: "{INPUT_CLASS} pr-10",
                                     name: "password",
                                     r#type: if show_password() { "text" } else { "password" },
                                     autocomplete: "current-password",
@@ -484,15 +452,16 @@ pub fn CreateNewProjectDialog() -> Element {
 
                 div {
                     class: "mt-1 flex items-center justify-end gap-2",
-                    button {
-                        r#type: "button",
-                        class: "rounded-[6px] border border-border px-4 py-2.5 text-sm text-fg transition",
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        button_type: "button".to_string(),
+                        disabled: false,
                         onclick: move |_| dialog.0.set(DialogKind::None),
                         "Cancel"
                     }
-                    button {
-                        r#type: "submit",
-                        class: "rounded-[6px] border border-accent-border bg-accent px-4 py-2.5 text-sm font-medium text-bg transition hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-accent/30",
+                    Button {
+                        variant: ButtonVariant::Primary,
+                        button_type: "submit".to_string(),
                         disabled: connection_status() != ConnectionStatus::Connected,
                         "Connect"
                     }
