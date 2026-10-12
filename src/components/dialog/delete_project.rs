@@ -16,7 +16,7 @@ pub fn DeleteProjectDialog(
 
             Dialog {
                 title: "Delete Project".to_string(),
-                on_close: move |_| on_cancel.call(()),
+                on_close: move |()| on_cancel.call(()),
 
                 div { class: "flex max-w-96 flex-col gap-4",
                     p { class: "text-sm text-fg-muted",

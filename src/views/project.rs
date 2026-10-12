@@ -101,8 +101,8 @@ pub fn ProjectPage(id: String) -> Element {
             if confirming_delete() {
                 DeleteProjectDialog {
                     project_name: name.clone(),
-                    on_cancel: move |_| confirming_delete.set(false),
-                    on_confirm: move |_| {
+                    on_cancel: move |()| confirming_delete.set(false),
+                    on_confirm: move |()| {
                         let result = projects
                             .with_mut(|manager| manager.delete_project(&project_id_for_delete));
                         confirming_delete.set(false);
@@ -124,7 +124,7 @@ pub fn ProjectPage(id: String) -> Element {
                     project_name: name,
                     connected,
                     database_name,
-                    on_delete: move |_| confirming_delete.set(true),
+                    on_delete: move |()| confirming_delete.set(true),
                 }
                 OutputCanvas {
                     query: query(),
