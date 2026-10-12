@@ -1,6 +1,9 @@
 mod shell;
 pub use shell::ToastCard;
 
-mod host;
+mod state;
 #[allow(unused_imports)]
-pub use host::{use_toast, Toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
+pub use state::{use_toast, Toast, ToastQueue, ToastSeverity, ToastState};
+
+mod toast_host;
+pub use toast_host::ToastHost;

@@ -1,20 +1,16 @@
-mod hero;
-pub use hero::Hero;
+mod home;
+pub use home::{Hero, ProjectOptions};
 
 mod nav;
 pub use nav::Nav;
 
-mod output_canvas;
-pub use output_canvas::{OutputCanvas, QueryOutput, QueryStats};
-
-mod project_options;
-pub use project_options::ProjectOptions;
+mod project;
+pub use project::{
+    InputModel, InputSection, InputSubmission, OutputCanvas, QueryOutput, QueryStats,
+};
 
 mod dialog;
 pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
-
-mod input;
-pub use input::{InputModel, InputSection, InputSubmission};
 
 mod toast;
 #[allow(unused_imports)]
@@ -22,6 +18,10 @@ pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 
 mod icons;
 pub use icons::{
-    HexagonMark, IconArrowUp, IconCheck, IconChevronDown, IconChevronUp, IconCodeBrackets,
-    IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid, IconPlus, IconWarningTriangle,
+    HexagonMark, IconArrowUp, IconCheck, IconChevron, IconChevronDown, IconChevronUp,
+    IconCodeBrackets, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid, IconPlus,
+    IconSearch, IconSliders, IconWarningTriangle,
 };
+
+mod ui;
+pub use ui::{Button, ButtonVariant, IconButton, TextField, INPUT_CLASS, LABEL_CLASS};

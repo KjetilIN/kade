@@ -26,10 +26,10 @@ identifier = "com.kjetilindrehus.kade"
 publisher = "Kjetil Indrehus"
 # icon.ico first: dx uses only the first entry when bundling on Windows.
 icon = [
-    "icons/icon.ico",
-    "icons/icon.icns",
-    "icons/32x32.png",
-    "icons/128x128.png",
-    "icons/128x128@2x.png",
-    "icons/icon.png",
+    "assets/icons/icon.ico",
+    "assets/icons/icon.icns",
+    "assets/icons/32x32.png",
+    "assets/icons/128x128.png",
+    "assets/icons/128x128@2x.png",
+    "assets/icons/icon.png",
 ]
