@@ -36,6 +36,14 @@ impl ProjectState {
         self.driver.database_name()
     }
 
+    /// See `db::driver::ConnectionInfo::ensure_credential_stored`. Called
+    /// before every save so a password that's still only in memory (new,
+    /// or whose earlier credential-store save failed) gets another chance
+    /// to move there instead of being written to disk.
+    fn ensure_credential_stored(&mut self) {
+        self.driver.ensure_credential_stored(&self.id);
+    }
+
     pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
         self.driver.connect().await
     }
@@ -90,7 +98,7 @@ impl ProjectStateManager {
 
     /// Writes each project to its own folder. Failures are logged on stderr
     /// and do not stop the remaining projects from being saved.
-    pub fn save(&self) {
+    pub fn save(&mut self) {
         self.save_to(&storage::base_dir());
     }
 
@@ -117,8 +125,9 @@ impl ProjectStateManager {
         (manager, failures)
     }
 
-    fn save_to(&self, base: &Path) {
-        for (id, project) in &self.id_to_state {
+    fn save_to(&mut self, base: &Path) {
+        for (id, project) in &mut self.id_to_state {
+            project.ensure_credential_stored();
             if let Err(e) = storage::save_project_in(base, id, project) {
                 eprintln!("kade: failed to save project {id}: {e}");
             }
@@ -133,15 +142,16 @@ impl ProjectStateManager {
         if !legacy_path.exists() {
             return None;
         }
-        let (legacy, failure) = storage::load_from::<Self>(&legacy_path);
+        let (mut legacy, failure) = storage::load_from::<Self>(&legacy_path);
         if failure.is_some() {
             return failure;
         }
-        for (id, project) in &legacy.id_to_state {
+        for (id, project) in &mut legacy.id_to_state {
             // Never clobber a project that already has a per-project file.
             if storage::project_file(base, id).exists() {
                 continue;
             }
+            project.ensure_credential_stored();
             if let Err(e) = storage::save_project_in(base, id, project) {
                 return Some(LoadFailure {
                     path: legacy_path,
@@ -259,9 +269,11 @@ mod tests {
             let restored = serde_json::to_value(loaded.get_project(id).unwrap()).unwrap();
             assert_eq!(original, restored);
         }
-        // Plaintext password is kept for now (issue decision).
+        // Passwords are never written to project.json (issue #21) — only a
+        // credential_id, which the fixture here leaves empty.
         let text = fs::read_to_string(storage::project_file(&base, "p1")).unwrap();
-        assert!(text.contains("secret"));
+        assert!(!text.contains("secret"));
+        assert!(text.contains("credential_id"));
         let _ = fs::remove_dir_all(&base);
     }
 
