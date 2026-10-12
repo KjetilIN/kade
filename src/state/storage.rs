@@ -116,6 +116,21 @@ pub fn save_project_in<T: Serialize>(base: &Path, id: &str, value: &T) -> std::i
     save_in(&project_dir(base, id), PROJECT_FILE, value)
 }
 
+/// Removes `<base>/projects/<id>/` and everything in it. A folder that is
+/// already gone counts as success.
+pub fn delete_project_in(base: &Path, id: &str) -> std::io::Result<()> {
+    if !is_valid_project_id(id) {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("invalid project id {id:?}"),
+        ));
+    }
+    match fs::remove_dir_all(project_dir(base, id)) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Scans `<base>/projects/*/project.json`, sorted by folder name. Folders that
 /// cannot be read or parsed are skipped and reported; stray files are ignored.
 /// A missing `projects` directory is a fresh install, not a failure.
@@ -417,6 +432,34 @@ mod tests {
         assert!(failures.is_empty());
         assert_eq!(loaded, vec![("p1".to_string(), doc(2))]);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_project_removes_folder_and_keeps_others() {
+        let base = unique_temp_dir("proj-delete");
+        save_project_in(&base, "p1", &doc(1)).unwrap();
+        save_project_in(&base, "p2", &doc(2)).unwrap();
+
+        delete_project_in(&base, "p1").unwrap();
+
+        assert!(!project_dir(&base, "p1").exists());
+        assert!(project_file(&base, "p2").is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_missing_project_is_ok() {
+        let base = unique_temp_dir("proj-delete-missing");
+        assert!(delete_project_in(&base, "nope").is_ok());
+    }
+
+    #[test]
+    fn delete_project_rejects_traversal_ids() {
+        let base = unique_temp_dir("proj-delete-bad");
+        for id in ["", "..", "../x", "a/b"] {
+            let err = delete_project_in(&base, id).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        }
     }
 
     #[test]

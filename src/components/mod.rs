@@ -10,7 +10,7 @@ pub use project::{
 };
 
 mod dialog;
-pub use dialog::{use_dialog, DialogHost, DialogKind, DialogState};
+pub use dialog::{use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState};
 
 mod toast;
 #[allow(unused_imports)]
