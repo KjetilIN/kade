@@ -16,94 +16,51 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  fmt:
-    name: Format
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-      - run: cargo fmt --check
-
-  clippy:
-    name: Clippy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - name: Install desktop build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            lld
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-
-  test:
-    name: Unit tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install desktop build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            lld
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test
-
   build:
-    name: Desktop build
+    name: Build & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - name: Install desktop build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            lld
+        uses: awalsh128/cache-apt-pkgs-action@v1.4.3
+        with:
+          packages: libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev lld
+          version: 1.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Build Tailwind CSS
+        run: npm run build:css
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Unit tests
+        run: cargo test
       - name: Install Dioxus CLI
+        if: github.event_name == 'push'
         uses: taiki-e/install-action@v2
         with:
           tool: dioxus-cli@0.7.1
-      - run: dx build --platform desktop
+      - name: Desktop build
+        if: github.event_name == 'push'
+        run: dx build --platform desktop
 
   e2e:
     name: E2E UI tests
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16-alpine
@@ -122,29 +79,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: Require the E2E test suite to exist
         run: |
-          if [ -z "$(ls test/specs/*.e2e.ts 2>/dev/null)" ]; then
-            echo "test/specs/ has no *.e2e.ts files — the E2E suite must not be removed." >&2
+          if [ -z "$(ls tests/e2e_*.rs 2>/dev/null)" ]; then
+            echo "tests/ has no e2e_*.rs files — the E2E suite must not be removed." >&2
             exit 1
           fi
       - uses: dtolnay/rust-toolchain@stable
       - name: Install desktop build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libgtk-3-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            lld \
-            xvfb \
-            postgresql-client
+        uses: awalsh128/cache-apt-pkgs-action@v1.4.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libgtk-3-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev lld xvfb postgresql-client
+          version: 1.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -161,17 +108,20 @@ jobs:
           done
       - name: Install npm dependencies
         run: npm ci
+      - name: Build Tailwind CSS
+        run: npm run build:css
       - name: Build desktop app with the E2E testing bridge
         run: cargo build --features e2e-testing
       - name: Run E2E tests
-        run: xvfb-run -a npm run wdio
+        run: xvfb-run -a ./scripts/run-e2e.sh
 
   # Single stable check name to require in branch protection.
   ci-success:
     name: CI success
     if: always()
-    needs: [fmt, clippy, test, build, e2e]
+    needs: [build, e2e]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Verify all jobs passed
         run: |

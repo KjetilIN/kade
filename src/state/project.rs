@@ -11,7 +11,7 @@ pub struct ProjectState {
 }
 
 impl ProjectState {
-    pub fn new(id: String, name: String, description: String, driver: SqlDriver) -> Self {
+    pub const fn new(id: String, name: String, description: String, driver: SqlDriver) -> Self {
         Self {
             id,
             name,
@@ -100,7 +100,7 @@ impl ProjectStateManager {
             None => Err("Project not found.".to_string()),
         }
     }
-    pub fn list_projects(&self) -> &std::collections::HashMap<String, ProjectState> {
+    pub const fn list_projects(&self) -> &std::collections::HashMap<String, ProjectState> {
         &self.id_to_state
     }
 }
@@ -184,6 +184,7 @@ impl ProjectStateManager {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use std::path::PathBuf;

@@ -18,9 +18,9 @@ pub enum AccentColor {
 }
 
 impl AccentColor {
-    pub const ALL: [AccentColor; 4] = [Self::Amber, Self::Steel, Self::Green, Self::Rust];
+    pub const ALL: [Self; 4] = [Self::Amber, Self::Steel, Self::Green, Self::Rust];
 
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Amber => "Amber",
             Self::Steel => "Steel",
@@ -29,7 +29,7 @@ impl AccentColor {
         }
     }
 
-    pub fn hex(self) -> &'static str {
+    pub const fn hex(self) -> &'static str {
         match self {
             Self::Amber => "#E8A33D",
             Self::Steel => "#5B8AA6",
@@ -78,11 +78,12 @@ impl SettingsState {
     /// ignored (the field keeps its last valid value); valid input is clamped.
     pub fn set_font_size_from_input(&mut self, input: &str) {
         if let Ok(size) = input.trim().parse::<i64>() {
-            self.font_size = size.clamp(i64::from(MIN_FONT_SIZE), i64::from(MAX_FONT_SIZE)) as u8;
+            let clamped = size.clamp(i64::from(MIN_FONT_SIZE), i64::from(MAX_FONT_SIZE));
+            self.font_size = u8::try_from(clamped).unwrap_or(DEFAULT_FONT_SIZE);
         }
     }
 
-    pub fn set_accent(&mut self, accent: AccentColor) {
+    pub const fn set_accent(&mut self, accent: AccentColor) {
         self.accent = accent;
     }
 
@@ -97,6 +98,7 @@ impl SettingsState {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use std::{fs, path::PathBuf};

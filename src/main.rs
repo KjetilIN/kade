@@ -1,3 +1,8 @@
+// Dioxus's `asset!` macro expands to code that `clippy::nursery`'s
+// `volatile_composites` doesn't recognize as volatile-compatible; this is a
+// false positive against generated code, not a real defect.
+#![allow(clippy::volatile_composites)]
+
 use dioxus::desktop::{
     icon_from_memory,
     tao::{
@@ -23,7 +28,7 @@ mod menu;
 mod state;
 mod views;
 
-#[derive(Debug, Clone, Routable, PartialEq)]
+#[derive(Debug, Clone, Routable, PartialEq, Eq)]
 #[rustfmt::skip]
 pub enum Route {
     #[layout(AppLayout)]
@@ -38,7 +43,7 @@ const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 /// Window/taskbar icon (256×256), embedded at compile time.
-const APP_ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
+const APP_ICON: &[u8] = include_bytes!("../assets/icons/128x128@2x.png");
 
 fn main() {
     let window = WindowBuilder::new()

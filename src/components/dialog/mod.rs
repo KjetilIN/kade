@@ -13,5 +13,8 @@ pub use rename_project::RenameProjectDialog;
 mod settings;
 pub use settings::SettingsDialog;
 
-mod host;
-pub use host::{use_dialog, DialogHost, DialogKind, DialogState, RenameTarget};
+mod state;
+pub use state::{use_dialog, DialogKind, DialogState, RenameTarget};
+
+mod dialog_host;
+pub use dialog_host::DialogHost;
