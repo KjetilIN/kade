@@ -1,4 +1,5 @@
 mod storage;
+pub use storage::SaveFailure;
 
 mod project;
 pub use project::{ProjectState, ProjectStateManager};

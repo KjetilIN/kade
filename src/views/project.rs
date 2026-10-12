@@ -3,9 +3,11 @@ use std::time::Instant;
 use dioxus::prelude::*;
 
 use crate::components::{
-    InputModel, InputSection, InputSubmission, Nav, OutputCanvas, QueryOutput, QueryStats,
+    use_toast, DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OutputCanvas,
+    QueryOutput, QueryStats,
 };
 use crate::state::ProjectStateManager;
+use crate::Route;
 
 fn handle_input(
     mut projects: Signal<ProjectStateManager>,
@@ -55,7 +57,10 @@ fn handle_input(
 
 #[component]
 pub fn ProjectPage(id: String) -> Element {
-    let projects = use_context::<Signal<ProjectStateManager>>();
+    let mut projects = use_context::<Signal<ProjectStateManager>>();
+    let mut toast = use_toast();
+    let navigator = use_navigator();
+    let mut confirming_delete = use_signal(|| false);
     let project_id = id.clone();
     let output = use_signal(|| QueryOutput::message("Run a SQL query to see results."));
     let stats = use_signal(|| None::<QueryStats>);
@@ -89,9 +94,29 @@ pub fn ProjectPage(id: String) -> Element {
         )
     });
     let project_id_for_input = id.clone();
+    let project_id_for_delete = id.clone();
 
     match project {
         Some((name, connected, database_name)) => rsx! {
+            if confirming_delete() {
+                DeleteProjectDialog {
+                    project_name: name.clone(),
+                    on_cancel: move |()| confirming_delete.set(false),
+                    on_confirm: move |()| {
+                        let result = projects
+                            .with_mut(|manager| manager.delete_project(&project_id_for_delete));
+                        confirming_delete.set(false);
+                        match result {
+                            Ok(()) => {
+                                navigator.push(Route::Home {});
+                            }
+                            Err(error) => {
+                                toast.error(format!("Could not delete project: {error}"));
+                            }
+                        }
+                    },
+                }
+            }
             div {
                 class: "flex min-h-screen w-full flex-col overflow-hidden bg-bg text-fg",
                 style: "height: 100vh;",
@@ -100,6 +125,7 @@ pub fn ProjectPage(id: String) -> Element {
                     project_name: name,
                     connected,
                     database_name,
+                    on_delete: move |()| confirming_delete.set(true),
                 }
                 OutputCanvas {
                     query: query(),

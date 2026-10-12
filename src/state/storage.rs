@@ -52,6 +52,24 @@ impl LoadFailure {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveFailure {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl SaveFailure {
+    /// Text shown to the user when a project could not be persisted.
+    pub fn user_message(&self) -> String {
+        format!(
+            "Could not save projects to {}: {}. \
+             The change is only in memory and will be lost when Kade closes.",
+            self.path.display(),
+            self.message
+        )
+    }
+}
+
 pub(super) fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
     let contents = match fs::read_to_string(path) {
         Ok(s) => s,
@@ -114,6 +132,21 @@ pub fn save_project_in<T: Serialize>(base: &Path, id: &str, value: &T) -> std::i
         ));
     }
     save_in(&project_dir(base, id), PROJECT_FILE, value)
+}
+
+/// Removes `<base>/projects/<id>/` and everything in it. A folder that is
+/// already gone counts as success.
+pub fn delete_project_in(base: &Path, id: &str) -> std::io::Result<()> {
+    if !is_valid_project_id(id) {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("invalid project id {id:?}"),
+        ));
+    }
+    match fs::remove_dir_all(project_dir(base, id)) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Scans `<base>/projects/*/project.json`, sorted by folder name. Folders that
@@ -317,6 +350,19 @@ mod tests {
     }
 
     #[test]
+    fn save_failure_user_message_includes_path_error_and_reassurance() {
+        let failure = SaveFailure {
+            path: PathBuf::from("/home/user/.kade/projects/p1/project.json"),
+            message: "permission denied".to_string(),
+        };
+        let message = failure.user_message();
+        assert!(message.contains("/home/user/.kade/projects/p1/project.json"));
+        assert!(message.contains("permission denied"));
+        assert!(message.contains("only in memory"));
+        assert!(message.contains("lost when Kade closes"));
+    }
+
+    #[test]
     fn save_in_writes_file_round_trip() {
         let root = unique_temp_dir("save-ok");
         let value = std::collections::BTreeMap::from([("alpha".to_string(), 1u32)]);
@@ -417,6 +463,34 @@ mod tests {
         assert!(failures.is_empty());
         assert_eq!(loaded, vec![("p1".to_string(), doc(2))]);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_project_removes_folder_and_keeps_others() {
+        let base = unique_temp_dir("proj-delete");
+        save_project_in(&base, "p1", &doc(1)).unwrap();
+        save_project_in(&base, "p2", &doc(2)).unwrap();
+
+        delete_project_in(&base, "p1").unwrap();
+
+        assert!(!project_dir(&base, "p1").exists());
+        assert!(project_file(&base, "p2").is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_missing_project_is_ok() {
+        let base = unique_temp_dir("proj-delete-missing");
+        assert!(delete_project_in(&base, "nope").is_ok());
+    }
+
+    #[test]
+    fn delete_project_rejects_traversal_ids() {
+        let base = unique_temp_dir("proj-delete-bad");
+        for id in ["", "..", "../x", "a/b"] {
+            let err = delete_project_in(&base, id).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        }
     }
 
     #[test]

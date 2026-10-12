@@ -10,6 +10,9 @@ pub use open_project::OpenProjectDialog;
 mod rename_project;
 pub use rename_project::RenameProjectDialog;
 
+mod delete_project;
+pub use delete_project::DeleteProjectDialog;
+
 mod settings;
 pub use settings::SettingsDialog;
 

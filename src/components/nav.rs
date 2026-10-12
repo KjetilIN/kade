@@ -7,6 +7,7 @@ pub fn Nav(
     project_name: String,
     connected: bool,
     database_name: String,
+    on_delete: EventHandler<()>,
 ) -> Element {
     let mut dialog = use_dialog();
     let mut rename_target = use_context::<RenameTarget>();
@@ -57,6 +58,12 @@ pub fn Nav(
                 } else {
                     "Disconnected"
                 }
+            }
+            button {
+                id: "delete-project",
+                class: "rounded-[6px] border border-border px-2.5 py-1 text-xs text-fg-muted transition hover:border-error-border hover:text-error",
+                onclick: move |_| on_delete.call(()),
+                "Delete"
             }
         }
     }
