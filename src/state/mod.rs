@@ -1,4 +1,5 @@
 mod storage;
+pub use storage::SaveFailure;
 
 mod credentials;
 // delete_credential has no caller yet — see its doc comment.

@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
-use crate::state::{ProjectState, ProjectStateManager};
+use crate::state::{ProjectState, ProjectStateManager, SaveFailure};
 
 // Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
 // single-threaded local executor, so `Send` is never actually required here.
@@ -11,7 +11,7 @@ pub(super) async fn handle_create_project(
     name: String,
     driver_type: DatabaseDriverType,
     connection_info: ConnectionInfo,
-) -> Result<Option<String>, sqlx::Error> {
+) -> Result<Option<(String, Option<SaveFailure>)>, sqlx::Error> {
     let name = name.trim().to_string();
 
     if name.is_empty() {
@@ -26,12 +26,12 @@ pub(super) async fn handle_create_project(
     // `manager.save()` moves the project's password into the OS credential
     // store (see `ConnectionInfo::ensure_credential_stored`) before writing
     // project.json, so it's persisted as a credential_id, not plaintext.
-    projects.with_mut(|manager| {
+    let save_failure = projects.with_mut(|manager| {
         manager.add_project(project);
-        manager.save();
+        manager.save()
     });
 
-    Ok(Some(project_id))
+    Ok(Some((project_id, save_failure)))
 }
 
 fn new_project_id() -> String {
