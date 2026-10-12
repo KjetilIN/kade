@@ -1,0 +1,207 @@
+// Only compiled/run with --features e2e-testing: without it, target/debug/kade
+// was not built with the embedded WebDriver bridge, so these would just
+// hang waiting to connect. This also keeps plain `cargo test` fast.
+#![cfg(feature = "e2e-testing")]
+// Integration test helpers panic on failure by design, and these async
+// end-to-end flows read more clearly as one linear function than split apart.
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
+
+mod support;
+
+use fantoccini::{Client, Locator};
+use support::{dom, fixtures, locator, process};
+
+const PORT: u16 = 4504;
+
+// Submitting collapses the composer to Minimized, which unmounts
+// #sql-editor — re-expand first if a prior step's submit left it collapsed.
+async fn ensure_expanded(client: &Client) {
+    let expand_xpath = locator::aria("Expand");
+    if dom::exists_now(client, Locator::XPath(&expand_xpath)).await {
+        dom::find(client, Locator::XPath(&expand_xpath))
+            .await
+            .click()
+            .await
+            .unwrap();
+    }
+}
+
+async fn run_query(client: &Client, sql: &str) {
+    ensure_expanded(client).await;
+    dom::set_value(client, Locator::Css("#sql-editor"), sql).await;
+    let run_xpath = locator::aria("Run query");
+    dom::find(client, Locator::XPath(&run_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+}
+
+// No regex crate available — matches "<N> row(s) · <N>ms" manually.
+fn matches_row_timing_summary(text: &str) -> bool {
+    for line in text.split(['\n', '\r']) {
+        let Some((before, after)) = line.split_once(" · ") else {
+            continue;
+        };
+        let before = before.trim();
+        let after = after.trim();
+
+        let rows_part = before
+            .strip_suffix("rows")
+            .or_else(|| before.strip_suffix("row"));
+        let Some(count_part) = rows_part else {
+            continue;
+        };
+        let count_part = count_part.trim_end();
+        if count_part.is_empty() || !count_part.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+
+        let Some(ms_part) = after.strip_suffix("ms") else {
+            continue;
+        };
+        if ms_part.is_empty() || !ms_part.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+
+        return true;
+    }
+    false
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn project_page_connected_database() {
+    let home = fixtures::seeded_home();
+    let (_app, client) = process::launch(PORT, home.path()).await;
+
+    let open_project_xpath = locator::text_partial("button", "Open project");
+    let project_name_xpath = locator::text_exact("button", "E2E Connected Project");
+    let connected_pill = Locator::Css(r#"nav [title="Connected"]"#);
+    let output_area = Locator::Css(".output-scroll");
+    let sql_editor = Locator::Css("#sql-editor");
+
+    eprintln!("== connects to the seeded project and shows the Connected status ==");
+    dom::find(&client, Locator::XPath(&open_project_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    dom::find(&client, Locator::XPath(&project_name_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+
+    let pill_text = dom::wait_for_text(&client, connected_pill, |t| t.contains("kade")).await;
+    assert!(
+        pill_text.contains("kade"),
+        "expected Connected pill to mention 'kade', got: {pill_text}"
+    );
+    let output_text = dom::wait_for_text(&client, output_area, |t| {
+        t.contains("Run a SQL query to see results.")
+    })
+    .await;
+    assert!(
+        output_text.contains("Run a SQL query to see results."),
+        "expected placeholder output text, got: {output_text}"
+    );
+
+    eprintln!("== runs a SQL query and renders a results table with row-count/timing stats ==");
+    run_query(
+        &client,
+        "SELECT id, email FROM customers ORDER BY id LIMIT 3",
+    )
+    .await;
+
+    assert!(
+        dom::displayed(&client, Locator::Css(".output-scroll table")).await,
+        "results table should be displayed"
+    );
+    let thead_text = dom::wait_for_text(&client, Locator::Css(".output-scroll thead"), |t| {
+        t.contains("email")
+    })
+    .await;
+    assert!(
+        thead_text.contains("email"),
+        "expected thead to contain 'email', got: {thead_text}"
+    );
+    let rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
+    assert!(
+        !rows.is_empty(),
+        "expected at least one row in the results table"
+    );
+    let output_text =
+        dom::wait_for_text(&client, output_area, |t| t.contains("LATEST QUERY")).await;
+    assert!(
+        output_text.contains("LATEST QUERY"),
+        "expected output to contain 'LATEST QUERY', got: {output_text}"
+    );
+    let output_text = dom::wait_for_text(&client, output_area, matches_row_timing_summary).await;
+    assert!(
+        matches_row_timing_summary(&output_text),
+        "expected output to contain a row-count/timing summary (e.g. '3 rows · 12ms'), got: {output_text}"
+    );
+
+    eprintln!("== shows a query failure message for invalid SQL ==");
+    run_query(&client, "SELECT * FROM does_not_exist_table").await;
+
+    let output_text =
+        dom::wait_for_text(&client, output_area, |t| t.contains("Query failed:")).await;
+    assert!(
+        output_text.contains("Query failed:"),
+        "expected output to contain 'Query failed:', got: {output_text}"
+    );
+
+    eprintln!("== shows the \"agent mode not implemented\" message for the agent model ==");
+    ensure_expanded(&client).await;
+    dom::find(&client, Locator::Css(r#"button[aria-label="Agent mode"]"#))
+        .await
+        .click()
+        .await
+        .unwrap();
+
+    dom::set_value(
+        &client,
+        Locator::Css(r#"input[placeholder="Ask a follow-up…"]"#),
+        "does this work?",
+    )
+    .await;
+    let run_xpath = locator::aria("Run query");
+    dom::find(&client, Locator::XPath(&run_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+
+    let output_text = dom::wait_for_text(&client, output_area, |t| {
+        t.contains("Agent mode is not implemented yet.")
+    })
+    .await;
+    assert!(
+        output_text.contains("Agent mode is not implemented yet."),
+        "expected agent-mode-not-implemented message, got: {output_text}"
+    );
+
+    // Agent mode clears its text and collapses on submit; restore SQL mode
+    // so later steps see the editor (not the Agent input) once re-expanded.
+    dom::find(&client, Locator::Css(r#"button[aria-label="SQL mode"]"#))
+        .await
+        .click()
+        .await
+        .unwrap();
+
+    eprintln!("== submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter ==");
+    ensure_expanded(&client).await;
+    dom::find(&client, sql_editor).await.click().await.unwrap();
+    dom::set_value(&client, sql_editor, "SELECT 1").await;
+    dom::press_ctrl_enter(&client).await;
+
+    let output_text = dom::wait_for_text(&client, output_area, |t| {
+        t.contains("LATEST QUERY · SELECT 1")
+    })
+    .await;
+    assert!(
+        output_text.contains("LATEST QUERY · SELECT 1"),
+        "expected output to contain 'LATEST QUERY · SELECT 1', got: {output_text}"
+    );
+}

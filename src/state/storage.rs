@@ -6,10 +6,8 @@ use std::{
 };
 
 fn resolve_base_dir(home: Option<PathBuf>) -> PathBuf {
-    let root = match home {
-        Some(h) => h,
-        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-    };
+    let root =
+        home.unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     root.join(".kade")
 }
 
@@ -36,7 +34,7 @@ const PROJECT_FILE: &str = "project.json";
 /// Folder under the base dir that holds one subfolder per project.
 const PROJECTS_DIR: &str = "projects";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadFailure {
     pub path: PathBuf,
     pub message: String,
@@ -193,6 +191,7 @@ fn save_in<T: Serialize>(dir: &Path, filename: &str, value: &T) -> std::io::Resu
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

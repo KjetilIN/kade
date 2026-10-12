@@ -19,7 +19,6 @@ pub fn HexagonMark(class: String) -> Element {
     }
 }
 
-/// 2x2 grid — the Query tab icon in the workspace view switcher.
 #[component]
 pub fn IconGrid(class: String) -> Element {
     rsx! {
@@ -79,7 +78,6 @@ pub fn IconWarningTriangle(class: String) -> Element {
     }
 }
 
-/// Eye outline — "show password".
 #[component]
 pub fn IconEyeOpen(class: String) -> Element {
     rsx! {
@@ -97,7 +95,6 @@ pub fn IconEyeOpen(class: String) -> Element {
     }
 }
 
-/// Eye outline with a slash through it — "hide password".
 #[component]
 pub fn IconEyeOff(class: String) -> Element {
     rsx! {
@@ -116,7 +113,6 @@ pub fn IconEyeOff(class: String) -> Element {
     }
 }
 
-/// Plus-in-circle — the Welcome screen's "New project" row.
 #[component]
 pub fn IconPlus(class: String) -> Element {
     rsx! {
@@ -134,7 +130,6 @@ pub fn IconPlus(class: String) -> Element {
     }
 }
 
-/// Folder outline — the Welcome screen's "Open project" row.
 #[component]
 pub fn IconFolder(class: String) -> Element {
     rsx! {
@@ -151,7 +146,6 @@ pub fn IconFolder(class: String) -> Element {
     }
 }
 
-/// Single checkmark stroke — the dialog's inline "Connected" success state.
 #[component]
 pub fn IconCheck(class: String) -> Element {
     rsx! {
@@ -164,6 +158,128 @@ pub fn IconCheck(class: String) -> Element {
             stroke_linecap: "round",
             stroke_linejoin: "round",
             path { d: "M20 6 9 17l-5-5" }
+        }
+    }
+}
+
+#[component]
+pub fn IconSearch(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            circle { cx: "11", cy: "11", r: "7" }
+            path { d: "m20 20-3.5-3.5" }
+        }
+    }
+}
+
+#[component]
+pub fn IconChevron(class: String, open: bool) -> Element {
+    let rotation = if open { "rotate-90" } else { "" };
+    rsx! {
+        svg {
+            class: "{class} {rotation}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "m9 6 6 6-6 6" }
+        }
+    }
+}
+
+#[component]
+pub fn IconSliders(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            path { d: "M4 7h10M18 7h2M4 17h2M10 17h10" }
+            circle { cx: "16", cy: "7", r: "2" }
+            circle { cx: "8", cy: "17", r: "2" }
+        }
+    }
+}
+
+/// Angle brackets — the composer's SQL mode icon.
+#[component]
+pub fn IconCodeBrackets(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M8 4 2 12l6 8" }
+            path { d: "M16 4l6 8-6 8" }
+        }
+    }
+}
+
+/// Chevron pointing down — the composer's minimize button.
+#[component]
+pub fn IconChevronDown(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M6 9l6 6 6-6" }
+        }
+    }
+}
+
+/// Chevron pointing up — the composer's expand button.
+#[component]
+pub fn IconChevronUp(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M6 15l6-6 6 6" }
+        }
+    }
+}
+
+/// Upward arrow — the composer's Run/submit button, both expanded and
+/// minimized-typing.
+#[component]
+pub fn IconArrowUp(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M12 19V5" }
+            path { d: "M5 12l7-7 7 7" }
         }
     }
 }
