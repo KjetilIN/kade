@@ -92,13 +92,13 @@ impl ProjectStateManager {
         if conflict {
             return Err(format!("A project named \"{new_name}\" already exists."));
         }
-        match self.id_to_state.get_mut(id) {
-            Some(project) => {
+        self.id_to_state.get_mut(id).map_or_else(
+            || Err("Project not found.".to_string()),
+            |project| {
                 project.set_name(new_name.to_string());
                 Ok(())
-            }
-            None => Err("Project not found.".to_string()),
-        }
+            },
+        )
     }
     pub const fn list_projects(&self) -> &std::collections::HashMap<String, ProjectState> {
         &self.id_to_state

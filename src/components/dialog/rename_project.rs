@@ -1,7 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::components::dialog::host::{use_dialog, DialogKind, RenameTarget};
-use crate::components::dialog::Dialog;
+use crate::components::dialog::{use_dialog, Dialog, DialogKind, RenameTarget};
 use crate::state::ProjectStateManager;
 
 #[component]
@@ -29,12 +28,12 @@ pub fn RenameProjectDialog() -> Element {
         });
     };
 
-    let submit_id = project_id.clone();
+    let submit_id = project_id;
 
     rsx! {
         Dialog {
             title: "Rename project".to_string(),
-            on_close: move |_| close(),
+            on_close: move |()| close(),
 
             form {
                 class: "flex min-w-80 flex-col gap-5",
