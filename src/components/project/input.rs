@@ -127,7 +127,7 @@ fn is_model_command(text: &str) -> bool {
 /// issue) — clicking the model chip or typing `/model` is wired up to this
 /// intentional no-op placeholder so the composer's affordances exist ahead
 /// of the overlay itself.
-fn open_model_picker() {}
+const fn open_model_picker() {}
 
 fn submit_current_input(
     mut input_value: Signal<String>,
@@ -152,7 +152,7 @@ fn submit_current_input(
     is_expanded.set(false);
 }
 
-fn expanded_mode_button_class(active: bool) -> &'static str {
+const fn expanded_mode_button_class(active: bool) -> &'static str {
     if active {
         "flex h-6 w-6 items-center justify-center rounded-[6px] border border-accent-border bg-accent text-bg transition"
     } else {
@@ -160,7 +160,7 @@ fn expanded_mode_button_class(active: bool) -> &'static str {
     }
 }
 
-fn minimized_mode_button_class(active: bool) -> &'static str {
+const fn minimized_mode_button_class(active: bool) -> &'static str {
     if active {
         "flex h-[22px] w-[22px] items-center justify-center rounded-full bg-accent text-bg transition"
     } else {

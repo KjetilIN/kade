@@ -13,7 +13,21 @@ use support::{dom, fixtures, locator, process};
 
 const PORT: u16 = 4504;
 
+// Submitting collapses the composer to Minimized, which unmounts
+// #sql-editor — re-expand first if a prior step's submit left it collapsed.
+async fn ensure_expanded(client: &Client) {
+    let expand_xpath = locator::aria("Expand");
+    if dom::exists_now(client, Locator::XPath(&expand_xpath)).await {
+        dom::find(client, Locator::XPath(&expand_xpath))
+            .await
+            .click()
+            .await
+            .unwrap();
+    }
+}
+
 async fn run_query(client: &Client, sql: &str) {
+    ensure_expanded(client).await;
     dom::set_value(client, Locator::Css("#sql-editor"), sql).await;
     let run_xpath = locator::aria("Run query");
     dom::find(client, Locator::XPath(&run_xpath))
@@ -139,13 +153,9 @@ async fn project_page_connected_database() {
     );
 
     eprintln!("== shows the \"agent mode not implemented\" message for the agent model ==");
-    let agent_button_xpath = locator::text_exact("button", "Agent");
-    let sql_button_xpath = locator::text_exact("button", "SQL");
-    let mode_pill = dom::find(&client, Locator::Css("#mode-pill")).await;
-    mode_pill
-        .find(Locator::XPath(&agent_button_xpath))
+    ensure_expanded(&client).await;
+    dom::find(&client, Locator::Css(r#"button[aria-label="Agent mode"]"#))
         .await
-        .unwrap()
         .click()
         .await
         .unwrap();
@@ -172,18 +182,16 @@ async fn project_page_connected_database() {
         "expected agent-mode-not-implemented message, got: {output_text}"
     );
 
-    // Restore SQL mode so the remaining case sees the editor, not the
-    // single-line Agent input.
-    let mode_pill = dom::find(&client, Locator::Css("#mode-pill")).await;
-    mode_pill
-        .find(Locator::XPath(&sql_button_xpath))
+    // Agent mode clears its text and collapses on submit; restore SQL mode
+    // so later steps see the editor (not the Agent input) once re-expanded.
+    dom::find(&client, Locator::Css(r#"button[aria-label="SQL mode"]"#))
         .await
-        .unwrap()
         .click()
         .await
         .unwrap();
 
     eprintln!("== submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter ==");
+    ensure_expanded(&client).await;
     dom::find(&client, sql_editor).await.click().await.unwrap();
     dom::set_value(&client, sql_editor, "SELECT 1").await;
     dom::press_ctrl_enter(&client).await;
