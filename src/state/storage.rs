@@ -6,14 +6,12 @@ use std::{
 };
 
 fn resolve_base_dir(home: Option<PathBuf>) -> PathBuf {
-    let root = match home {
-        Some(h) => h,
-        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-    };
+    let root =
+        home.unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     root.join(".kade")
 }
 
-fn base_dir() -> PathBuf {
+pub fn base_dir() -> PathBuf {
     resolve_base_dir(dirs::home_dir())
 }
 
@@ -30,11 +28,13 @@ fn path_in(dir: &Path, filename: &str) -> PathBuf {
     dir.join(filename)
 }
 
-fn path_for(filename: &str) -> PathBuf {
-    path_in(&base_dir(), filename)
-}
+/// File holding one project's state inside its folder.
+const PROJECT_FILE: &str = "project.json";
 
-#[derive(Debug, Clone, PartialEq)]
+/// Folder under the base dir that holds one subfolder per project.
+const PROJECTS_DIR: &str = "projects";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadFailure {
     pub path: PathBuf,
     pub message: String,
@@ -44,22 +44,22 @@ impl LoadFailure {
     /// Text shown to the user when a saved file could not be loaded.
     pub fn user_message(&self) -> String {
         format!(
-            "Could not load saved projects from {}: {}. \
-             Kade started with an empty project list. The file on disk was left unchanged.",
+            "Could not load saved data from {}: {}. \
+             It was skipped. The file on disk was left unchanged.",
             self.path.display(),
             self.message
         )
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveFailure {
     pub path: PathBuf,
     pub message: String,
 }
 
 impl SaveFailure {
-    /// Text shown to the user when projects could not be persisted.
+    /// Text shown to the user when a project could not be persisted.
     pub fn user_message(&self) -> String {
         format!(
             "Could not save projects to {}: {}. \
@@ -70,7 +70,7 @@ impl SaveFailure {
     }
 }
 
-fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
+pub(super) fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
     let contents = match fs::read_to_string(path) {
         Ok(s) => s,
         // Missing file = fresh install, not a failure.
@@ -97,44 +97,104 @@ fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailu
     }
 }
 
-pub fn load<T: DeserializeOwned + Default>(filename: &str) -> (T, Option<LoadFailure>) {
-    load_from(&path_for(filename))
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, LoadFailure> {
+    let fail = |message: String| LoadFailure {
+        path: path.to_path_buf(),
+        message,
+    };
+    let contents = fs::read_to_string(path).map_err(|e| fail(e.to_string()))?;
+    serde_json::from_str(&contents).map_err(|e| fail(e.to_string()))
 }
 
-/// Persists `value` to `dir.join(filename)`. Failures are returned as a
-/// `SaveFailure` so callers can surface them in the UI; the path is computed
-/// first so even a serialization failure carries the intended destination.
-fn save_in<T: Serialize>(dir: &Path, filename: &str, value: &T) -> Option<SaveFailure> {
-    let path = path_in(dir, filename);
-    let json = match serde_json::to_string_pretty(value) {
-        Ok(json) => json,
+/// Project ids become folder names, so only allow a conservative character set.
+/// This rules out empty ids, `.`/`..` and path separators (path traversal).
+pub fn is_valid_project_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub fn project_dir(base: &Path, id: &str) -> PathBuf {
+    base.join(PROJECTS_DIR).join(id)
+}
+
+pub fn project_file(base: &Path, id: &str) -> PathBuf {
+    project_dir(base, id).join(PROJECT_FILE)
+}
+
+/// Writes `value` to `<base>/projects/<id>/project.json`, creating the folder.
+pub fn save_project_in<T: Serialize>(base: &Path, id: &str, value: &T) -> std::io::Result<()> {
+    if !is_valid_project_id(id) {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("invalid project id {id:?}"),
+        ));
+    }
+    save_in(&project_dir(base, id), PROJECT_FILE, value)
+}
+
+/// Scans `<base>/projects/*/project.json`, sorted by folder name. Folders that
+/// cannot be read or parsed are skipped and reported; stray files are ignored.
+/// A missing `projects` directory is a fresh install, not a failure.
+pub fn load_projects_from<T: DeserializeOwned>(
+    base: &Path,
+) -> (Vec<(String, T)>, Vec<LoadFailure>) {
+    let root = base.join(PROJECTS_DIR);
+    let mut loaded = Vec::new();
+    let mut failures = Vec::new();
+
+    let entries = match fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return (loaded, failures),
         Err(e) => {
-            return Some(SaveFailure {
-                path,
+            failures.push(LoadFailure {
+                path: root,
                 message: e.to_string(),
-            })
+            });
+            return (loaded, failures);
         }
     };
-    if let Err(e) = fs::write(&path, json) {
-        return Some(SaveFailure {
-            path,
-            message: e.to_string(),
-        });
+
+    let mut folders: Vec<(String, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            )
+        })
+        .collect();
+    folders.sort();
+
+    for (name, dir) in folders {
+        match read_json(&dir.join(PROJECT_FILE)) {
+            Ok(value) => loaded.push((name, value)),
+            Err(failure) => failures.push(failure),
+        }
     }
-    None
+    (loaded, failures)
 }
 
-/// Saves `value` to the configured storage directory. Failures are logged to
-/// stderr and returned so callers can surface them in the UI.
-pub fn save<T: Serialize>(filename: &str, value: &T) -> Option<SaveFailure> {
-    let failure = save_in(&base_dir(), filename, value);
-    if let Some(f) = &failure {
-        eprintln!("kade: failed to save {filename}: {}", f.message);
-    }
-    failure
+/// Writes `value` to `<base>/<filename>`, creating the base dir.
+pub(super) fn save_file_in<T: Serialize>(
+    base: &Path,
+    filename: &str,
+    value: &T,
+) -> std::io::Result<()> {
+    save_in(base, filename, value)
+}
+
+/// Persists `value` to `dir.join(filename)`. Errors are returned so tests can
+/// observe failures; callers decide whether to log or panic.
+fn save_in<T: Serialize>(dir: &Path, filename: &str, value: &T) -> std::io::Result<()> {
+    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
+    fs::write(path_in(dir, filename), json)
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -270,8 +330,21 @@ mod tests {
         let message = failure.user_message();
         assert!(message.contains("/home/user/.kade/projects.json"));
         assert!(message.contains("expected value at line 1 column 1"));
-        assert!(message.contains("empty project list"));
+        assert!(message.contains("skipped"));
         assert!(message.contains("left unchanged"));
+    }
+
+    #[test]
+    fn save_failure_user_message_includes_path_error_and_reassurance() {
+        let failure = SaveFailure {
+            path: PathBuf::from("/home/user/.kade/projects/p1/project.json"),
+            message: "permission denied".to_string(),
+        };
+        let message = failure.user_message();
+        assert!(message.contains("/home/user/.kade/projects/p1/project.json"));
+        assert!(message.contains("permission denied"));
+        assert!(message.contains("only in memory"));
+        assert!(message.contains("lost when Kade closes"));
     }
 
     #[test]
@@ -280,7 +353,7 @@ mod tests {
         let value = std::collections::BTreeMap::from([("alpha".to_string(), 1u32)]);
 
         let result = save_in(&root, "projects.json", &value);
-        assert_eq!(result, None);
+        assert!(result.is_ok());
 
         let json = fs::read_to_string(root.join("projects.json")).unwrap();
         let parsed: std::collections::BTreeMap<String, u32> = serde_json::from_str(&json).unwrap();
@@ -290,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn save_in_write_failure_returns_save_failure() {
+    fn save_in_write_failure_returns_err() {
         // Regression test for issue #28: write failures must be reported, not
         // silently discarded. Creating a directory at the target path forces
         // fs::write to fail on every platform without relying on permissions.
@@ -300,39 +373,177 @@ mod tests {
         let value = std::collections::BTreeMap::from([("alpha".to_string(), 1u32)]);
 
         let result = save_in(&root, "projects.json", &value);
-        let failure = result.expect("expected a save failure");
-        assert_eq!(failure.path, root.join("projects.json"));
-        assert!(!failure.message.is_empty());
+        assert!(result.is_err());
 
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn save_in_serialization_failure_returns_save_failure() {
+    fn save_in_serialization_failure_returns_err() {
         // Non-string map keys fail to serialize in serde_json. An empty map
         // would not trigger this, so include at least one entry.
         let root = unique_temp_dir("save-serde-fail");
         let value = std::collections::HashMap::from([((42u32, 43u32), 1u32)]);
 
         let result = save_in(&root, "x.json", &value);
-        let failure = result.expect("expected a save failure");
-        assert_eq!(failure.path, root.join("x.json"));
-        assert!(!failure.message.is_empty());
+        assert!(result.is_err());
         assert!(!root.join("x.json").exists());
 
         let _ = fs::remove_dir_all(&root);
     }
 
+    type Doc = std::collections::BTreeMap<String, u32>;
+
+    fn doc(n: u32) -> Doc {
+        Doc::from([("n".to_string(), n)])
+    }
+
     #[test]
-    fn save_failure_user_message_includes_path_error_and_reassurance() {
-        let failure = SaveFailure {
-            path: PathBuf::from("/home/user/.kade/projects.json"),
-            message: "Permission denied (os error 13)".to_string(),
-        };
-        let message = failure.user_message();
-        assert!(message.contains("/home/user/.kade/projects.json"));
-        assert!(message.contains("Permission denied (os error 13)"));
-        assert!(message.contains("only in memory"));
-        assert!(message.contains("lost when Kade closes"));
+    fn valid_project_ids() {
+        assert!(is_valid_project_id("project-1728279757000000000"));
+        assert!(is_valid_project_id("my_project-2"));
+    }
+
+    #[test]
+    fn invalid_project_ids() {
+        for id in ["", ".", "..", "../x", "a/b", "a\\b", "a b", "a.b", "é"] {
+            assert!(!is_valid_project_id(id), "{id:?} should be invalid");
+        }
+    }
+
+    #[test]
+    fn project_paths_are_nested_under_projects_dir() {
+        let base = PathBuf::from("/base");
+        assert_eq!(project_dir(&base, "p1"), base.join("projects").join("p1"));
+        assert_eq!(
+            project_file(&base, "p1"),
+            base.join("projects").join("p1").join("project.json")
+        );
+    }
+
+    #[test]
+    fn save_project_creates_folder_and_file() {
+        let base = unique_temp_dir("proj-save");
+        save_project_in(&base, "p1", &doc(1)).unwrap();
+        assert!(project_file(&base, "p1").is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn save_project_rejects_traversal_ids_and_writes_nothing() {
+        let base = unique_temp_dir("proj-traversal");
+        for id in ["", "..", "../escape", "a/b"] {
+            let err = save_project_in(&base, id, &doc(1)).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        }
+        assert!(!base.exists());
+    }
+
+    #[test]
+    fn save_project_overwrites_existing_state() {
+        let base = unique_temp_dir("proj-overwrite");
+        save_project_in(&base, "p1", &doc(1)).unwrap();
+        save_project_in(&base, "p1", &doc(2)).unwrap();
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+        assert!(failures.is_empty());
+        assert_eq!(loaded, vec![("p1".to_string(), doc(2))]);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_projects_missing_dir_is_empty_without_failure() {
+        let base = unique_temp_dir("proj-missing");
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+        assert!(loaded.is_empty());
+        assert!(failures.is_empty());
+    }
+
+    #[test]
+    fn load_projects_empty_projects_dir_is_empty() {
+        let base = unique_temp_dir("proj-empty");
+        fs::create_dir_all(base.join("projects")).unwrap();
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+        assert!(loaded.is_empty());
+        assert!(failures.is_empty());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_projects_returns_all_sorted_by_folder_name() {
+        let base = unique_temp_dir("proj-many");
+        for (id, n) in [("c", 3), ("a", 1), ("b", 2)] {
+            save_project_in(&base, id, &doc(n)).unwrap();
+        }
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+        assert!(failures.is_empty());
+        assert_eq!(
+            loaded,
+            vec![
+                ("a".to_string(), doc(1)),
+                ("b".to_string(), doc(2)),
+                ("c".to_string(), doc(3)),
+            ]
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_projects_skips_corrupt_folder_and_reports_it() {
+        let base = unique_temp_dir("proj-corrupt");
+        save_project_in(&base, "good", &doc(1)).unwrap();
+        let bad = project_file(&base, "bad");
+        fs::create_dir_all(bad.parent().unwrap()).unwrap();
+        fs::write(&bad, "{\"broken\": ").unwrap();
+
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+
+        assert_eq!(loaded, vec![("good".to_string(), doc(1))]);
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, bad);
+        assert!(!failures[0].message.is_empty());
+        // The corrupt file is left untouched.
+        assert_eq!(fs::read_to_string(&bad).unwrap(), "{\"broken\": ");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_projects_reports_folder_without_project_file() {
+        let base = unique_temp_dir("proj-nofile");
+        let dir = project_dir(&base, "hollow");
+        fs::create_dir_all(&dir).unwrap();
+
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+
+        assert!(loaded.is_empty());
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, dir.join("project.json"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_projects_ignores_stray_files_in_projects_dir() {
+        let base = unique_temp_dir("proj-stray");
+        save_project_in(&base, "p1", &doc(1)).unwrap();
+        fs::write(base.join("projects").join("notes.txt"), "hi").unwrap();
+
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+
+        assert_eq!(loaded.len(), 1);
+        assert!(failures.is_empty());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_projects_reports_unreadable_projects_path() {
+        let base = unique_temp_dir("proj-notdir");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("projects"), "not a dir").unwrap();
+
+        let (loaded, failures): (Vec<(String, Doc)>, _) = load_projects_from(&base);
+
+        assert!(loaded.is_empty());
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].path, base.join("projects"));
+        let _ = fs::remove_dir_all(&base);
     }
 }

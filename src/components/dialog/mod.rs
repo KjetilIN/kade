@@ -7,5 +7,11 @@ pub use create_new_project::CreateNewProjectDialog;
 mod open_project;
 pub use open_project::OpenProjectDialog;
 
-mod host;
-pub use host::{use_dialog, DialogHost, DialogKind, DialogState};
+mod settings;
+pub use settings::SettingsDialog;
+
+mod state;
+pub use state::{use_dialog, DialogKind, DialogState};
+
+mod dialog_host;
+pub use dialog_host::DialogHost;

@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 
+use crate::components::IconButton;
+
 #[allow(unused_imports)]
 #[component]
 pub fn Dialog(title: String, on_close: EventHandler<()>, children: Element) -> Element {
@@ -10,11 +12,7 @@ pub fn Dialog(title: String, on_close: EventHandler<()>, children: Element) -> E
 
             div { class: "flex items-center justify-between",
                 span { class: "font-display text-[17px] font-bold text-fg", "{title}" }
-                button {
-                    class: "border-none text-fg-faint transition hover:text-fg",
-                    onclick: move |_| on_close.call(()),
-                    "×"
-                }
+                IconButton { onclick: move |_| on_close.call(()), "×" }
             }
 
             {children}
