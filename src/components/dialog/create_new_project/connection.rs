@@ -23,6 +23,9 @@ pub(super) async fn handle_create_project(
     let project_id = new_project_id();
     let project = ProjectState::new(project_id.clone(), name, String::new(), driver);
 
+    // `manager.save()` moves the project's password into the OS credential
+    // store (see `ConnectionInfo::ensure_credential_stored`) before writing
+    // project.json, so it's persisted as a credential_id, not plaintext.
     let save_failure = projects.with_mut(|manager| {
         manager.add_project(project);
         manager.save()

@@ -30,6 +30,25 @@ cargo build
 cargo test
 ```
 
+## Data storage
+
+Each project's non-sensitive metadata (name, host, port, username, database)
+is stored at `~/.kade/projects/<id>/project.json`. Database passwords are
+stored separately, in the OS-native credential store — macOS Keychain,
+Windows Credential Manager, or the Linux Secret Service — under the service
+name `kade`, keyed by the project's id. `project.json` holds only a
+`credential_id` referencing that entry, never the password itself.
+
+If no credential store is available on a machine (e.g. a headless Linux
+environment with no Secret Service running), `kade` falls back to keeping
+the password in `project.json` rather than losing it, and logs a warning to
+stderr; it retries moving the password to the credential store on every
+subsequent save.
+
+Deleting a project should also delete its credential-store entry (tracked
+alongside the delete-project feature, #9); until that lands, deleting a
+project's folder can leave an orphaned credential behind under its old id.
+
 ## Local database
 
 A disposable local Postgres instance, seeded with a realistic fake e-commerce
