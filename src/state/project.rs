@@ -32,6 +32,10 @@ impl ProjectState {
         self.driver.is_connected()
     }
 
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+
     pub fn database_name(&self) -> &str {
         self.driver.database_name()
     }
@@ -82,6 +86,29 @@ impl ProjectStateManager {
     }
     pub fn update_project(&mut self, id: &str, project: ProjectState) {
         self.id_to_state.insert(id.to_string(), project);
+    }
+    /// Renames a project. The id (and so its on-disk folder) is stable; only
+    /// the display name changes. Names are trimmed, must be non-empty, and
+    /// must not match (case-insensitively) another project's name.
+    pub fn rename_project(&mut self, id: &str, new_name: &str) -> Result<(), String> {
+        let new_name = new_name.trim();
+        if new_name.is_empty() {
+            return Err("Project name cannot be empty.".to_string());
+        }
+        let conflict = self
+            .id_to_state
+            .values()
+            .any(|p| p.id != id && p.name.to_lowercase() == new_name.to_lowercase());
+        if conflict {
+            return Err(format!("A project named \"{new_name}\" already exists."));
+        }
+        self.id_to_state.get_mut(id).map_or_else(
+            || Err("Project not found.".to_string()),
+            |project| {
+                project.set_name(new_name.to_string());
+                Ok(())
+            },
+        )
     }
     pub const fn list_projects(&self) -> &std::collections::HashMap<String, ProjectState> {
         &self.id_to_state
@@ -198,6 +225,28 @@ mod tests {
 
     fn project(id: &str, name: &str) -> ProjectState {
         serde_json::from_str(&project_json(id, name)).unwrap()
+    }
+
+    #[test]
+    fn rename_project_updates_name_and_trims() {
+        let mut m = ProjectStateManager::new();
+        m.add_project(project("a", "Alpha"));
+        assert_eq!(m.rename_project("a", "  Beta  "), Ok(()));
+        assert_eq!(m.get_project("a").unwrap().name(), "Beta");
+        assert_eq!(m.get_project("a").unwrap().id(), "a");
+    }
+
+    #[test]
+    fn rename_project_rejects_empty_and_conflicts() {
+        let mut m = ProjectStateManager::new();
+        m.add_project(project("a", "Alpha"));
+        m.add_project(project("b", "Beta"));
+        assert!(m.rename_project("a", "   ").is_err());
+        assert!(m.rename_project("a", "beta").is_err());
+        assert!(m.rename_project("missing", "Gamma").is_err());
+        // Changing only the case of its own name is not a conflict.
+        assert_eq!(m.rename_project("a", "ALPHA"), Ok(()));
+        assert_eq!(m.get_project("a").unwrap().name(), "ALPHA");
     }
 
     fn write_project_file(base: &Path, id: &str, contents: &str) -> PathBuf {
