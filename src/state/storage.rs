@@ -52,6 +52,24 @@ impl LoadFailure {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveFailure {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl SaveFailure {
+    /// Text shown to the user when a project could not be persisted.
+    pub fn user_message(&self) -> String {
+        format!(
+            "Could not save projects to {}: {}. \
+             The change is only in memory and will be lost when Kade closes.",
+            self.path.display(),
+            self.message
+        )
+    }
+}
+
 pub(super) fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
     let contents = match fs::read_to_string(path) {
         Ok(s) => s,
@@ -329,6 +347,19 @@ mod tests {
         assert!(message.contains("expected value at line 1 column 1"));
         assert!(message.contains("skipped"));
         assert!(message.contains("left unchanged"));
+    }
+
+    #[test]
+    fn save_failure_user_message_includes_path_error_and_reassurance() {
+        let failure = SaveFailure {
+            path: PathBuf::from("/home/user/.kade/projects/p1/project.json"),
+            message: "permission denied".to_string(),
+        };
+        let message = failure.user_message();
+        assert!(message.contains("/home/user/.kade/projects/p1/project.json"));
+        assert!(message.contains("permission denied"));
+        assert!(message.contains("only in memory"));
+        assert!(message.contains("lost when Kade closes"));
     }
 
     #[test]

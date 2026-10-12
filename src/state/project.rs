@@ -1,4 +1,4 @@
-use super::storage::{self, LoadFailure};
+use super::storage::{self, LoadFailure, SaveFailure};
 use crate::db::driver::SqlDriver;
 use std::{fs, path::Path};
 
@@ -99,9 +99,10 @@ impl ProjectStateManager {
     }
 
     /// Writes each project to its own folder. Failures are logged on stderr
-    /// and do not stop the remaining projects from being saved.
-    pub fn save(&self) {
-        self.save_to(&storage::base_dir());
+    /// and do not stop the remaining projects from being saved; the first
+    /// failure (if any) is returned so callers can surface it to the user.
+    pub fn save(&self) -> Option<SaveFailure> {
+        self.save_to(&storage::base_dir())
     }
 
     fn load_from(base: &Path) -> (Self, Vec<LoadFailure>) {
@@ -127,12 +128,18 @@ impl ProjectStateManager {
         (manager, failures)
     }
 
-    fn save_to(&self, base: &Path) {
+    fn save_to(&self, base: &Path) -> Option<SaveFailure> {
+        let mut first_failure = None;
         for (id, project) in &self.id_to_state {
             if let Err(e) = storage::save_project_in(base, id, project) {
                 eprintln!("kade: failed to save project {id}: {e}");
+                first_failure.get_or_insert_with(|| SaveFailure {
+                    path: storage::project_file(base, id),
+                    message: e.to_string(),
+                });
             }
         }
+        first_failure
     }
 
     /// Splits an old `projects.json` into per-project folders, then deletes it.
@@ -337,14 +344,36 @@ mod tests {
     }
 
     #[test]
+    fn save_reports_write_failure_with_the_target_path() {
+        // Regression test for issue #28: a save failure must be surfaced to
+        // the caller (not just logged), carrying the path that failed.
+        let base = unique_temp_dir("save-fail-reported");
+        // Create a directory where the project file would be written, so
+        // fs::write fails on every platform without relying on permissions.
+        fs::create_dir_all(storage::project_file(&base, "p1")).unwrap();
+        let mut manager = ProjectStateManager::new();
+        manager.add_project(project("p1", "One"));
+
+        let failure = manager.save_to(&base);
+
+        let failure = failure.expect("expected a save failure to be reported");
+        assert_eq!(failure.path, storage::project_file(&base, "p1"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn save_skips_invalid_id_but_saves_others() {
         let base = unique_temp_dir("badid");
         let mut manager = ProjectStateManager::new();
         manager.add_project(project("../escape", "Evil"));
         manager.add_project(project("ok", "Fine"));
 
-        manager.save_to(&base);
+        let failure = manager.save_to(&base);
 
+        assert!(
+            failure.is_some(),
+            "the invalid id's save failure should be reported"
+        );
         assert!(storage::project_file(&base, "ok").is_file());
         assert!(!base.join("escape").exists());
         assert!(!base.join("projects").join("..").join("escape").exists());

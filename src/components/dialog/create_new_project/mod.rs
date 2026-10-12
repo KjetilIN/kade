@@ -97,7 +97,10 @@ pub fn CreateNewProjectDialog() -> Element {
                         )
                         .await
                         {
-                            Ok(Some(project_id)) => {
+                            Ok(Some((project_id, save_failure))) => {
+                                if let Some(failure) = save_failure {
+                                    toast.warning(failure.user_message());
+                                }
                                 dialog.0.set(DialogKind::None);
                                 navigator.push(Route::ProjectPage { id: project_id });
                             }
