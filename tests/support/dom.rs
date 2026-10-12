@@ -42,6 +42,11 @@ async fn find_once(client: &Client, locator: Locator<'_>) -> Option<Element> {
     }
 }
 
+/// `await $(locator).isExisting()` — single check, no polling.
+pub async fn exists_now(client: &Client, locator: Locator<'_>) -> bool {
+    find_once(client, locator).await.is_some()
+}
+
 /// `await expect($(locator)).toExist()` — polls up to 10s.
 pub async fn exists(client: &Client, locator: Locator<'_>) -> bool {
     let deadline = Instant::now() + TIMEOUT;
