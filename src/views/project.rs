@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 use crate::components::{
     use_toast, DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OutputCanvas,
-    QueryOutput, QueryStats,
+    QueryOutput, QueryStats, SchemaBrowser,
 };
 use crate::db::driver::QueryError;
 use crate::state::{ProjectStateManager, SettingsState};
@@ -79,19 +79,25 @@ pub fn ProjectPage(id: String) -> Element {
     let output = use_signal(|| QueryOutput::message("Run a SQL query to see results."));
     let stats = use_signal(|| None::<QueryStats>);
     let mut query = use_signal(String::new);
+    let schema_loading = use_signal(|| true);
+    let schema_error = use_signal(|| None::<String>);
 
     use_effect(move || {
         let project_id = project_id.clone();
         let mut projects = projects;
         let mut toast = toast;
+        let mut schema_loading = schema_loading;
+        let mut schema_error = schema_error;
 
         spawn(async move {
             let project = projects.read().get_project(&project_id).cloned();
             let Some(mut project) = project else {
+                schema_loading.set(false);
                 return;
             };
 
             if project.is_connected() {
+                schema_loading.set(false);
                 return;
             }
 
@@ -100,10 +106,14 @@ pub fn ProjectPage(id: String) -> Element {
                 // using the connection, so a failure here is a warning, not
                 // a hard error.
                 if let Err(error) = project.refresh_schema().await {
+                    schema_error.set(Some(error.to_string()));
                     toast.warning(format!("Could not fetch database schema: {error}"));
+                } else {
+                    schema_error.set(None);
                 }
                 projects.with_mut(|manager| manager.update_project(&project_id, project));
             }
+            schema_loading.set(false);
         });
     });
 
@@ -147,10 +157,18 @@ pub fn ProjectPage(id: String) -> Element {
                     database_name,
                     on_delete: move |()| confirming_delete.set(true),
                 }
-                OutputCanvas {
-                    query: query(),
-                    output: output(),
-                    stats: stats(),
+                div { class: "flex min-h-0 flex-1",
+                    SchemaBrowser {
+                        project_id: project_id_for_input.clone(),
+                        connected,
+                        loading: schema_loading,
+                        error: schema_error,
+                    }
+                    OutputCanvas {
+                        query: query(),
+                        output: output(),
+                        stats: stats(),
+                    }
                 }
                 InputSection {
                     on_submit: move |input: InputSubmission| {

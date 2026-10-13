@@ -1,0 +1,162 @@
+use std::collections::{HashMap, HashSet};
+
+use dioxus::prelude::*;
+
+use super::schema_tree::{tree_from_snapshot, tree_is_empty, SchemaNode};
+use crate::components::{use_toast, IconButton, IconChevron};
+use crate::state::ProjectStateManager;
+
+#[derive(Clone, Copy)]
+pub struct SchemaBrowserOpen(pub Signal<HashMap<String, bool>>);
+
+#[component]
+pub fn SchemaBrowser(
+    project_id: String,
+    connected: bool,
+    mut loading: Signal<bool>,
+    mut error: Signal<Option<String>>,
+) -> Element {
+    let mut projects = use_context::<Signal<ProjectStateManager>>();
+    let mut toast = use_toast();
+    let mut open_map = use_context::<SchemaBrowserOpen>();
+    let collapsed_schemas = use_signal(HashSet::<String>::new);
+
+    let is_open = open_map.0.read().get(&project_id).copied().unwrap_or(true);
+
+    let snapshot = projects
+        .read()
+        .get_project(&project_id)
+        .and_then(|project| project.schema().cloned());
+    let tree = snapshot.as_ref().map(tree_from_snapshot);
+    let error_message = error();
+
+    if !is_open {
+        return rsx! {
+            aside {
+                id: "schema-browser",
+                class: "flex w-8 flex-none flex-col items-center border-r border-border bg-surface py-2",
+                IconButton {
+                    aria_label: Some("Show schema browser".to_string()),
+                    onclick: move |_| {
+                        open_map.0.with_mut(|map| {
+                            map.insert(project_id.clone(), true);
+                        });
+                    },
+                    IconChevron { class: "h-4 w-4", open: false }
+                }
+            }
+        };
+    }
+
+    let hide_id = project_id.clone();
+
+    rsx! {
+        aside {
+            id: "schema-browser",
+            class: "flex w-[260px] flex-none flex-col overflow-hidden border-r border-border bg-surface",
+            div {
+                class: "flex h-[42px] flex-none items-center justify-between border-b border-border px-3",
+                span { class: "text-sm font-medium text-fg", "Schema" }
+                IconButton {
+                    aria_label: Some("Hide schema browser".to_string()),
+                    onclick: move |_| {
+                        open_map.0.with_mut(|map| {
+                            map.insert(hide_id.clone(), false);
+                        });
+                    },
+                    IconChevron { class: "h-4 w-4 rotate-180", open: false }
+                }
+            }
+            div { class: "min-h-0 flex-1 overflow-auto py-2",
+                if !connected {
+                    p { class: "px-3 text-xs text-fg-faint", "Not connected" }
+                } else if loading() {
+                    p { class: "px-3 text-xs text-fg-faint", "Loading schema…" }
+                } else if let Some(message) = error_message {
+                    div { class: "flex flex-col gap-2 px-3",
+                        p { class: "text-xs text-fg-muted", "Could not load schema" }
+                        p { class: "text-xs text-fg-faint", "{message}" }
+                        button {
+                            r#type: "button",
+                            class: "self-start rounded-[6px] border border-border px-2 py-1 text-xs text-fg transition hover:bg-bg",
+                            onclick: move |_| {
+                                let project_id = project_id.clone();
+                                spawn(async move {
+                                    loading.set(true);
+                                    error.set(None);
+                                    let project = projects.read().get_project(&project_id).cloned();
+                                    let Some(mut project) = project else {
+                                        loading.set(false);
+                                        return;
+                                    };
+                                    match project.refresh_schema().await {
+                                        Ok(()) => {
+                                            projects.with_mut(|manager| {
+                                                manager.update_project(&project_id, project);
+                                            });
+                                        }
+                                        Err(refresh_error) => {
+                                            error.set(Some(refresh_error.to_string()));
+                                            toast.warning(format!(
+                                                "Could not fetch database schema: {refresh_error}"
+                                            ));
+                                        }
+                                    }
+                                    loading.set(false);
+                                });
+                            },
+                            "Retry"
+                        }
+                    }
+                } else if tree.as_ref().is_none_or(tree_is_empty) {
+                    p { class: "px-3 text-xs text-fg-faint", "No tables in this database" }
+                } else if let Some(tree) = tree {
+                    for schema in tree.schemas {
+                        {schema_node(schema, collapsed_schemas)}
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn schema_node(schema: SchemaNode, mut collapsed: Signal<HashSet<String>>) -> Element {
+    let name = schema.name.clone();
+    let expanded = !collapsed().contains(&name);
+    let toggle_label = if expanded {
+        format!("Collapse schema {name}")
+    } else {
+        format!("Expand schema {name}")
+    };
+
+    rsx! {
+        div {
+            "data-schema": "{schema.name}",
+            button {
+                r#type: "button",
+                class: "flex w-full items-center gap-1 px-3 py-1 text-left text-xs text-fg hover:bg-fg/5",
+                aria_expanded: expanded,
+                aria_label: "{toggle_label}",
+                onclick: move |_| {
+                    let name = name.clone();
+                    collapsed.with_mut(|set| {
+                        if !set.remove(&name) {
+                            set.insert(name);
+                        }
+                    });
+                },
+                IconChevron { class: "h-3.5 w-3.5 flex-none text-fg-faint", open: expanded }
+                span { class: "truncate font-medium", "{schema.name}" }
+            }
+            if expanded {
+                for table in schema.tables {
+                    div {
+                        class: "truncate py-0.5 pl-8 pr-3 font-mono text-xs text-fg-muted",
+                        "data-table": "{table.name}",
+                        "{table.name}"
+                    }
+                }
+            }
+        }
+    }
+}

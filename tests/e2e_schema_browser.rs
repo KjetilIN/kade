@@ -1,0 +1,109 @@
+#![cfg(feature = "e2e-testing")]
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
+
+mod support;
+
+use fantoccini::Locator;
+use support::{dom, fixtures, locator, process};
+
+const PORT: u16 = 4507;
+
+#[tokio::test(flavor = "current_thread")]
+async fn schema_browser_tree() {
+    let home = fixtures::seeded_home();
+    let (_app, client) = process::launch(PORT, home.path()).await;
+
+    let open_project_xpath = locator::text_partial("button", "Open project");
+    let project_name_xpath = locator::text_exact("button", "E2E Connected Project");
+    let connected_pill = Locator::Css(r#"nav [title="Connected"]"#);
+    let browser = Locator::Css("#schema-browser");
+    let customers = Locator::Css(r#"[data-table="customers"]"#);
+    let orders = Locator::Css(r#"[data-table="orders"]"#);
+
+    eprintln!("== lists tables grouped under the public schema ==");
+    dom::find(&client, Locator::XPath(&open_project_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    dom::find(&client, Locator::XPath(&project_name_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+
+    let _ = dom::wait_for_text(&client, connected_pill, |t| t.contains("kade")).await;
+    let browser_text = dom::wait_for_text(&client, browser, |t| t.contains("customers")).await;
+    assert!(
+        browser_text.contains("public"),
+        "expected schema name 'public', got: {browser_text}"
+    );
+    assert!(
+        browser_text.contains("customers"),
+        "expected table 'customers', got: {browser_text}"
+    );
+    assert!(
+        browser_text.contains("orders"),
+        "expected table 'orders', got: {browser_text}"
+    );
+    assert!(
+        browser_text.contains("addresses"),
+        "expected table 'addresses', got: {browser_text}"
+    );
+    assert!(
+        dom::displayed(&client, customers).await,
+        "customers table row should be displayed"
+    );
+    assert!(
+        dom::displayed(&client, orders).await,
+        "orders table row should be displayed"
+    );
+
+    eprintln!("== collapsing a schema hides its tables ==");
+    let collapse_xpath = locator::aria("Collapse schema public");
+    dom::find(&client, Locator::XPath(&collapse_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert!(
+        dom::not_exists(&client, customers).await,
+        "customers should be hidden after collapsing public"
+    );
+
+    eprintln!("== expanding a schema shows its tables again ==");
+    let expand_xpath = locator::aria("Expand schema public");
+    dom::find(&client, Locator::XPath(&expand_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert!(
+        dom::displayed(&client, customers).await,
+        "customers should be visible after expanding public"
+    );
+
+    eprintln!("== hiding the sidebar removes the tree ==");
+    let hide_xpath = locator::aria("Hide schema browser");
+    dom::find(&client, Locator::XPath(&hide_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert!(
+        dom::not_exists(&client, customers).await,
+        "customers should be hidden when the sidebar is collapsed"
+    );
+
+    eprintln!("== showing the sidebar restores the tree ==");
+    let show_xpath = locator::aria("Show schema browser");
+    dom::find(&client, Locator::XPath(&show_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert!(
+        dom::displayed(&client, customers).await,
+        "customers should be visible after reopening the sidebar"
+    );
+}

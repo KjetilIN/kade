@@ -7,6 +7,7 @@ pub use nav::Nav;
 mod project;
 pub use project::{
     InputModel, InputSection, InputSubmission, OutputCanvas, QueryOutput, QueryStats,
+    SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;

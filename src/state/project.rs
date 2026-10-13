@@ -54,10 +54,6 @@ impl ProjectState {
         self.driver.query(statement, timeout).await
     }
 
-    // No caller yet in this batch — Batch 2's schema browser is the first
-    // consumer (see the module-level `#[allow(dead_code)]` on `sql::parser`
-    // in sql/mod.rs for the same situation).
-    #[allow(dead_code)]
     pub const fn schema(&self) -> Option<&SchemaSnapshot> {
         self.schema.as_ref()
     }

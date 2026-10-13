@@ -15,7 +15,8 @@ use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use components::{
-    use_dialog, DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState,
+    use_dialog, DialogHost, DialogKind, DialogState, SchemaBrowserOpen, ToastHost, ToastQueue,
+    ToastState,
 };
 use menu::{build_menu, use_menu_events};
 use state::{ProjectStateManager, SettingsState};
@@ -92,6 +93,7 @@ fn App() -> Element {
         }
         Signal::new(manager)
     });
+    use_context_provider(|| SchemaBrowserOpen(Signal::new(std::collections::HashMap::new())));
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
