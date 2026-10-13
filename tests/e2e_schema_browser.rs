@@ -93,6 +93,37 @@ async fn schema_browser_tree() {
         "email should not be marked PK, got: {email_text}"
     );
 
+    eprintln!("== clicking a table name inserts it into the query editor ==");
+    let insert_customers = locator::aria("Insert customers");
+    dom::find(&client, Locator::XPath(&insert_customers))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let sql_editor = Locator::Css("#sql-editor");
+    let editor_value = dom::find(&client, sql_editor)
+        .await
+        .prop("value")
+        .await
+        .unwrap()
+        .unwrap_or_default();
+    assert_eq!(editor_value, "customers");
+
+    eprintln!("== clicking a column name inserts it into the query editor ==");
+    let insert_id = locator::aria("Insert id");
+    dom::find(&client, Locator::XPath(&insert_id))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let editor_value = dom::find(&client, sql_editor)
+        .await
+        .prop("value")
+        .await
+        .unwrap()
+        .unwrap_or_default();
+    assert_eq!(editor_value, "customers id");
+
     eprintln!("== collapsing a table hides its columns ==");
     let collapse_customers = locator::aria("Collapse table public.customers");
     dom::find(&client, Locator::XPath(&collapse_customers))

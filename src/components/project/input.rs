@@ -128,12 +128,38 @@ const fn minimized_mode_button_class(active: bool) -> &'static str {
 }
 
 #[component]
-pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element {
+pub fn InputSection(
+    on_submit: Option<EventHandler<InputSubmission>>,
+    insert_request: Signal<Option<String>>,
+) -> Element {
     let mut input_value = use_signal(String::new);
     let mut model = use_signal(|| InputModel::Sql);
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut is_expanded = use_signal(|| true);
     let settings = use_context::<Signal<SettingsState>>();
+
+    // Clicking a table/column in the schema browser (#85) requests an
+    // insert via this signal rather than a direct caret-position splice —
+    // Dioxus desktop has no Rust-side access to the textarea's cursor
+    // (only reachable via a `document::eval` JS round-trip, not used
+    // anywhere else in this app), so the identifier is appended at the end
+    // of the current text instead, same tradeoff already made for #107's
+    // tab-width indent.
+    let mut insert_request = insert_request;
+    use_effect(move || {
+        let Some(text) = insert_request() else {
+            return;
+        };
+        input_value.with_mut(|value| {
+            if !value.is_empty() && !value.ends_with(char::is_whitespace) {
+                value.push(' ');
+            }
+            value.push_str(&text);
+        });
+        model.set(InputModel::Sql);
+        is_expanded.set(true);
+        insert_request.set(None);
+    });
 
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;

@@ -81,6 +81,7 @@ pub fn ProjectPage(id: String) -> Element {
     let mut query = use_signal(String::new);
     let schema_loading = use_signal(|| true);
     let schema_error = use_signal(|| None::<String>);
+    let mut insert_request = use_signal(|| None::<String>);
 
     use_effect(move || {
         let project_id = project_id.clone();
@@ -163,6 +164,7 @@ pub fn ProjectPage(id: String) -> Element {
                         connected,
                         loading: schema_loading,
                         error: schema_error,
+                        on_insert: move |text| insert_request.set(Some(text)),
                     }
                     OutputCanvas {
                         query: query(),
@@ -171,6 +173,7 @@ pub fn ProjectPage(id: String) -> Element {
                     }
                 }
                 InputSection {
+                    insert_request,
                     on_submit: move |input: InputSubmission| {
                         if input.model == InputModel::Sql {
                             query.set(input.value.clone());

@@ -4,7 +4,8 @@ use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use super::schema_tree::{
-    filter_tree, format_row_estimate, tree_from_snapshot, tree_is_empty, SchemaNode, TableNode,
+    filter_tree, format_row_estimate, qualified_table_identifier, quote_identifier,
+    tree_from_snapshot, tree_is_empty, ColumnNode, SchemaNode, TableNode,
 };
 use crate::components::{use_toast, IconButton, IconChevron, IconRefresh};
 use crate::state::ProjectStateManager;
@@ -44,6 +45,7 @@ pub fn SchemaBrowser(
     connected: bool,
     mut loading: Signal<bool>,
     mut error: Signal<Option<String>>,
+    on_insert: EventHandler<String>,
 ) -> Element {
     let projects = use_context::<Signal<ProjectStateManager>>();
     let mut toast = use_toast();
@@ -196,7 +198,7 @@ pub fn SchemaBrowser(
                     }
                 } else if let Some(tree) = tree {
                     for schema in tree.schemas {
-                        {schema_node(schema, collapsed_schemas, expanded_tables, is_filtering)}
+                        {schema_node(schema, collapsed_schemas, expanded_tables, is_filtering, on_insert)}
                     }
                 }
             }
@@ -209,6 +211,7 @@ fn schema_node(
     mut collapsed: Signal<HashSet<String>>,
     expanded_tables: Signal<HashSet<String>>,
     force_expand: bool,
+    on_insert: EventHandler<String>,
 ) -> Element {
     let name = schema.name.clone();
     let expanded = force_expand || !collapsed().contains(&name);
@@ -239,7 +242,7 @@ fn schema_node(
             }
             if expanded {
                 for table in schema.tables {
-                    {table_node(&schema.name, table, expanded_tables, force_expand)}
+                    {table_node(&schema.name, &table, expanded_tables, force_expand, on_insert)}
                 }
             }
         }
@@ -258,9 +261,10 @@ fn toggle_set(set: &mut HashSet<String>, key: String) {
 
 fn table_node(
     schema_name: &str,
-    table: TableNode,
+    table: &TableNode,
     mut expanded_tables: Signal<HashSet<String>>,
     force_expand: bool,
+    on_insert: EventHandler<String>,
 ) -> Element {
     let key = table_key(schema_name, &table.name);
     let expanded = force_expand || expanded_tables().contains(&key);
@@ -269,21 +273,32 @@ fn table_node(
     } else {
         format!("Expand table {key}")
     };
+    let qualified_name = qualified_table_identifier(schema_name, &table.name);
+    let insert_label = format!("Insert {qualified_name}");
 
     rsx! {
         div {
             "data-table": "{table.name}",
-            button {
-                r#type: "button",
-                class: "flex w-full items-center gap-1 py-0.5 pl-6 pr-3 text-left font-mono text-xs text-fg-muted hover:bg-fg/5",
-                aria_expanded: expanded,
-                aria_label: "{toggle_label}",
-                onclick: move |_| {
-                    let key = key.clone();
-                    expanded_tables.with_mut(|set| toggle_set(set, key));
-                },
-                IconChevron { class: "h-3 w-3 flex-none text-fg-faint", open: expanded }
-                span { class: "min-w-0 flex-1 truncate", "{table.name}" }
+            div {
+                class: "flex items-center gap-1 py-0.5 pl-6 pr-3 text-xs text-fg-muted hover:bg-fg/5",
+                button {
+                    r#type: "button",
+                    class: "flex-none",
+                    aria_expanded: expanded,
+                    aria_label: "{toggle_label}",
+                    onclick: move |_| {
+                        let key = key.clone();
+                        expanded_tables.with_mut(|set| toggle_set(set, key));
+                    },
+                    IconChevron { class: "h-3 w-3 text-fg-faint", open: expanded }
+                }
+                button {
+                    r#type: "button",
+                    class: "min-w-0 flex-1 truncate text-left font-mono",
+                    aria_label: "{insert_label}",
+                    onclick: move |_| on_insert.call(qualified_name.clone()),
+                    "{table.name}"
+                }
                 if let Some(count) = table.approx_row_count {
                     span {
                         class: "flex-none text-[10px] text-fg-faint",
@@ -292,19 +307,34 @@ fn table_node(
                 }
             }
             if expanded {
-                for column in table.columns {
-                    div {
-                        class: "flex items-center gap-2 py-0.5 pl-12 pr-3 font-mono text-[11px]",
-                        "data-column": "{column.name}",
-                        span { class: "min-w-0 truncate text-fg", "{column.name}" }
-                        span { class: "truncate text-fg-faint", "{column.data_type}" }
-                        if column.is_primary_key {
-                            span {
-                                class: "flex-none rounded-[3px] border border-border px-1 text-[9px] uppercase tracking-wide text-fg-muted",
-                                "PK"
-                            }
-                        }
-                    }
+                for column in &table.columns {
+                    {column_node(column, on_insert)}
+                }
+            }
+        }
+    }
+}
+
+fn column_node(column: &ColumnNode, on_insert: EventHandler<String>) -> Element {
+    let insert_label = format!("Insert {}", column.name);
+    let identifier = quote_identifier(&column.name);
+
+    rsx! {
+        div {
+            class: "flex items-center gap-2 py-0.5 pl-12 pr-3 font-mono text-[11px]",
+            "data-column": "{column.name}",
+            button {
+                r#type: "button",
+                class: "min-w-0 truncate text-left text-fg",
+                aria_label: "{insert_label}",
+                onclick: move |_| on_insert.call(identifier.clone()),
+                "{column.name}"
+            }
+            span { class: "truncate text-fg-faint", "{column.data_type}" }
+            if column.is_primary_key {
+                span {
+                    class: "flex-none rounded-[3px] border border-border px-1 text-[9px] uppercase tracking-wide text-fg-muted",
+                    "PK"
                 }
             }
         }
