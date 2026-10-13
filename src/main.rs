@@ -24,6 +24,7 @@ use views::{Home, ProjectPage};
 mod components;
 mod db;
 mod menu;
+mod sql;
 mod state;
 mod views;
 
