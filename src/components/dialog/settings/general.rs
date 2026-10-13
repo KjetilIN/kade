@@ -1,0 +1,30 @@
+use dioxus::prelude::*;
+
+use crate::components::TextField;
+use crate::state::{SettingsState, MAX_FONT_SIZE, MIN_FONT_SIZE};
+
+#[component]
+pub(super) fn GeneralPage(
+    mut draft: Signal<SettingsState>,
+    mut font_text: Signal<String>,
+) -> Element {
+    rsx! {
+        div { class: "flex max-w-[600px] flex-col gap-[18px]",
+            TextField {
+                id: "settings-font-size".to_string(),
+                label: format!("Font size ({MIN_FONT_SIZE}–{MAX_FONT_SIZE} px)"),
+                input_type: "number".to_string(),
+                extra_class: "max-w-[140px]".to_string(),
+                min: Some(MIN_FONT_SIZE.to_string()),
+                max: Some(MAX_FONT_SIZE.to_string()),
+                value: Some(font_text()),
+                disabled: false,
+                oninput: move |event: FormEvent| {
+                    let text = event.value();
+                    draft.with_mut(|d| d.set_font_size_from_input(&text));
+                    font_text.set(text);
+                },
+            }
+        }
+    }
+}
