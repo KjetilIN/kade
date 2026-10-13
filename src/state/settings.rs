@@ -20,6 +20,10 @@ pub const MIN_QUERY_TIMEOUT_SECS: u16 = 1;
 pub const MAX_QUERY_TIMEOUT_SECS: u16 = 300;
 pub const DEFAULT_QUERY_TIMEOUT_SECS: u16 = 30;
 
+pub const MIN_DEFAULT_ROW_LIMIT: u32 = 10;
+pub const MAX_DEFAULT_ROW_LIMIT: u32 = 10_000;
+pub const DEFAULT_DEFAULT_ROW_LIMIT: u32 = 1_000;
+
 /// Accent color presets offered on the General page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AccentColor {
@@ -64,6 +68,9 @@ pub struct SettingsState {
     pub tab_width: u8,
     /// Max seconds a query may run before it's cancelled.
     pub query_timeout_secs: u16,
+    /// Max rows rendered for a new query result. Changing it doesn't
+    /// retroactively repaginate an already-displayed result.
+    pub default_row_limit: u32,
 }
 
 impl Default for SettingsState {
@@ -75,6 +82,7 @@ impl Default for SettingsState {
             editor_font_family: DEFAULT_EDITOR_FONT_FAMILY.to_string(),
             tab_width: DEFAULT_TAB_WIDTH,
             query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
+            default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
         }
     }
 }
@@ -170,6 +178,18 @@ impl SettingsState {
         std::time::Duration::from_secs(self.query_timeout_secs as u64)
         // `as` is lossless here (u16 -> u64); `u64::from` isn't `const fn`
         // for this pair, so the cast is kept instead of dropping `const`.
+    }
+
+    /// Unparseable/out-of-range input is ignored, same as the other numeric
+    /// settings fields.
+    pub fn set_default_row_limit_from_input(&mut self, input: &str) {
+        if let Ok(limit) = input.trim().parse::<i64>() {
+            let clamped = limit.clamp(
+                i64::from(MIN_DEFAULT_ROW_LIMIT),
+                i64::from(MAX_DEFAULT_ROW_LIMIT),
+            );
+            self.default_row_limit = u32::try_from(clamped).unwrap_or(DEFAULT_DEFAULT_ROW_LIMIT);
+        }
     }
 }
 
@@ -365,6 +385,27 @@ mod tests {
         let mut settings = SettingsState::default();
         settings.set_query_timeout_from_input("12");
         assert_eq!(settings.query_timeout(), std::time::Duration::from_secs(12));
+    }
+
+    #[test]
+    fn default_row_limit_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_default_row_limit_from_input(" 500 ");
+        assert_eq!(settings.default_row_limit, 500);
+        settings.set_default_row_limit_from_input("0");
+        assert_eq!(settings.default_row_limit, MIN_DEFAULT_ROW_LIMIT);
+        settings.set_default_row_limit_from_input("999999999");
+        assert_eq!(settings.default_row_limit, MAX_DEFAULT_ROW_LIMIT);
+    }
+
+    #[test]
+    fn invalid_default_row_limit_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_default_row_limit_from_input("250");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_default_row_limit_from_input(bad);
+            assert_eq!(settings.default_row_limit, 250, "{bad:?}");
+        }
     }
 
     #[test]

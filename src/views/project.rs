@@ -17,6 +17,7 @@ fn handle_input(
     mut stats: Signal<Option<QueryStats>>,
     input: InputSubmission,
     timeout: Duration,
+    row_limit: usize,
 ) {
     if input.model == InputModel::Agent {
         output.set(QueryOutput::message("Agent mode is not implemented yet."));
@@ -44,7 +45,11 @@ fn handle_input(
                     row_count: rows.len(),
                     elapsed_ms,
                 }));
-                QueryOutput::from_rows(&rows)
+                // Stats reflect every row the query actually returned; only
+                // the rendered table is capped to the configured row limit
+                // (a future real-pagination feature replaces this cap).
+                let capped = &rows[..rows.len().min(row_limit)];
+                QueryOutput::from_rows(capped)
             }
             // A timeout gets its own wording so it reads distinctly from a
             // SQL error, without a separate UI state/component.
@@ -159,6 +164,7 @@ pub fn ProjectPage(id: String) -> Element {
                             stats,
                             input,
                             settings.read().query_timeout(),
+                            settings.read().default_row_limit as usize,
                         );
                     },
                 }

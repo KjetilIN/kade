@@ -27,6 +27,7 @@ pub fn SettingsDialog() -> Element {
     let draft = use_signal(|| saved.read().clone());
     let font_text = use_signal(|| saved.read().font_size.to_string());
     let query_timeout_text = use_signal(|| saved.read().query_timeout_secs.to_string());
+    let row_limit_text = use_signal(|| saved.read().default_row_limit.to_string());
     let editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
     let tab_width_text = use_signal(|| saved.read().tab_width.to_string());
 
@@ -122,7 +123,7 @@ pub fn SettingsDialog() -> Element {
                     }
 
                     if page == Page::General {
-                        GeneralPage { draft, font_text, query_timeout_text }
+                        GeneralPage { draft, font_text, query_timeout_text, row_limit_text }
                     } else if page == Page::Appearance {
                         AppearancePage { draft }
                     } else if page == Page::Editor {

@@ -235,6 +235,24 @@ async fn project_page_connected_database() {
     // Default tab width is 4 spaces (no settings.json seeded by the fixture).
     assert_eq!(value_after_tab, "SELECT 1    ");
 
+    eprintln!("== caps rendered rows to the default row limit (1000) ==");
+    run_query(&client, "SELECT generate_series(1, 1500) AS n").await;
+    assert!(
+        dom::displayed(&client, Locator::Css(".output-scroll table")).await,
+        "results table should be displayed"
+    );
+    let output_text = dom::wait_for_text(&client, output_area, matches_row_timing_summary).await;
+    assert!(
+        output_text.contains("1500 rows"),
+        "expected stats to report every row the query returned, got: {output_text}"
+    );
+    let rendered_rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
+    assert_eq!(
+        rendered_rows.len(),
+        1000,
+        "expected the table to render only the default row limit"
+    );
+
     eprintln!("== submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter ==");
     ensure_expanded(&client).await;
     dom::find(&client, sql_editor).await.click().await.unwrap();
