@@ -7,6 +7,7 @@ use crate::components::{
     QueryOutput, QueryStats, SchemaBrowser,
 };
 use crate::db::driver::QueryError;
+use crate::sql::statements::split_statements;
 use crate::state::{ProjectStateManager, SettingsState};
 use crate::Route;
 
@@ -35,37 +36,83 @@ fn handle_input(
             return;
         };
 
-        let started = Instant::now();
-        let query_result = project.query(&statement, timeout).await;
-        let elapsed_ms = started.elapsed().as_millis();
-
-        let rendered_output = match query_result {
-            Ok(rows) => {
-                stats.set(Some(QueryStats {
-                    row_count: rows.len(),
-                    elapsed_ms,
-                }));
-                // Stats reflect every row the query actually returned; only
-                // the rendered table is capped to the configured row limit
-                // (a future real-pagination feature replaces this cap).
-                let capped = &rows[..rows.len().min(row_limit)];
-                QueryOutput::from_rows(capped)
-            }
-            // A timeout gets its own wording so it reads distinctly from a
-            // SQL error, without a separate UI state/component.
-            Err(QueryError::Timeout { secs }) => {
-                stats.set(None);
-                QueryOutput::message(format!("Query timed out after {secs}s."))
-            }
-            Err(error @ QueryError::Sql(_)) => {
-                stats.set(None);
-                QueryOutput::message(format!("Query failed: {error}"))
-            }
+        let statements = split_statements(&statement);
+        let Some(rendered_output) =
+            run_statements(&mut project, &statements, timeout, row_limit, stats).await
+        else {
+            output.set(QueryOutput::message("Nothing to run."));
+            return;
         };
 
         projects.with_mut(|manager| manager.update_project(&project_id, project));
         output.set(rendered_output);
     });
+}
+
+/// Runs every statement in order, stopping at the first failure. Returns
+/// `None` only when `statements` is empty (e.g. the submission was entirely
+/// a comment) — nothing to report either way. The single-statement case
+/// keeps its original wording ("Query failed: ...") for both success stats
+/// and error messages; a genuinely multi-statement submission gets the
+/// "Statement N ..." wording instead (#78).
+// Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
+// single-threaded local executor, so `Send` is never actually required here
+// (same situation as `schema_browser::do_refresh`).
+#[allow(clippy::future_not_send)]
+async fn run_statements(
+    project: &mut crate::state::ProjectState,
+    statements: &[String],
+    timeout: Duration,
+    row_limit: usize,
+    mut stats: Signal<Option<QueryStats>>,
+) -> Option<QueryOutput> {
+    if statements.is_empty() {
+        return None;
+    }
+
+    let started = Instant::now();
+    let mut last_rows: Vec<sqlx::postgres::PgRow> = Vec::new();
+    let mut failure: Option<(usize, QueryError)> = None;
+
+    for (index, stmt) in statements.iter().enumerate() {
+        match project.query(stmt, timeout).await {
+            Ok(rows) => last_rows = rows,
+            Err(error) => {
+                failure = Some((index + 1, error));
+                break;
+            }
+        }
+    }
+    let elapsed_ms = started.elapsed().as_millis();
+
+    if let Some((index, error)) = failure {
+        stats.set(None);
+        let message = if statements.len() == 1 {
+            match error {
+                QueryError::Timeout { secs } => format!("Query timed out after {secs}s."),
+                QueryError::Sql(_) => format!("Query failed: {error}"),
+            }
+        } else {
+            match error {
+                QueryError::Timeout { secs } => {
+                    format!("Statement {index} timed out after {secs}s.")
+                }
+                QueryError::Sql(_) => format!("Statement {index} failed: {error}"),
+            }
+        };
+        return Some(QueryOutput::message(message));
+    }
+
+    stats.set(Some(QueryStats {
+        row_count: last_rows.len(),
+        elapsed_ms,
+        statement_count: statements.len(),
+    }));
+    // Stats reflect every row the last statement actually returned; only
+    // the rendered table is capped to the configured row limit (a future
+    // real-pagination feature replaces this cap).
+    let capped = &last_rows[..last_rows.len().min(row_limit)];
+    Some(QueryOutput::from_rows(capped))
 }
 
 #[component]

@@ -21,6 +21,10 @@ pub enum QueryOutput {
 pub struct QueryStats {
     pub row_count: usize,
     pub elapsed_ms: u128,
+    /// Number of statements run for this submission (#78). 1 for the
+    /// common single-statement case, which keeps the existing "N rows"
+    /// wording; a multi-statement submission shows "N statements" instead.
+    pub statement_count: usize,
 }
 
 impl QueryOutput {
@@ -171,7 +175,13 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                         }
                         {render_query_output(output)}
                         if let Some(stats) = stats {
-                            p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
+                            p { class: "text-xs text-fg-faint",
+                                if stats.statement_count > 1 {
+                                    "{stats.statement_count} statements executed in {stats.elapsed_ms}ms"
+                                } else {
+                                    "{stats.row_count} rows · {stats.elapsed_ms}ms"
+                                }
+                            }
                         }
                     },
                     OutputView::Agent => rsx! {

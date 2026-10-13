@@ -8,6 +8,19 @@ use support::{dom, fixtures, locator, process};
 
 const PORT: u16 = 4509;
 
+// Submitting collapses the composer to Minimized, which unmounts
+// #sql-editor — re-expand first if a prior step's submit left it collapsed.
+async fn ensure_expanded(client: &fantoccini::Client) {
+    let expand_xpath = locator::aria("Expand");
+    if dom::exists_now(client, Locator::XPath(&expand_xpath)).await {
+        dom::find(client, Locator::XPath(&expand_xpath))
+            .await
+            .click()
+            .await
+            .unwrap();
+    }
+}
+
 async fn connect(client: &fantoccini::Client) {
     let open_project_xpath = locator::text_partial("button", "Open project");
     let project_name_xpath = locator::text_exact("button", "E2E Connected Project");
@@ -28,7 +41,7 @@ async fn connect(client: &fantoccini::Client) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn editor_autocomplete() {
+async fn editor_intelligence() {
     let home = fixtures::seeded_home();
     let (_app, client) = process::launch(PORT, home.path()).await;
     connect(&client).await;
@@ -86,4 +99,32 @@ async fn editor_autocomplete() {
         .unwrap()
         .unwrap_or_default();
     assert_eq!(editor_value, "SELECT * FROM customers ");
+
+    eprintln!("== multiple ;-separated statements execute in order ==");
+    let output_area = Locator::Css(".output-scroll");
+    ensure_expanded(&client).await;
+    dom::set_value(&client, sql_editor, "SELECT 1; SELECT 2").await;
+    dom::press_ctrl_enter(&client).await;
+    let output_text =
+        dom::wait_for_text(&client, output_area, |t| t.contains("statements executed")).await;
+    assert!(
+        output_text.contains("2 statements executed"),
+        "expected '2 statements executed', got: {output_text}"
+    );
+
+    eprintln!("== a failing statement stops execution and names its index ==");
+    ensure_expanded(&client).await;
+    dom::set_value(
+        &client,
+        sql_editor,
+        "SELECT 1; SELECT * FROM does_not_exist_table",
+    )
+    .await;
+    dom::press_ctrl_enter(&client).await;
+    let output_text =
+        dom::wait_for_text(&client, output_area, |t| t.contains("Statement 2 failed")).await;
+    assert!(
+        output_text.contains("Statement 2 failed"),
+        "expected 'Statement 2 failed', got: {output_text}"
+    );
 }
