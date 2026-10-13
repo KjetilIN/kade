@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::{
-    HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
+    modifier_label, HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
 };
 use crate::sql::lexer::{self, TokenKind};
 use crate::state::SettingsState;
@@ -26,14 +26,6 @@ pub enum InputModel {
 pub struct InputSubmission {
     pub value: String,
     pub model: InputModel,
-}
-
-const fn modifier_label(is_macos: bool) -> &'static str {
-    if is_macos {
-        "⌘"
-    } else {
-        "Ctrl"
-    }
 }
 
 const fn syntax_class(kind: TokenKind) -> &'static str {
@@ -398,16 +390,6 @@ mod tests {
         assert!(!is_model_command("/models"));
         assert!(!is_model_command("SELECT /model"));
         assert!(!is_model_command(""));
-    }
-
-    #[test]
-    fn modifier_label_returns_cmd_on_macos() {
-        assert_eq!(modifier_label(true), "⌘");
-    }
-
-    #[test]
-    fn modifier_label_returns_ctrl_on_other_platforms() {
-        assert_eq!(modifier_label(false), "Ctrl");
     }
 
     #[test]

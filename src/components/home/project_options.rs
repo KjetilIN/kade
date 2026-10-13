@@ -1,14 +1,6 @@
-use crate::components::{use_dialog, DialogKind, IconFolder, IconPlus};
+use crate::components::{modifier_label, use_dialog, DialogKind, IconFolder, IconPlus};
 use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
-
-const fn modifier_label(is_macos: bool) -> &'static str {
-    if is_macos {
-        "⌘"
-    } else {
-        "Ctrl"
-    }
-}
 
 #[component]
 pub fn ProjectOptions() -> Element {
@@ -49,20 +41,5 @@ pub fn ProjectOptions() -> Element {
                 span { class: "rounded-[4px] border border-border bg-bg px-1.5 py-0.5 font-mono text-[11px] text-fg-faint", "{modifier}O" }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn modifier_label_returns_cmd_on_macos() {
-        assert_eq!(modifier_label(true), "⌘");
-    }
-
-    #[test]
-    fn modifier_label_returns_ctrl_on_other_platforms() {
-        assert_eq!(modifier_label(false), "Ctrl");
     }
 }

@@ -8,11 +8,13 @@ use crate::state::SettingsState;
 mod appearance;
 mod editor;
 mod general;
+mod keymap;
 mod tree;
 
 use appearance::AppearancePage;
 use editor::EditorPage;
 use general::GeneralPage;
+use keymap::KeymapPage;
 use tree::{row_class, Page, TREE};
 
 #[component]
@@ -124,6 +126,8 @@ pub fn SettingsDialog() -> Element {
                         AppearancePage { draft }
                     } else if page == Page::Editor {
                         EditorPage { draft, editor_font_size_text, tab_width_text }
+                    } else if page == Page::Keymap {
+                        KeymapPage {}
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }
