@@ -9,6 +9,92 @@ enum OutputView {
     Agent,
 }
 
+fn is_truncated(value: &str) -> bool {
+    value.chars().count() > INLINE_CELL_CHARACTER_LIMIT
+}
+
+fn truncate_cell_value(value: &str) -> String {
+    if !is_truncated(value) {
+        return value.to_string();
+    }
+
+    format!(
+        "{}...",
+        value
+            .chars()
+            .take(INLINE_CELL_CHARACTER_LIMIT)
+            .collect::<String>()
+    )
+}
+
+fn format_detail_value(value: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(value).map_or_else(
+        |_| value.to_string(),
+        |json| serde_json::to_string_pretty(&json).unwrap_or_else(|_| value.to_string()),
+    )
+}
+
+fn render_table_cell(
+    value: TableCell,
+    width: Option<f64>,
+    mut selected_cell: Signal<Option<String>>,
+) -> Element {
+    let display = value.display;
+    let truncated = is_truncated(&display);
+    let inline_value = truncate_cell_value(&display);
+
+    rsx! {
+        td {
+            style: width.map(|width| format!("width: {width}px;")),
+            class: "border-b border-border/50 px-3 py-2 text-sm whitespace-nowrap text-fg",
+            if truncated {
+                button {
+                    r#type: "button",
+                    class: "max-w-[40rem] truncate text-left hover:text-accent",
+                    aria_label: "View full cell value",
+                    onclick: move |_| selected_cell.set(Some(display.clone())),
+                    "{inline_value}"
+                }
+            } else {
+                "{inline_value}"
+            }
+        }
+    }
+}
+
+fn render_cell_detail(mut selected_cell: Signal<Option<String>>) -> Element {
+    let Some(value) = selected_cell() else {
+        return rsx! {};
+    };
+    let detail = format_detail_value(&value);
+
+    rsx! {
+        div {
+            class: "fixed inset-0 z-50 flex items-center justify-center bg-backdrop/72 p-4",
+            onclick: move |_| selected_cell.set(None),
+            div {
+                class: "flex max-h-[90vh] w-[48rem] max-w-full flex-col gap-4 rounded-[12px] border border-border bg-surface p-5",
+                onclick: move |event| event.stop_propagation(),
+                div {
+                    class: "flex items-center justify-between",
+                    h2 { class: "text-base font-semibold text-fg", "Cell value" }
+                    button {
+                        r#type: "button",
+                        class: "rounded-[6px] border border-border px-3 py-1.5 text-sm text-fg hover:bg-bg",
+                        aria_label: "Close cell value",
+                        onclick: move |_| selected_cell.set(None),
+                        "Close"
+                    }
+                }
+                pre {
+                    class: "min-h-0 overflow-auto whitespace-pre-wrap break-words rounded-[6px] bg-bg p-3 font-mono text-xs text-fg",
+                    "{detail}"
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum QueryOutput {
     Message(String),
@@ -97,9 +183,11 @@ struct TableControls {
     column_widths: Signal<Vec<Option<f64>>>,
     dragged_column: Signal<Option<usize>>,
     resize: Signal<Option<ColumnResize>>,
+    selected_cell: Signal<Option<String>>,
 }
 
 const MIN_COLUMN_WIDTH: f64 = 96.0;
+const INLINE_CELL_CHARACTER_LIMIT: usize = 160;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryStats {
@@ -417,12 +505,11 @@ fn render_query_output(output: QueryOutput, controls: TableControls) -> Element 
                     for row in rows {
                         tr {
                             for index in &(controls.column_order)() {
-                                td {
-                                    style: (controls.column_widths)()[*index]
-                                        .map(|width| format!("width: {width}px;")),
-                                    class: "border-b border-border/50 px-3 py-2 text-sm whitespace-nowrap text-fg",
-                                    "{row[*index].display}"
-                                }
+                                {render_table_cell(
+                                    row[*index].clone(),
+                                    (controls.column_widths)()[*index],
+                                    controls.selected_cell,
+                                )}
                             }
                         }
                     }
@@ -445,6 +532,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
     let column_widths = use_signal(move || vec![None; column_count]);
     let dragged_column = use_signal(|| None::<usize>);
     let resize = use_signal(|| None::<ColumnResize>);
+    let selected_cell = use_signal(|| None::<String>);
 
     rsx! {
         main {
@@ -480,6 +568,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                             column_widths,
                             dragged_column,
                             resize,
+                            selected_cell,
                         })}
                         if let Some(stats) = stats {
                             p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
@@ -494,6 +583,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                 }}
             }
         }
+        {render_cell_detail(selected_cell)}
     }
 }
 
@@ -627,5 +717,24 @@ mod tests {
     fn reorder_columns_ignores_unknown_or_identical_columns() {
         assert_eq!(reorder_columns(vec![0, 1, 2], 4, 1, false), vec![0, 1, 2]);
         assert_eq!(reorder_columns(vec![0, 1, 2], 1, 1, true), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn long_values_are_truncated_at_the_inline_limit() {
+        let value = "x".repeat(INLINE_CELL_CHARACTER_LIMIT + 1);
+
+        assert!(is_truncated(&value));
+        assert_eq!(
+            truncate_cell_value(&value),
+            format!("{}...", "x".repeat(INLINE_CELL_CHARACTER_LIMIT))
+        );
+    }
+
+    #[test]
+    fn json_detail_values_are_pretty_printed() {
+        assert_eq!(
+            format_detail_value(r#"{"name":"Kade","items":[1,2]}"#),
+            "{\n  \"items\": [\n    1,\n    2\n  ],\n  \"name\": \"Kade\"\n}"
+        );
     }
 }

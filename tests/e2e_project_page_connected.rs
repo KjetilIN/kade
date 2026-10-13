@@ -158,6 +158,22 @@ async fn project_page_connected_database() {
         "the third header click should restore the database row order"
     );
 
+    eprintln!("== expands long result values in a detail modal ==");
+    run_query(&client, "SELECT repeat('x', 161) AS long_value").await;
+    let detail_xpath = locator::aria("View full cell value");
+    dom::find(&client, Locator::XPath(&detail_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let detail_text = dom::wait_for_text(
+        &client,
+        Locator::Css(r#"button[aria-label="Close cell value"]"#),
+        |value| value == "Close",
+    )
+    .await;
+    assert_eq!(detail_text, "Close");
+
     let output_text =
         dom::wait_for_text(&client, output_area, |t| t.contains("LATEST QUERY")).await;
     assert!(
