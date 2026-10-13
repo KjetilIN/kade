@@ -59,6 +59,16 @@ async fn schema_browser_tree() {
         "orders table row should be displayed"
     );
 
+    eprintln!("== shows an approximate row-count badge per table ==");
+    // Can't assert an exact number — pg_class.reltuples depends on
+    // autovacuum/ANALYZE timing in the fresh test DB — just that some
+    // estimate renders.
+    let customers_text = dom::text_of(&client, customers).await;
+    assert!(
+        customers_text.contains("rows"),
+        "expected a row-count estimate badge on customers, got: {customers_text}"
+    );
+
     eprintln!("== expanding a table lists columns with types and PK ==");
     let expand_customers = locator::aria("Expand table public.customers");
     dom::find(&client, Locator::XPath(&expand_customers))

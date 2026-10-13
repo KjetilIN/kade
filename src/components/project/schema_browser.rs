@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 
-use super::schema_tree::{tree_from_snapshot, tree_is_empty, SchemaNode, TableNode};
+use super::schema_tree::{
+    format_row_estimate, tree_from_snapshot, tree_is_empty, SchemaNode, TableNode,
+};
 use crate::components::{use_toast, IconButton, IconChevron};
 use crate::state::ProjectStateManager;
 
@@ -205,7 +207,13 @@ fn table_node(
                     expanded_tables.with_mut(|set| toggle_set(set, key));
                 },
                 IconChevron { class: "h-3 w-3 flex-none text-fg-faint", open: expanded }
-                span { class: "truncate", "{table.name}" }
+                span { class: "min-w-0 flex-1 truncate", "{table.name}" }
+                if let Some(count) = table.approx_row_count {
+                    span {
+                        class: "flex-none text-[10px] text-fg-faint",
+                        "{format_row_estimate(count)}"
+                    }
+                }
             }
             if expanded {
                 for column in table.columns {

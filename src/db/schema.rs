@@ -11,6 +11,7 @@ pub struct ColumnInfo {
 pub struct TableInfo {
     pub name: String,
     pub columns: Vec<ColumnInfo>,
+    pub approx_row_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,8 +52,18 @@ SELECT
             AND tc.table_schema = c.table_schema
             AND tc.table_name = c.table_name
             AND kcu.column_name = c.column_name
-    ) AS is_primary_key
+    ) AS is_primary_key,
+    CASE
+        WHEN cls.reltuples IS NULL OR cls.reltuples < 0 THEN NULL
+        ELSE ROUND(cls.reltuples)::bigint
+    END AS approx_row_count
 FROM information_schema.columns c
+LEFT JOIN pg_namespace nsp
+    ON nsp.nspname = c.table_schema
+LEFT JOIN pg_class cls
+    ON cls.relnamespace = nsp.oid
+    AND cls.relname = c.table_name
+    AND cls.relkind IN ('r', 'p')
 WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
 ORDER BY c.table_schema, c.table_name, c.ordinal_position
 ";
@@ -77,6 +88,9 @@ fn build_snapshot(rows: &[sqlx::postgres::PgRow]) -> SchemaSnapshot {
 
         let schema = schema_mut(&mut snapshot, &schema_name);
         let table = table_mut(schema, &table_name);
+        if table.approx_row_count.is_none() {
+            table.approx_row_count = row.try_get("approx_row_count").ok().flatten();
+        }
         table.columns.push(ColumnInfo {
             name: column_name,
             data_type,
@@ -110,6 +124,7 @@ fn table_mut<'a>(schema: &'a mut SchemaInfo, name: &str) -> &'a mut TableInfo {
             schema.tables.push(TableInfo {
                 name: name.to_string(),
                 columns: Vec::new(),
+                approx_row_count: None,
             });
             schema.tables.len() - 1
         });
@@ -136,6 +151,7 @@ mod tests {
         first.tables.push(TableInfo {
             name: "users".to_string(),
             columns: vec![],
+            approx_row_count: None,
         });
 
         let second = schema_mut(&mut snapshot, "public");
@@ -212,5 +228,7 @@ mod tests {
         assert!(SCHEMA_QUERY.contains("information_schema.columns"));
         assert!(SCHEMA_QUERY.contains("'pg_catalog'"));
         assert!(SCHEMA_QUERY.contains("'information_schema'"));
+        assert!(SCHEMA_QUERY.contains("pg_class"));
+        assert!(SCHEMA_QUERY.contains("reltuples"));
     }
 }

@@ -15,6 +15,7 @@ pub struct SchemaNode {
 pub struct TableNode {
     pub name: String,
     pub columns: Vec<ColumnNode>,
+    pub approx_row_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +46,7 @@ pub fn tree_from_snapshot(snapshot: &SchemaSnapshot) -> SchemaTree {
                                 is_primary_key: column.is_primary_key,
                             })
                             .collect(),
+                        approx_row_count: table.approx_row_count,
                     })
                     .collect();
                 tables.sort_by(|a, b| a.name.cmp(&b.name));
@@ -60,6 +62,25 @@ pub fn tree_from_snapshot(snapshot: &SchemaSnapshot) -> SchemaTree {
 #[must_use]
 pub fn tree_is_empty(tree: &SchemaTree) -> bool {
     tree.schemas.iter().all(|schema| schema.tables.is_empty())
+}
+
+/// Formats an approximate row count for display (always prefixed `~` since
+/// `pg_class.reltuples` is a planner estimate, not an exact count even for
+/// small tables). Negative input (shouldn't happen — the query already
+/// clamps it) is treated as zero rather than panicking. The `as f64` below
+/// loses precision above 2^53, which is irrelevant for a one-decimal
+/// "~1.2M rows"-style display.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn format_row_estimate(count: i64) -> String {
+    let count = count.max(0);
+    if count < 1_000 {
+        format!("~{count} rows")
+    } else if count < 1_000_000 {
+        format!("~{:.1}k rows", count as f64 / 1_000.0)
+    } else {
+        format!("~{:.1}M rows", count as f64 / 1_000_000.0)
+    }
 }
 
 #[cfg(test)]
@@ -78,6 +99,7 @@ mod tests {
                         .map(|table| TableInfo {
                             name: table.to_string(),
                             columns: vec![],
+                            ..TableInfo::default()
                         })
                         .collect(),
                 })
@@ -140,6 +162,7 @@ mod tests {
                             is_primary_key: false,
                         },
                     ],
+                    ..TableInfo::default()
                 }],
             }],
         });
@@ -152,5 +175,57 @@ mod tests {
         assert_eq!(columns[1].name, "email");
         assert_eq!(columns[1].data_type, "text");
         assert!(!columns[1].is_primary_key);
+    }
+
+    #[test]
+    fn carries_approx_row_count_through_from_the_snapshot() {
+        let tree = tree_from_snapshot(&SchemaSnapshot {
+            schemas: vec![SchemaInfo {
+                name: "public".to_string(),
+                tables: vec![
+                    TableInfo {
+                        name: "users".to_string(),
+                        approx_row_count: Some(42),
+                        ..TableInfo::default()
+                    },
+                    TableInfo {
+                        name: "orders".to_string(),
+                        approx_row_count: None,
+                        ..TableInfo::default()
+                    },
+                ],
+            }],
+        });
+
+        // Tables sort alphabetically ("orders" before "users").
+        assert_eq!(tree.schemas[0].tables[0].name, "orders");
+        assert_eq!(tree.schemas[0].tables[0].approx_row_count, None);
+        assert_eq!(tree.schemas[0].tables[1].name, "users");
+        assert_eq!(tree.schemas[0].tables[1].approx_row_count, Some(42));
+    }
+
+    #[test]
+    fn format_row_estimate_under_a_thousand_is_exact() {
+        assert_eq!(format_row_estimate(0), "~0 rows");
+        assert_eq!(format_row_estimate(42), "~42 rows");
+        assert_eq!(format_row_estimate(999), "~999 rows");
+    }
+
+    #[test]
+    fn format_row_estimate_thousands_use_k_abbreviation() {
+        assert_eq!(format_row_estimate(1_000), "~1.0k rows");
+        assert_eq!(format_row_estimate(1_234), "~1.2k rows");
+        assert_eq!(format_row_estimate(999_999), "~1000.0k rows");
+    }
+
+    #[test]
+    fn format_row_estimate_millions_use_m_abbreviation() {
+        assert_eq!(format_row_estimate(1_000_000), "~1.0M rows");
+        assert_eq!(format_row_estimate(1_234_000), "~1.2M rows");
+    }
+
+    #[test]
+    fn format_row_estimate_clamps_negative_to_zero() {
+        assert_eq!(format_row_estimate(-5), "~0 rows");
     }
 }
