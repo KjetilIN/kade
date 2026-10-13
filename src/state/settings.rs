@@ -155,6 +155,10 @@ impl SettingsState {
         self.accent = accent;
     }
 
+    pub const fn set_theme(&mut self, theme: ThemeMode) {
+        self.theme = theme;
+    }
+
     /// Inline style applied to the app root so the settings take effect live.
     pub fn root_style(&self) -> String {
         let theme = match self.theme {
@@ -477,7 +481,7 @@ mod tests {
     fn theme_state_updates_the_root_accent_variant() {
         let mut settings = SettingsState::default();
         settings.set_accent(AccentColor::Amber);
-        settings.theme = ThemeMode::Light;
+        settings.set_theme(ThemeMode::Light);
 
         assert_eq!(settings.theme, ThemeMode::Light);
         assert!(settings.root_style().contains("#A85D00"));

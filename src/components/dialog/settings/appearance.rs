@@ -11,7 +11,32 @@ pub(super) fn AppearancePage(mut draft: Signal<SettingsState>) -> Element {
     rsx! {
         div { class: "flex max-w-[600px] flex-col gap-[18px]",
             div { class: "flex flex-col gap-2",
-                span { class: LABEL_CLASS, "Theme / accent color" }
+                span { class: LABEL_CLASS, "Color theme" }
+                div {
+                    class: "flex items-center gap-2",
+                    aria_label: "Color theme",
+                    for (theme, label) in [
+                        (ThemeMode::Dark, "Dark"),
+                        (ThemeMode::Light, "Light"),
+                    ] {
+                        button {
+                            key: "{label}",
+                            r#type: "button",
+                            aria_label: "{label} theme",
+                            aria_pressed: current_theme == theme,
+                            class: if current_theme == theme {
+                                "rounded-[6px] border border-accent-border bg-accent/12 px-3 py-2 text-[13px] text-fg"
+                            } else {
+                                "rounded-[6px] border border-border px-3 py-2 text-[13px] text-fg-muted transition hover:bg-fg/5"
+                            },
+                            onclick: move |_| draft.with_mut(|d| d.set_theme(theme)),
+                            "{label}"
+                        }
+                    }
+                }
+            }
+            div { class: "flex flex-col gap-2",
+                span { class: LABEL_CLASS, "Accent color" }
                 div { class: "flex items-center gap-2",
                     for accent in AccentColor::ALL {
                         button {
@@ -34,8 +59,6 @@ pub(super) fn AppearancePage(mut draft: Signal<SettingsState>) -> Element {
                     }
                 }
             }
-            // The light/dark theme switcher (#103, Batch 3) mounts below the
-            // accent picker once it exists — this page is its home.
         }
     }
 }
