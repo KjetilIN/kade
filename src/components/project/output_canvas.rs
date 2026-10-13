@@ -19,6 +19,20 @@ fn page_window(row_count: usize, page: usize) -> (usize, usize) {
     (start, end)
 }
 
+fn virtual_window(row_count: usize, scroll_offset: f64) -> (usize, usize) {
+    if row_count <= VIRTUAL_WINDOW_ROWS {
+        return (0, row_count);
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let first_visible = (scroll_offset.max(0.0) / f64::from(RESULT_ROW_HEIGHT)).floor() as usize;
+    let start = first_visible
+        .saturating_sub(VIRTUAL_OVERSCAN_ROWS)
+        .min(row_count.saturating_sub(VIRTUAL_WINDOW_ROWS));
+    let end = start.saturating_add(VIRTUAL_WINDOW_ROWS).min(row_count);
+    (start, end)
+}
+
 fn is_truncated(value: &str) -> bool {
     value.chars().count() > INLINE_CELL_CHARACTER_LIMIT
 }
@@ -195,11 +209,15 @@ struct TableControls {
     resize: Signal<Option<ColumnResize>>,
     selected_cell: Signal<Option<String>>,
     page: Signal<usize>,
+    scroll_offset: Signal<f64>,
 }
 
 const MIN_COLUMN_WIDTH: f64 = 96.0;
 const INLINE_CELL_CHARACTER_LIMIT: usize = 160;
 const RESULT_PAGE_SIZE: usize = 500;
+const RESULT_ROW_HEIGHT: u8 = 40;
+const VIRTUAL_WINDOW_ROWS: usize = 30;
+const VIRTUAL_OVERSCAN_ROWS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryStats {
@@ -395,6 +413,7 @@ fn render_table_header(
     rsx! {
         thead {
             tr {
+                style: "height: {RESULT_ROW_HEIGHT}px;",
                 for (index, column, width) in order
                     .into_iter()
                     .map(|index| (index, columns[index].clone(), widths[index])) {
@@ -475,6 +494,106 @@ fn render_table_header(
     }
 }
 
+fn render_virtual_rows(
+    rows: &[Vec<TableCell>],
+    page_start: usize,
+    page_row_count: usize,
+    visible_range: (usize, usize),
+    column_count: usize,
+    controls: TableControls,
+) -> Element {
+    let (visible_start, visible_end) = visible_range;
+    let top_spacer_height = visible_start.saturating_mul(usize::from(RESULT_ROW_HEIGHT));
+    let bottom_spacer_height =
+        (page_row_count - visible_end).saturating_mul(usize::from(RESULT_ROW_HEIGHT));
+
+    rsx! {
+        tbody {
+            if visible_start > 0 {
+                tr {
+                    aria_hidden: "true",
+                    td {
+                        colspan: column_count,
+                        style: "height: {top_spacer_height}px; padding: 0; border: 0;",
+                    }
+                }
+            }
+            for row in rows
+                .iter()
+                .skip(page_start + visible_start)
+                .take(visible_end - visible_start) {
+                tr {
+                    style: "height: {RESULT_ROW_HEIGHT}px;",
+                    for index in &(controls.column_order)() {
+                        {render_table_cell(
+                            row[*index].clone(),
+                            (controls.column_widths)()[*index],
+                            controls.selected_cell,
+                        )}
+                    }
+                }
+            }
+            if visible_end < page_row_count {
+                tr {
+                    aria_hidden: "true",
+                    td {
+                        colspan: column_count,
+                        style: "height: {bottom_spacer_height}px; padding: 0; border: 0;",
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn render_pagination(
+    row_count: usize,
+    start: usize,
+    end: usize,
+    page: usize,
+    page_count: usize,
+    controls: TableControls,
+) -> Element {
+    let mut previous_page = controls.page;
+    let mut next_page = controls.page;
+    let mut scroll_offset = controls.scroll_offset;
+
+    rsx! {
+        div {
+            class: "flex items-center justify-between gap-3 pt-2 text-xs text-fg-muted",
+            span { "Displaying {start + 1}-{end} of {row_count} rows" }
+            if page_count > 1 {
+                div {
+                    class: "flex items-center gap-2",
+                    button {
+                        r#type: "button",
+                        class: "rounded-[6px] border border-border px-2 py-1 hover:bg-bg disabled:cursor-not-allowed disabled:opacity-50",
+                        disabled: page == 0,
+                        aria_label: "Previous results page",
+                        onclick: move |_| {
+                            scroll_offset.set(0.0);
+                            previous_page.set(page.saturating_sub(1));
+                        },
+                        "Previous"
+                    }
+                    span { "Page {page + 1} of {page_count}" }
+                    button {
+                        r#type: "button",
+                        class: "rounded-[6px] border border-border px-2 py-1 hover:bg-bg disabled:cursor-not-allowed disabled:opacity-50",
+                        disabled: page + 1 == page_count,
+                        aria_label: "Next results page",
+                        onclick: move |_| {
+                            scroll_offset.set(0.0);
+                            next_page.set(page + 1);
+                        },
+                        "Next"
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn render_query_output(output: QueryOutput, controls: TableControls) -> Element {
     match output {
         QueryOutput::Message(message) => rsx! {
@@ -491,73 +610,52 @@ fn render_query_output(output: QueryOutput, controls: TableControls) -> Element 
             let page_count = page_count(row_count);
             let page = (controls.page)().min(page_count.saturating_sub(1));
             let (start, end) = page_window(row_count, page);
+            let page_row_count = end - start;
+            let (visible_start, visible_end) =
+                virtual_window(page_row_count, (controls.scroll_offset)());
             let order = (controls.column_order)();
             let widths = (controls.column_widths)();
             let mut column_widths = controls.column_widths;
             let mut resize = controls.resize;
-            let mut previous_page = controls.page;
-            let mut next_page = controls.page;
+            let mut scroll_offset = controls.scroll_offset;
             rsx! {
-            table {
-                class: "w-full min-w-max border-collapse text-left",
-                onmousemove: move |event| {
-                    let Some(resize_state) = resize() else {
-                        return;
-                    };
-                    let width = (resize_state.start_width
-                        + event.data().coordinates().client().x - resize_state.start_x)
-                        .max(MIN_COLUMN_WIDTH);
-                    column_widths.with_mut(|widths| {
-                        widths[resize_state.column] = Some(width);
-                    });
-                },
-                onmouseup: move |_| resize.set(None),
-                {render_table_header(
-                    &columns,
-                    active_sort,
-                    order,
-                    &widths,
-                    controls,
-                )}
-                tbody {
-                    for row in rows.iter().skip(start).take(end - start) {
-                        tr {
-                            for index in &(controls.column_order)() {
-                                {render_table_cell(
-                                    row[*index].clone(),
-                                    (controls.column_widths)()[*index],
-                                    controls.selected_cell,
-                                )}
-                            }
-                        }
-                    }
-                }
-                if page_count > 1 {
+                div {
+                    class: "flex min-h-0 flex-1 flex-col",
                     div {
-                        class: "flex items-center justify-between gap-3 pt-2 text-xs text-fg-muted",
-                        span { "Displaying {start + 1}-{end} of {row_count} rows" }
-                        div {
-                            class: "flex items-center gap-2",
-                            button {
-                                r#type: "button",
-                                class: "rounded-[6px] border border-border px-2 py-1 hover:bg-bg disabled:cursor-not-allowed disabled:opacity-50",
-                                disabled: page == 0,
-                                aria_label: "Previous results page",
-                                onclick: move |_| previous_page.set(page.saturating_sub(1)),
-                                "Previous"
-                            }
-                            span { "Page {page + 1} of {page_count}" }
-                            button {
-                                r#type: "button",
-                                class: "rounded-[6px] border border-border px-2 py-1 hover:bg-bg disabled:cursor-not-allowed disabled:opacity-50",
-                                disabled: page + 1 == page_count,
-                                aria_label: "Next results page",
-                                onclick: move |_| next_page.set(page + 1),
-                                "Next"
-                            }
+                        id: "result-rows-viewport",
+                        key: "{page}",
+                        class: "min-h-0 flex-1 overflow-auto",
+                        onscroll: move |event| {
+                            scroll_offset
+                                .set(event.scroll_top() - f64::from(RESULT_ROW_HEIGHT));
+                        },
+                        table {
+                            class: "w-full min-w-max border-collapse text-left",
+                            onmousemove: move |event| {
+                                let Some(resize_state) = resize() else {
+                                    return;
+                                };
+                                let width = (resize_state.start_width
+                                    + event.data().coordinates().client().x
+                                    - resize_state.start_x)
+                                    .max(MIN_COLUMN_WIDTH);
+                                column_widths.with_mut(|widths| {
+                                    widths[resize_state.column] = Some(width);
+                                });
+                            },
+                            onmouseup: move |_| resize.set(None),
+                            {render_table_header(&columns, active_sort, order, &widths, controls)}
+                            {render_virtual_rows(
+                                &rows,
+                                start,
+                                page_row_count,
+                                (visible_start, visible_end),
+                                columns.len(),
+                                controls,
+                            )}
                         }
                     }
-                }
+                    {render_pagination(row_count, start, end, page, page_count, controls)}
                 }
             }
         }
@@ -578,6 +676,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
     let resize = use_signal(|| None::<ColumnResize>);
     let selected_cell = use_signal(|| None::<String>);
     let page = use_signal(|| 0_usize);
+    let scroll_offset = use_signal(|| 0.0_f64);
 
     rsx! {
         main {
@@ -615,6 +714,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                             resize,
                             selected_cell,
                             page,
+                            scroll_offset,
                         })}
                         if let Some(stats) = stats {
                             p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
@@ -790,5 +890,16 @@ mod tests {
         assert_eq!(page_count(RESULT_PAGE_SIZE + 1), 2);
         assert_eq!(page_window(501, 0), (0, 500));
         assert_eq!(page_window(501, 1), (500, 501));
+    }
+
+    #[test]
+    fn virtual_window_tracks_scroll_and_keeps_overscan_in_bounds() {
+        assert_eq!(virtual_window(20, 0.0), (0, 20));
+        assert_eq!(virtual_window(500, 0.0), (0, VIRTUAL_WINDOW_ROWS));
+        assert_eq!(
+            virtual_window(500, f64::from(RESULT_ROW_HEIGHT) * 10.0),
+            (5, 35)
+        );
+        assert_eq!(virtual_window(500, f64::MAX), (470, 500));
     }
 }

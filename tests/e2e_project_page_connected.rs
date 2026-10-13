@@ -192,14 +192,31 @@ async fn project_page_connected_database() {
     let first_page_rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
     assert_eq!(
         first_page_rows.len(),
-        500,
-        "the first page should render exactly 500 rows"
+        30,
+        "only the virtual render window should be mounted"
     );
     let page_summary = dom::wait_for_text(&client, output_area, |text| {
         text.contains("Displaying 1-500 of 501 rows")
     })
     .await;
     assert!(page_summary.contains("501 rows ·"));
+    client
+        .execute(
+            "const viewport = document.getElementById('result-rows-viewport'); viewport.scrollTop = 440; viewport.dispatchEvent(new Event('scroll'));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let first_virtual_row = dom::wait_for_text(
+        &client,
+        Locator::Css(".output-scroll tbody tr:first-child td:first-child"),
+        |value| value == "6",
+    )
+    .await;
+    assert_eq!(
+        first_virtual_row, "6",
+        "scrolling should move the virtualized row window with five-row overscan"
+    );
 
     dom::find(&client, Locator::XPath(&next_page_xpath))
         .await
