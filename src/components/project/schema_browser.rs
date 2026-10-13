@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 
-use super::schema_tree::{tree_from_snapshot, tree_is_empty, SchemaNode};
+use super::schema_tree::{tree_from_snapshot, tree_is_empty, SchemaNode, TableNode};
 use crate::components::{use_toast, IconButton, IconChevron};
 use crate::state::ProjectStateManager;
 
@@ -20,8 +20,16 @@ pub fn SchemaBrowser(
     let mut toast = use_toast();
     let mut open_map = use_context::<SchemaBrowserOpen>();
     let collapsed_schemas = use_signal(HashSet::<String>::new);
+    let mut expanded_tables = use_signal(HashSet::<String>::new);
 
     let is_open = open_map.0.read().get(&project_id).copied().unwrap_or(true);
+    let effect_id = project_id.clone();
+    use_effect(move || {
+        let open = open_map.0.read().get(&effect_id).copied().unwrap_or(true);
+        if !open {
+            expanded_tables.write().clear();
+        }
+    });
 
     let snapshot = projects
         .read()
@@ -112,7 +120,7 @@ pub fn SchemaBrowser(
                     p { class: "px-3 text-xs text-fg-faint", "No tables in this database" }
                 } else if let Some(tree) = tree {
                     for schema in tree.schemas {
-                        {schema_node(schema, collapsed_schemas)}
+                        {schema_node(schema, collapsed_schemas, expanded_tables)}
                     }
                 }
             }
@@ -120,7 +128,11 @@ pub fn SchemaBrowser(
     }
 }
 
-fn schema_node(schema: SchemaNode, mut collapsed: Signal<HashSet<String>>) -> Element {
+fn schema_node(
+    schema: SchemaNode,
+    mut collapsed: Signal<HashSet<String>>,
+    expanded_tables: Signal<HashSet<String>>,
+) -> Element {
     let name = schema.name.clone();
     let expanded = !collapsed().contains(&name);
     let toggle_label = if expanded {
@@ -150,10 +162,64 @@ fn schema_node(schema: SchemaNode, mut collapsed: Signal<HashSet<String>>) -> El
             }
             if expanded {
                 for table in schema.tables {
+                    {table_node(&schema.name, table, expanded_tables)}
+                }
+            }
+        }
+    }
+}
+
+fn table_key(schema: &str, table: &str) -> String {
+    format!("{schema}.{table}")
+}
+
+fn toggle_set(set: &mut HashSet<String>, key: String) {
+    if !set.remove(&key) {
+        set.insert(key);
+    }
+}
+
+fn table_node(
+    schema_name: &str,
+    table: TableNode,
+    mut expanded_tables: Signal<HashSet<String>>,
+) -> Element {
+    let key = table_key(schema_name, &table.name);
+    let expanded = expanded_tables().contains(&key);
+    let toggle_label = if expanded {
+        format!("Collapse table {key}")
+    } else {
+        format!("Expand table {key}")
+    };
+
+    rsx! {
+        div {
+            "data-table": "{table.name}",
+            button {
+                r#type: "button",
+                class: "flex w-full items-center gap-1 py-0.5 pl-6 pr-3 text-left font-mono text-xs text-fg-muted hover:bg-fg/5",
+                aria_expanded: expanded,
+                aria_label: "{toggle_label}",
+                onclick: move |_| {
+                    let key = key.clone();
+                    expanded_tables.with_mut(|set| toggle_set(set, key));
+                },
+                IconChevron { class: "h-3 w-3 flex-none text-fg-faint", open: expanded }
+                span { class: "truncate", "{table.name}" }
+            }
+            if expanded {
+                for column in table.columns {
                     div {
-                        class: "truncate py-0.5 pl-8 pr-3 font-mono text-xs text-fg-muted",
-                        "data-table": "{table.name}",
-                        "{table.name}"
+                        class: "flex items-center gap-2 py-0.5 pl-12 pr-3 font-mono text-[11px]",
+                        "data-column": "{column.name}",
+                        span { class: "min-w-0 truncate text-fg", "{column.name}" }
+                        span { class: "truncate text-fg-faint", "{column.data_type}" }
+                        if column.is_primary_key {
+                            span {
+                                class: "flex-none rounded-[3px] border border-border px-1 text-[9px] uppercase tracking-wide text-fg-muted",
+                                "PK"
+                            }
+                        }
                     }
                 }
             }

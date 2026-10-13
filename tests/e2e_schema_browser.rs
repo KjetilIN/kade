@@ -59,6 +59,42 @@ async fn schema_browser_tree() {
         "orders table row should be displayed"
     );
 
+    eprintln!("== expanding a table lists columns with types and PK ==");
+    let expand_customers = locator::aria("Expand table public.customers");
+    dom::find(&client, Locator::XPath(&expand_customers))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let id_col = Locator::Css(r#"[data-column="id"]"#);
+    let email_col = Locator::Css(r#"[data-column="email"]"#);
+    let id_text = dom::wait_for_text(&client, id_col, |t| t.contains("id")).await;
+    assert!(
+        id_text.contains("PK"),
+        "expected PK badge on customers.id, got: {id_text}"
+    );
+    let email_text = dom::text_of(&client, email_col).await;
+    assert!(
+        email_text.contains("email"),
+        "expected column name email, got: {email_text}"
+    );
+    assert!(
+        !email_text.contains("PK"),
+        "email should not be marked PK, got: {email_text}"
+    );
+
+    eprintln!("== collapsing a table hides its columns ==");
+    let collapse_customers = locator::aria("Collapse table public.customers");
+    dom::find(&client, Locator::XPath(&collapse_customers))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert!(
+        dom::not_exists(&client, id_col).await,
+        "id column should be hidden after collapsing the table"
+    );
+
     eprintln!("== collapsing a schema hides its tables ==");
     let collapse_xpath = locator::aria("Collapse schema public");
     dom::find(&client, Locator::XPath(&collapse_xpath))
