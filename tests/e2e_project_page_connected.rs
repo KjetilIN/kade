@@ -135,6 +135,21 @@ async fn project_page_connected_database() {
         dom::displayed(&client, Locator::XPath(&resize_id_xpath)).await,
         "each result column should expose a resize handle"
     );
+    eprintln!("== opens cell copy actions from the context menu ==");
+    client
+        .execute(
+            "const cell = document.querySelector('.output-scroll tbody tr:first-child td:first-child'); const rect = cell.getBoundingClientRect(); cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left, clientY: rect.top }));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    for action in ["Copy cell", "Copy row", "Copy table"] {
+        let action_xpath = locator::aria(action);
+        assert!(
+            dom::displayed(&client, Locator::XPath(&action_xpath)).await,
+            "the result-cell context menu should include {action}"
+        );
+    }
 
     eprintln!("== sorts result rows from the column header and clears sorting on third click ==");
     let first_cell = Locator::Css(".output-scroll tbody tr:first-child td:first-child");

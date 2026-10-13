@@ -1,7 +1,8 @@
-use crate::components::{HexagonMark, IconGrid};
+use crate::components::{use_toast, HexagonMark, IconGrid, ToastState};
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutputView {
@@ -58,12 +59,90 @@ fn format_detail_value(value: &str) -> String {
     )
 }
 
+#[derive(Clone, PartialEq)]
+struct CellContextMenu {
+    x: f64,
+    y: f64,
+    cell_text: String,
+    row_text: String,
+    table_text: Rc<String>,
+}
+
+fn format_copy_cell(cell: &TableCell) -> String {
+    cell.display.clone()
+}
+
+fn format_copy_row(row: &[TableCell]) -> String {
+    row.iter()
+        .map(format_copy_cell)
+        .collect::<Vec<_>>()
+        .join("\t")
+}
+
+fn format_copy_table(columns: &[String], rows: &[Vec<TableCell>]) -> String {
+    let mut lines = Vec::with_capacity(rows.len() + 1);
+    lines.push(columns.join("\t"));
+    lines.extend(rows.iter().map(|row| format_copy_row(row)));
+    lines.join("\n")
+}
+
+fn copy_to_clipboard(text: String, mut toast: ToastState) {
+    spawn(async move {
+        if let Err(error) = write_clipboard(text).await {
+            toast.error(format!("Could not copy to clipboard: {error}"));
+        }
+    });
+}
+
+// The renderer's evaluator is a webview-local handle and must stay on Dioxus' local task.
+#[allow(clippy::future_not_send)]
+async fn write_clipboard(text: String) -> Result<(), String> {
+    let serialized = match serde_json::to_string(&text) {
+        Ok(serialized) => serialized,
+        Err(error) => return Err(error.to_string()),
+    };
+    let script = format!(
+        r#"
+            const text = {serialized};
+            try {{
+                if (navigator.clipboard?.writeText) {{
+                    await navigator.clipboard.writeText(text);
+                    return "";
+                }}
+            }} catch (_) {{}}
+            try {{
+                const textarea = document.createElement("textarea");
+                textarea.value = text;
+                textarea.style.position = "fixed";
+                textarea.style.opacity = "0";
+                document.body.appendChild(textarea);
+                textarea.focus();
+                textarea.select();
+                const copied = document.execCommand("copy");
+                textarea.remove();
+                return copied ? "" : "Clipboard access was denied";
+            }} catch (error) {{
+                return String(error);
+            }}
+        "#
+    );
+    match document::eval(&script).join::<String>().await {
+        Ok(error) if error.is_empty() => Ok(()),
+        Ok(error) => Err(error),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn render_table_cell(
     value: TableCell,
     width: Option<f64>,
     mut selected_cell: Signal<Option<String>>,
+    mut context_menu: Signal<Option<CellContextMenu>>,
+    row_text: String,
+    table_text: Rc<String>,
 ) -> Element {
     let display = value.display;
+    let detail_text = display.clone();
     let truncated = is_truncated(&display);
     let inline_value = truncate_cell_value(&display);
 
@@ -71,12 +150,23 @@ fn render_table_cell(
         td {
             style: width.map(|width| format!("width: {width}px;")),
             class: "border-b border-border/50 px-3 py-2 text-sm whitespace-nowrap text-fg",
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                let pointer = event.data().coordinates().client();
+                context_menu.set(Some(CellContextMenu {
+                    x: pointer.x,
+                    y: pointer.y,
+                    cell_text: display.clone(),
+                    row_text: row_text.clone(),
+                    table_text: table_text.clone(),
+                }));
+            },
             if truncated {
                 button {
                     r#type: "button",
                     class: "max-w-[40rem] truncate text-left hover:text-accent",
                     aria_label: "View full cell value",
-                    onclick: move |_| selected_cell.set(Some(display.clone())),
+                    onclick: move |_| selected_cell.set(Some(detail_text.clone())),
                     "{inline_value}"
                 }
             } else {
@@ -109,11 +199,65 @@ fn render_cell_detail(mut selected_cell: Signal<Option<String>>) -> Element {
                         onclick: move |_| selected_cell.set(None),
                         "Close"
                     }
+
                 }
                 pre {
                     class: "min-h-0 overflow-auto whitespace-pre-wrap break-words rounded-[6px] bg-bg p-3 font-mono text-xs text-fg",
                     "{detail}"
                 }
+            }
+
+        }
+    }
+}
+
+fn render_context_menu(
+    mut context_menu: Signal<Option<CellContextMenu>>,
+    toast: ToastState,
+) -> Element {
+    let Some(menu) = context_menu() else {
+        return rsx! {};
+    };
+    let cell_text = menu.cell_text;
+    let row_text = menu.row_text;
+    let table_text = menu.table_text;
+    let x = menu.x;
+    let y = menu.y;
+
+    rsx! {
+        div {
+            class: "fixed z-50 flex min-w-40 flex-col rounded-[6px] border border-border bg-surface p-1 shadow-xl",
+            style: "left: {x}px; top: {y}px;",
+            oncontextmenu: move |event| event.prevent_default(),
+            button {
+                r#type: "button",
+                class: "rounded px-3 py-2 text-left text-xs text-fg hover:bg-bg",
+                aria_label: "Copy cell",
+                onclick: move |_| {
+                    context_menu.set(None);
+                    copy_to_clipboard(cell_text.clone(), toast);
+                },
+                "Copy cell"
+            }
+            button {
+                r#type: "button",
+                class: "rounded px-3 py-2 text-left text-xs text-fg hover:bg-bg",
+                aria_label: "Copy row",
+                onclick: move |_| {
+                    context_menu.set(None);
+                    copy_to_clipboard(row_text.clone(), toast);
+                },
+                "Copy row"
+            }
+            button {
+                r#type: "button",
+                class: "rounded px-3 py-2 text-left text-xs text-fg hover:bg-bg",
+                aria_label: "Copy table",
+                onclick: move |_| {
+                    context_menu.set(None);
+                    copy_to_clipboard((*table_text).clone(), toast);
+                },
+                "Copy table"
             }
         }
     }
@@ -208,6 +352,30 @@ struct TableControls {
     dragged_column: Signal<Option<usize>>,
     resize: Signal<Option<ColumnResize>>,
     selected_cell: Signal<Option<String>>,
+    page: Signal<usize>,
+    scroll_offset: Signal<f64>,
+    context_menu: Signal<Option<CellContextMenu>>,
+}
+
+#[derive(Clone, Copy)]
+struct TableHeaderControls {
+    sort: Signal<Option<TableSort>>,
+    column_order: Signal<Vec<usize>>,
+    column_widths: Signal<Vec<Option<f64>>>,
+    dragged_column: Signal<Option<usize>>,
+    resize: Signal<Option<ColumnResize>>,
+}
+
+#[derive(Clone, Copy)]
+struct VirtualRowControls {
+    column_order: Signal<Vec<usize>>,
+    column_widths: Signal<Vec<Option<f64>>>,
+    selected_cell: Signal<Option<String>>,
+    context_menu: Signal<Option<CellContextMenu>>,
+}
+
+#[derive(Clone, Copy)]
+struct PaginationControls {
     page: Signal<usize>,
     scroll_offset: Signal<f64>,
 }
@@ -403,7 +571,7 @@ fn render_table_header(
     active_sort: Option<TableSort>,
     order: Vec<usize>,
     widths: &[Option<f64>],
-    controls: TableControls,
+    controls: TableHeaderControls,
 ) -> Element {
     let mut sort = controls.sort;
     let mut column_order = controls.column_order;
@@ -495,17 +663,22 @@ fn render_table_header(
 }
 
 fn render_virtual_rows(
+    columns: &[String],
     rows: &[Vec<TableCell>],
-    page_start: usize,
-    page_row_count: usize,
+    copied_rows: &[String],
+    page_bounds: (usize, usize),
     visible_range: (usize, usize),
-    column_count: usize,
-    controls: TableControls,
+    controls: VirtualRowControls,
 ) -> Element {
+    let (page_start, page_end) = page_bounds;
+    let page_row_count = page_end - page_start;
     let (visible_start, visible_end) = visible_range;
     let top_spacer_height = visible_start.saturating_mul(usize::from(RESULT_ROW_HEIGHT));
     let bottom_spacer_height =
         (page_row_count - visible_end).saturating_mul(usize::from(RESULT_ROW_HEIGHT));
+    let table_text = Rc::new(format_copy_table(columns, rows));
+    let first_visible_row = page_start + visible_start;
+    let last_visible_row = page_start + visible_end;
 
     rsx! {
         tbody {
@@ -513,22 +686,22 @@ fn render_virtual_rows(
                 tr {
                     aria_hidden: "true",
                     td {
-                        colspan: column_count,
+                        colspan: columns.len(),
                         style: "height: {top_spacer_height}px; padding: 0; border: 0;",
                     }
                 }
             }
-            for row in rows
-                .iter()
-                .skip(page_start + visible_start)
-                .take(visible_end - visible_start) {
+            for row_index in first_visible_row..last_visible_row {
                 tr {
                     style: "height: {RESULT_ROW_HEIGHT}px;",
                     for index in &(controls.column_order)() {
                         {render_table_cell(
-                            row[*index].clone(),
+                            rows[row_index][*index].clone(),
                             (controls.column_widths)()[*index],
                             controls.selected_cell,
+                            controls.context_menu,
+                            copied_rows[row_index].clone(),
+                            table_text.clone(),
                         )}
                     }
                 }
@@ -537,7 +710,7 @@ fn render_virtual_rows(
                 tr {
                     aria_hidden: "true",
                     td {
-                        colspan: column_count,
+                        colspan: columns.len(),
                         style: "height: {bottom_spacer_height}px; padding: 0; border: 0;",
                     }
                 }
@@ -552,7 +725,7 @@ fn render_pagination(
     end: usize,
     page: usize,
     page_count: usize,
-    controls: TableControls,
+    controls: PaginationControls,
 ) -> Element {
     let mut previous_page = controls.page;
     let mut next_page = controls.page;
@@ -594,7 +767,7 @@ fn render_pagination(
     }
 }
 
-fn render_query_output(output: QueryOutput, controls: TableControls) -> Element {
+fn render_query_output(output: QueryOutput, controls: &TableControls) -> Element {
     match output {
         QueryOutput::Message(message) => rsx! {
             pre {
@@ -606,6 +779,10 @@ fn render_query_output(output: QueryOutput, controls: TableControls) -> Element 
         QueryOutput::Table { columns, rows } => {
             let active_sort = (controls.sort)();
             let rows = sort_rows(rows, active_sort);
+            let copied_rows = rows
+                .iter()
+                .map(|row| format_copy_row(row))
+                .collect::<Vec<_>>();
             let row_count = rows.len();
             let page_count = page_count(row_count);
             let page = (controls.page)().min(page_count.saturating_sub(1));
@@ -644,18 +821,45 @@ fn render_query_output(output: QueryOutput, controls: TableControls) -> Element 
                                 });
                             },
                             onmouseup: move |_| resize.set(None),
-                            {render_table_header(&columns, active_sort, order, &widths, controls)}
+                            {render_table_header(
+                                &columns,
+                                active_sort,
+                                order,
+                                &widths,
+                                TableHeaderControls {
+                                    sort: controls.sort,
+                                    column_order: controls.column_order,
+                                    column_widths: controls.column_widths,
+                                    dragged_column: controls.dragged_column,
+                                    resize: controls.resize,
+                                },
+                            )}
                             {render_virtual_rows(
+                                &columns,
                                 &rows,
-                                start,
-                                page_row_count,
+                                &copied_rows,
+                                (start, end),
                                 (visible_start, visible_end),
-                                columns.len(),
-                                controls,
+                                VirtualRowControls {
+                                    column_order: controls.column_order,
+                                    column_widths: controls.column_widths,
+                                    selected_cell: controls.selected_cell,
+                                    context_menu: controls.context_menu,
+                                },
                             )}
                         }
                     }
-                    {render_pagination(row_count, start, end, page, page_count, controls)}
+                    {render_pagination(
+                        row_count,
+                        start,
+                        end,
+                        page,
+                        page_count,
+                        PaginationControls {
+                            page: controls.page,
+                            scroll_offset: controls.scroll_offset,
+                        },
+                    )}
                 }
             }
         }
@@ -677,6 +881,19 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
     let selected_cell = use_signal(|| None::<String>);
     let page = use_signal(|| 0_usize);
     let scroll_offset = use_signal(|| 0.0_f64);
+    let mut context_menu = use_signal(|| None::<CellContextMenu>);
+    let toast = use_toast();
+    let table_controls = TableControls {
+        sort,
+        column_order,
+        column_widths,
+        dragged_column,
+        resize,
+        selected_cell,
+        page,
+        scroll_offset,
+        context_menu,
+    };
 
     rsx! {
         main {
@@ -701,21 +918,13 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
             }
             div {
                 class: "output-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-4",
+                onclick: move |_| context_menu.set(None),
                 {match active_view() {
                     OutputView::Query => rsx! {
                         if !query.is_empty() {
                             span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
                         }
-                        {render_query_output(output, TableControls {
-                            sort,
-                            column_order,
-                            column_widths,
-                            dragged_column,
-                            resize,
-                            selected_cell,
-                            page,
-                            scroll_offset,
-                        })}
+                        {render_query_output(output, &table_controls)}
                         if let Some(stats) = stats {
                             p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
                         }
@@ -730,6 +939,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
             }
         }
         {render_cell_detail(selected_cell)}
+        {render_context_menu(context_menu, toast)}
     }
 }
 
@@ -881,6 +1091,28 @@ mod tests {
         assert_eq!(
             format_detail_value(r#"{"name":"Kade","items":[1,2]}"#),
             "{\n  \"items\": [\n    1,\n    2\n  ],\n  \"name\": \"Kade\"\n}"
+        );
+    }
+
+    #[test]
+    fn copy_cell_and_row_preserve_displayed_null_formatting() {
+        let row = vec![TableCell::text("value"), TableCell::null()];
+
+        assert_eq!(format_copy_cell(&row[0]), "value");
+        assert_eq!(format_copy_row(&row), "value\tNULL");
+    }
+
+    #[test]
+    fn copy_table_includes_headers_and_every_row() {
+        let columns = vec!["name".to_string(), "count".to_string()];
+        let rows = vec![
+            vec![TableCell::text("first"), TableCell::integer(1)],
+            vec![TableCell::text("second"), TableCell::null()],
+        ];
+
+        assert_eq!(
+            format_copy_table(&columns, &rows),
+            "name\tcount\nfirst\t1\nsecond\tNULL"
         );
     }
 
