@@ -86,6 +86,53 @@ fn format_copy_table(columns: &[String], rows: &[Vec<TableCell>]) -> String {
     lines.join("\n")
 }
 
+fn format_csv_field(value: &str) -> String {
+    if value
+        .chars()
+        .any(|character| matches!(character, ',' | '"' | '\r' | '\n'))
+    {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+fn format_csv(columns: &[String], rows: &[Vec<TableCell>]) -> String {
+    let mut lines = Vec::with_capacity(rows.len() + 1);
+    lines.push(
+        columns
+            .iter()
+            .map(|column| format_csv_field(column))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    lines.extend(rows.iter().map(|row| {
+        row.iter()
+            .map(|cell| format_csv_field(&cell.display))
+            .collect::<Vec<_>>()
+            .join(",")
+    }));
+    lines.join("\r\n")
+}
+
+fn export_csv(csv: String, mut toast: ToastState) {
+    spawn(async move {
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("Export query results")
+            .set_file_name("query-results.csv")
+            .add_filter("CSV", &["csv"])
+            .save_file()
+            .await
+        else {
+            return;
+        };
+
+        if let Err(error) = file.write(csv.as_bytes()).await {
+            toast.error(format!("Could not export CSV: {error}"));
+        }
+    });
+}
+
 fn copy_to_clipboard(text: String, mut toast: ToastState) {
     spawn(async move {
         if let Err(error) = write_clipboard(text).await {
@@ -378,6 +425,21 @@ struct VirtualRowControls {
 struct PaginationControls {
     page: Signal<usize>,
     scroll_offset: Signal<f64>,
+}
+
+fn render_export_button(csv: String, toast: ToastState) -> Element {
+    rsx! {
+        div {
+            class: "flex justify-end",
+            button {
+                r#type: "button",
+                class: "rounded-[6px] border border-border px-3 py-1.5 text-xs text-fg transition hover:bg-bg",
+                aria_label: "Export results to CSV",
+                onclick: move |_| export_csv(csv.clone(), toast),
+                "Export CSV"
+            }
+        }
+    }
 }
 
 const MIN_COLUMN_WIDTH: f64 = 96.0;
@@ -767,7 +829,11 @@ fn render_pagination(
     }
 }
 
-fn render_query_output(output: QueryOutput, controls: &TableControls) -> Element {
+fn render_query_output(
+    output: QueryOutput,
+    controls: &TableControls,
+    toast: ToastState,
+) -> Element {
     match output {
         QueryOutput::Message(message) => rsx! {
             pre {
@@ -779,6 +845,7 @@ fn render_query_output(output: QueryOutput, controls: &TableControls) -> Element
         QueryOutput::Table { columns, rows } => {
             let active_sort = (controls.sort)();
             let rows = sort_rows(rows, active_sort);
+            let csv = format_csv(&columns, &rows);
             let copied_rows = rows
                 .iter()
                 .map(|row| format_copy_row(row))
@@ -798,6 +865,7 @@ fn render_query_output(output: QueryOutput, controls: &TableControls) -> Element
             rsx! {
                 div {
                     class: "flex min-h-0 flex-1 flex-col",
+                    {render_export_button(csv, toast)}
                     div {
                         id: "result-rows-viewport",
                         key: "{page}",
@@ -924,7 +992,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                         if !query.is_empty() {
                             span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
                         }
-                        {render_query_output(output, &table_controls)}
+                        {render_query_output(output, &table_controls, toast)}
                         if let Some(stats) = stats {
                             p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
                         }
@@ -1113,6 +1181,27 @@ mod tests {
         assert_eq!(
             format_copy_table(&columns, &rows),
             "name\tcount\nfirst\t1\nsecond\tNULL"
+        );
+    }
+
+    #[test]
+    fn csv_export_quotes_special_fields_and_keeps_null_display() {
+        let columns = vec![
+            "name".to_string(),
+            "special,header".to_string(),
+            "note".to_string(),
+            "optional".to_string(),
+        ];
+        let rows = vec![vec![
+            TableCell::text("ordinary"),
+            TableCell::text("comma,value"),
+            TableCell::text("quote \"value\"\nand line"),
+            TableCell::null(),
+        ]];
+
+        assert_eq!(
+            format_csv(&columns, &rows),
+            "name,\"special,header\",note,optional\r\nordinary,\"comma,value\",\"quote \"\"value\"\"\nand line\",NULL"
         );
     }
 

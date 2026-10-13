@@ -130,6 +130,11 @@ async fn project_page_connected_database() {
         !rows.is_empty(),
         "expected at least one row in the results table"
     );
+    let export_csv_xpath = locator::aria("Export results to CSV");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&export_csv_xpath)).await,
+        "query results should expose a CSV export action"
+    );
     let resize_id_xpath = locator::aria("Resize id");
     assert!(
         dom::displayed(&client, Locator::XPath(&resize_id_xpath)).await,
