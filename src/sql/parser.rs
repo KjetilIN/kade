@@ -56,7 +56,10 @@ impl<'a> Parser<'a> {
             self.advance();
             Ok(())
         } else {
-            Err(self.error(format!("expected {keyword:?}, found {:?}", self.current().kind)))
+            Err(self.error(format!(
+                "expected {keyword:?}, found {:?}",
+                self.current().kind
+            )))
         }
     }
 
@@ -535,8 +538,8 @@ mod tests {
 
     #[test]
     fn parses_update_with_multiple_assignments_and_where() {
-        let statement = parse_sql("UPDATE users SET name = 'Bob', active = false WHERE id = 1")
-            .unwrap();
+        let statement =
+            parse_sql("UPDATE users SET name = 'Bob', active = false WHERE id = 1").unwrap();
         assert_eq!(
             statement,
             Statement::Update(UpdateStatement {
@@ -546,10 +549,7 @@ mod tests {
                         "name".to_string(),
                         Expr::Literal(Literal::String("Bob".to_string()))
                     ),
-                    (
-                        "active".to_string(),
-                        Expr::Literal(Literal::Boolean(false))
-                    ),
+                    ("active".to_string(), Expr::Literal(Literal::Boolean(false))),
                 ],
                 where_clause: Some(Expr::BinaryOp {
                     left: Box::new(Expr::Identifier("id".to_string())),

@@ -190,6 +190,37 @@ async fn project_page_connected_database() {
         .await
         .unwrap();
 
+    eprintln!("== highlights keywords, strings, and comments in the SQL editor ==");
+    ensure_expanded(&client).await;
+    dom::set_value(&client, sql_editor, "SELECT 'x' -- c").await;
+    let overlay = Locator::Css(".pointer-events-none.absolute.inset-0");
+    assert!(
+        dom::exists(
+            &client,
+            Locator::Css(".pointer-events-none.absolute.inset-0 .text-syntax-keyword")
+        )
+        .await,
+        "expected a highlighted keyword span"
+    );
+    assert!(
+        dom::exists(
+            &client,
+            Locator::Css(".pointer-events-none.absolute.inset-0 .text-syntax-string")
+        )
+        .await,
+        "expected a highlighted string literal span"
+    );
+    assert!(
+        dom::exists(
+            &client,
+            Locator::Css(".pointer-events-none.absolute.inset-0 .text-syntax-comment")
+        )
+        .await,
+        "expected a highlighted comment span"
+    );
+    let overlay_text = dom::text_of(&client, overlay).await;
+    assert_eq!(overlay_text, "SELECT 'x' -- c");
+
     eprintln!("== submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter ==");
     ensure_expanded(&client).await;
     dom::find(&client, sql_editor).await.click().await.unwrap();

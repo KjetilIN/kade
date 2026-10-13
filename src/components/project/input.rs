@@ -3,57 +3,9 @@ use dioxus::prelude::*;
 use crate::components::{
     HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
 };
+use crate::sql::lexer::{self, TokenKind};
 
-const SQL_KEYWORDS: &[&str] = &[
-    "SELECT",
-    "FROM",
-    "WHERE",
-    "INSERT",
-    "INTO",
-    "VALUES",
-    "UPDATE",
-    "SET",
-    "DELETE",
-    "JOIN",
-    "INNER",
-    "LEFT",
-    "RIGHT",
-    "OUTER",
-    "ON",
-    "AND",
-    "OR",
-    "NOT",
-    "NULL",
-    "AS",
-    "GROUP",
-    "BY",
-    "ORDER",
-    "LIMIT",
-    "OFFSET",
-    "DISTINCT",
-    "HAVING",
-    "UNION",
-    "CASE",
-    "WHEN",
-    "THEN",
-    "ELSE",
-    "END",
-    "IN",
-    "EXISTS",
-    "LIKE",
-    "BETWEEN",
-    "IS",
-    "CREATE",
-    "TABLE",
-    "DROP",
-    "ALTER",
-    "INDEX",
-    "DEFAULT",
-    "PRIMARY",
-    "KEY",
-    "REFERENCES",
-    "WITH",
-];
+const DEFAULT_SYNTAX_CLASS: &str = "text-fg";
 
 // The minimized pill has no live text-measurement wired up, so "would this
 // wrap past one line" is approximated with a character count instead of an
@@ -83,36 +35,50 @@ const fn modifier_label(is_macos: bool) -> &'static str {
     }
 }
 
-/// Splits `text` into runs that reconstruct it exactly when concatenated,
-/// tagging each run as a SQL keyword (case-insensitive) or not, so the
-/// backdrop can color keywords without altering the underlying text.
-fn highlighted_segments(text: &str) -> Vec<(String, bool)> {
-    let mut segments = Vec::new();
-    let mut current = String::new();
-    let mut current_is_word = false;
-
-    for ch in text.chars() {
-        let is_word_char = ch.is_alphabetic();
-        if !current.is_empty() && is_word_char != current_is_word {
-            segments.push((std::mem::take(&mut current), current_is_word));
+const fn syntax_class(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Keyword(_) => "text-syntax-keyword",
+        TokenKind::StringLiteral => "text-syntax-string",
+        TokenKind::IntegerLiteral | TokenKind::FloatLiteral => "text-syntax-number",
+        TokenKind::Operator(_) | TokenKind::Punctuation(_) => "text-syntax-operator",
+        TokenKind::LineComment | TokenKind::BlockComment => "text-syntax-comment",
+        TokenKind::Identifier | TokenKind::QuotedIdentifier | TokenKind::Eof => {
+            DEFAULT_SYNTAX_CLASS
         }
-        current_is_word = is_word_char;
-        current.push(ch);
     }
-    if !current.is_empty() {
-        segments.push((current, current_is_word));
-    }
+}
 
-    segments
-        .into_iter()
-        .map(|(text, is_word)| {
-            let is_keyword = is_word
-                && SQL_KEYWORDS
-                    .iter()
-                    .any(|keyword| keyword.eq_ignore_ascii_case(&text));
-            (text, is_keyword)
-        })
-        .collect()
+/// Splits `text` into runs that reconstruct it exactly when concatenated,
+/// each tagged with a syntax color class from the lexer's token stream.
+/// Whitespace between tokens (the lexer doesn't emit tokens for it) is
+/// re-inserted from the original text via each token's span. On a lex error
+/// (an unrecognized character), the whole text is returned unstyled rather
+/// than failing — tokenizing doesn't require valid grammar, but a genuinely
+/// unknown character has no token to color.
+fn highlighted_spans(text: &str) -> Vec<(String, &'static str)> {
+    let Ok(tokens) = lexer::tokenize(text) else {
+        return vec![(text.to_string(), DEFAULT_SYNTAX_CLASS)];
+    };
+
+    let mut spans = Vec::new();
+    let mut cursor = 0;
+    for token in &tokens {
+        if token.kind == TokenKind::Eof {
+            break;
+        }
+        if token.span.start > cursor {
+            spans.push((
+                text[cursor..token.span.start].to_string(),
+                DEFAULT_SYNTAX_CLASS,
+            ));
+        }
+        spans.push((token.text.clone(), syntax_class(token.kind)));
+        cursor = token.span.end;
+    }
+    if cursor < text.len() {
+        spans.push((text[cursor..].to_string(), DEFAULT_SYNTAX_CLASS));
+    }
+    spans
 }
 
 fn would_overflow_minimized_pill(text: &str) -> bool {
@@ -177,7 +143,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
 
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;
-    let segments = highlighted_segments(&input_value());
+    let segments = highlighted_spans(&input_value());
     let gutter_offset = format!("transform: translateY(-{}px);", scroll_top());
     let has_text = !input_value().trim().is_empty();
 
@@ -241,11 +207,8 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                 div {
                                     class: "pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap",
                                     style: "{gutter_offset}",
-                                    for (text, is_keyword) in segments {
-                                        span {
-                                            class: if is_keyword { "text-accent" } else { "text-fg" },
-                                            "{text}"
-                                        }
+                                    for (text, class) in segments {
+                                        span { class, "{text}" }
                                     }
                                 }
                                 textarea {
@@ -434,5 +397,32 @@ mod tests {
     #[test]
     fn modifier_label_returns_ctrl_on_other_platforms() {
         assert_eq!(modifier_label(false), "Ctrl");
+    }
+
+    #[test]
+    fn highlighted_spans_reconstruct_the_original_text_exactly() {
+        let text = "SELECT  id FROM users -- trailing";
+        let spans = highlighted_spans(text);
+        let reconstructed: String = spans.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(reconstructed, text);
+    }
+
+    #[test]
+    fn highlighted_spans_color_keyword_string_and_comment() {
+        let spans = highlighted_spans("SELECT 'x' -- c");
+        assert_eq!(spans[0], ("SELECT".to_string(), "text-syntax-keyword"));
+        assert!(spans
+            .iter()
+            .any(|(t, class)| t == "'x'" && *class == "text-syntax-string"));
+        assert!(spans
+            .iter()
+            .any(|(t, class)| t == "-- c" && *class == "text-syntax-comment"));
+    }
+
+    #[test]
+    fn highlighted_spans_degrade_to_plain_text_on_lex_error() {
+        let text = "SELECT @foo";
+        let spans = highlighted_spans(text);
+        assert_eq!(spans, vec![(text.to_string(), DEFAULT_SYNTAX_CLASS)]);
     }
 }

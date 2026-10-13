@@ -84,6 +84,9 @@ pub struct Token {
 impl Token {
     /// Unescapes a `StringLiteral`'s content (strips the surrounding quotes
     /// and collapses `''` to `'`). Returns `None` for any other token kind.
+    // Only called from `sql::parser`, which isn't reachable from `main` yet
+    // (see the `#[allow(dead_code)]` on `sql::parser` in sql/mod.rs).
+    #[allow(dead_code)]
     pub fn unescaped_string_value(&self) -> Option<String> {
         if self.kind != TokenKind::StringLiteral {
             return None;
@@ -506,8 +509,8 @@ mod tests {
 
     #[test]
     fn full_select_statement() {
-        let tokens = tokenize("SELECT id, name FROM users WHERE id = 1 ORDER BY id LIMIT 10;")
-            .unwrap();
+        let tokens =
+            tokenize("SELECT id, name FROM users WHERE id = 1 ORDER BY id LIMIT 10;").unwrap();
         let kinds: Vec<_> = tokens.iter().map(|t| t.kind).collect();
         assert_eq!(
             kinds,
@@ -535,8 +538,7 @@ mod tests {
 
     #[test]
     fn full_insert_statement() {
-        let tokens =
-            tokenize("INSERT INTO users (id, name) VALUES (1, 'Ada')").unwrap();
+        let tokens = tokenize("INSERT INTO users (id, name) VALUES (1, 'Ada')").unwrap();
         let kinds: Vec<_> = tokens.iter().map(|t| t.kind).collect();
         assert_eq!(
             kinds,
