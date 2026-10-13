@@ -146,4 +146,90 @@ async fn editor_intelligence() {
         dom::not_exists(&client, marker).await,
         "expected the marker to clear as soon as the text changes"
     );
+
+    eprintln!("== a DELETE without WHERE prompts for confirmation naming the table ==");
+    let dialog_title = Locator::Css("span.font-display.font-bold");
+    ensure_expanded(&client).await;
+    dom::set_value(&client, sql_editor, "DELETE FROM customers").await;
+    dom::press_ctrl_enter(&client).await;
+    let title_text =
+        dom::wait_for_text(&client, dialog_title, |t| t.contains("Confirm Query")).await;
+    assert!(
+        title_text.contains("Confirm Query"),
+        "expected a confirmation dialog, got title: {title_text}"
+    );
+    assert!(
+        dom::exists(&client, Locator::Css("#confirm-unsafe-query")).await,
+        "expected a 'Run anyway' confirmation button"
+    );
+    let body_text =
+        dom::wait_for_text(&client, Locator::Css("body"), |t| t.contains("customers")).await;
+    assert!(
+        body_text.contains("customers"),
+        "expected the confirmation dialog to name the 'customers' table"
+    );
+
+    eprintln!("== cancelling the confirmation runs nothing ==");
+    let cancel_xpath = locator::text_exact("button", "Cancel");
+    dom::find(&client, Locator::XPath(&cancel_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert!(
+        dom::not_exists(&client, dialog_title).await,
+        "expected the confirmation dialog to close on Cancel"
+    );
+    let output_text = dom::text_of(&client, output_area).await;
+    assert!(
+        !output_text.contains("rows ·") && !output_text.contains("statements executed"),
+        "cancelling should not have run the statement, got: {output_text}"
+    );
+
+    eprintln!("== a DELETE with a WHERE matching nothing runs without a confirmation ==");
+    ensure_expanded(&client).await;
+    dom::set_value(&client, sql_editor, "DELETE FROM customers WHERE id = -1").await;
+    dom::press_ctrl_enter(&client).await;
+    let output_text = dom::wait_for_text(&client, output_area, matches_row_timing_summary).await;
+    assert!(
+        matches_row_timing_summary(&output_text),
+        "expected the DELETE with WHERE to run directly, got: {output_text}"
+    );
+    assert!(
+        !dom::exists_now(&client, dialog_title).await,
+        "no confirmation dialog should have appeared for a DELETE with WHERE"
+    );
+}
+
+// No regex crate available — matches "<N> row(s) · <N>ms" manually (same
+// helper as e2e_project_page_connected.rs).
+fn matches_row_timing_summary(text: &str) -> bool {
+    for line in text.split(['\n', '\r']) {
+        let Some((before, after)) = line.split_once(" · ") else {
+            continue;
+        };
+        let before = before.trim();
+        let after = after.trim();
+
+        let rows_part = before
+            .strip_suffix("rows")
+            .or_else(|| before.strip_suffix("row"));
+        let Some(count_part) = rows_part else {
+            continue;
+        };
+        let count_part = count_part.trim_end();
+        if count_part.is_empty() || !count_part.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+
+        let Some(ms_part) = after.strip_suffix("ms") else {
+            continue;
+        };
+        if ms_part.is_empty() || !ms_part.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+
+        return true;
+    }
+    false
 }

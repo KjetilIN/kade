@@ -3,22 +3,40 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 
 use crate::components::{
-    use_toast, DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OutputCanvas,
-    QueryOutput, QueryStats, SchemaBrowser,
+    use_toast, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel, InputSection,
+    InputSubmission, Nav, OutputCanvas, QueryOutput, QueryStats, SchemaBrowser,
 };
 use crate::db::driver::QueryError;
-use crate::sql::statements::split_statements;
+use crate::sql::statements::{split_statements, statements_needing_confirmation};
 use crate::state::{ProjectStateManager, SettingsState};
 use crate::Route;
 
+/// Bundles the two settings-derived values `handle_input`/`execute_statements`
+/// need, purely to keep their argument counts reasonable.
+#[derive(Debug, Clone, Copy)]
+struct ExecutionSettings {
+    timeout: Duration,
+    row_limit: usize,
+}
+
+/// A submission whose execution is on hold pending the #90 "run anyway?"
+/// confirmation — carries everything `execute_statements` needs to resume
+/// once confirmed.
+#[derive(Debug, Clone)]
+struct PendingExecution {
+    statements: Vec<String>,
+    flagged: Vec<(usize, String)>,
+    settings: ExecutionSettings,
+}
+
 fn handle_input(
-    mut projects: Signal<ProjectStateManager>,
+    projects: Signal<ProjectStateManager>,
     project_id: String,
     mut output: Signal<QueryOutput>,
     mut stats: Signal<Option<QueryStats>>,
-    input: InputSubmission,
-    timeout: Duration,
-    row_limit: usize,
+    mut pending_execution: Signal<Option<PendingExecution>>,
+    input: &InputSubmission,
+    settings: ExecutionSettings,
 ) {
     if input.model == InputModel::Agent {
         output.set(QueryOutput::message("Agent mode is not implemented yet."));
@@ -26,8 +44,28 @@ fn handle_input(
         return;
     }
 
+    let statements = split_statements(&input.value);
+    let flagged = statements_needing_confirmation(&statements);
+    if flagged.is_empty() {
+        execute_statements(projects, project_id, output, stats, statements, settings);
+    } else {
+        pending_execution.set(Some(PendingExecution {
+            statements,
+            flagged,
+            settings,
+        }));
+    }
+}
+
+fn execute_statements(
+    mut projects: Signal<ProjectStateManager>,
+    project_id: String,
+    mut output: Signal<QueryOutput>,
+    stats: Signal<Option<QueryStats>>,
+    statements: Vec<String>,
+    settings: ExecutionSettings,
+) {
     output.set(QueryOutput::message("Running query..."));
-    let statement = input.value;
 
     spawn(async move {
         let project = projects.read().get_project(&project_id).cloned();
@@ -36,9 +74,14 @@ fn handle_input(
             return;
         };
 
-        let statements = split_statements(&statement);
-        let Some(rendered_output) =
-            run_statements(&mut project, &statements, timeout, row_limit, stats).await
+        let Some(rendered_output) = run_statements(
+            &mut project,
+            &statements,
+            settings.timeout,
+            settings.row_limit,
+            stats,
+        )
+        .await
         else {
             output.set(QueryOutput::message("Nothing to run."));
             return;
@@ -129,6 +172,7 @@ pub fn ProjectPage(id: String) -> Element {
     let schema_loading = use_signal(|| true);
     let schema_error = use_signal(|| None::<String>);
     let mut insert_request = use_signal(|| None::<String>);
+    let mut pending_execution = use_signal(|| None::<PendingExecution>);
 
     use_effect(move || {
         let project_id = project_id.clone();
@@ -197,6 +241,28 @@ pub fn ProjectPage(id: String) -> Element {
                     },
                 }
             }
+            if let Some(pending) = pending_execution() {
+                {
+                    let project_id_for_confirm = project_id_for_input.clone();
+                    rsx! {
+                        ConfirmUnsafeQueryDialog {
+                            flagged: pending.flagged.clone(),
+                            on_cancel: move |()| pending_execution.set(None),
+                            on_confirm: move |()| {
+                                pending_execution.set(None);
+                                execute_statements(
+                                    projects,
+                                    project_id_for_confirm.clone(),
+                                    output,
+                                    stats,
+                                    pending.statements.clone(),
+                                    pending.settings,
+                                );
+                            },
+                        }
+                    }
+                }
+            }
             div {
                 class: "flex min-h-screen w-full flex-col overflow-hidden bg-bg text-fg",
                 style: "height: 100vh;",
@@ -232,9 +298,12 @@ pub fn ProjectPage(id: String) -> Element {
                             project_id_for_input.clone(),
                             output,
                             stats,
-                            input,
-                            settings.read().query_timeout(),
-                            settings.read().default_row_limit as usize,
+                            pending_execution,
+                            &input,
+                            ExecutionSettings {
+                                timeout: settings.read().query_timeout(),
+                                row_limit: settings.read().default_row_limit as usize,
+                            },
                         );
                     },
                 }
