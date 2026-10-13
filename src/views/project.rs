@@ -69,6 +69,7 @@ pub fn ProjectPage(id: String) -> Element {
     use_effect(move || {
         let project_id = project_id.clone();
         let mut projects = projects;
+        let mut toast = toast;
 
         spawn(async move {
             let project = projects.read().get_project(&project_id).cloned();
@@ -81,6 +82,12 @@ pub fn ProjectPage(id: String) -> Element {
             }
 
             if project.connect().await.is_ok() {
+                // Best-effort: a stale/missing schema cache doesn't block
+                // using the connection, so a failure here is a warning, not
+                // a hard error.
+                if let Err(error) = project.refresh_schema().await {
+                    toast.warning(format!("Could not fetch database schema: {error}"));
+                }
                 projects.with_mut(|manager| manager.update_project(&project_id, project));
             }
         });

@@ -129,6 +129,15 @@ impl SqlDriver {
             .fetch_all(pool)
             .await
     }
+
+    pub async fn fetch_schema(&mut self) -> Result<super::schema::SchemaSnapshot, sqlx::Error> {
+        self.connect().await?;
+        let pool = self
+            .connection_pool
+            .as_ref()
+            .ok_or(sqlx::Error::PoolClosed)?;
+        super::schema::fetch_schema(pool).await
+    }
 }
 
 #[cfg(test)]
