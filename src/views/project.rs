@@ -79,6 +79,7 @@ pub fn ProjectPage(id: String) -> Element {
     let output = use_signal(|| QueryOutput::message("Run a SQL query to see results."));
     let stats = use_signal(|| None::<QueryStats>);
     let mut query = use_signal(String::new);
+    let mut query_generation = use_signal(|| 0_u64);
 
     use_effect(move || {
         let project_id = project_id.clone();
@@ -148,6 +149,7 @@ pub fn ProjectPage(id: String) -> Element {
                     on_delete: move |()| confirming_delete.set(true),
                 }
                 OutputCanvas {
+                    key: "{query_generation()}",
                     query: query(),
                     output: output(),
                     stats: stats(),
@@ -156,6 +158,7 @@ pub fn ProjectPage(id: String) -> Element {
                     on_submit: move |input: InputSubmission| {
                         if input.model == InputModel::Sql {
                             query.set(input.value.clone());
+                            query_generation.with_mut(|generation| *generation += 1);
                         }
                         handle_input(
                             projects,

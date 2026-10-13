@@ -130,6 +130,29 @@ async fn project_page_connected_database() {
         !rows.is_empty(),
         "expected at least one row in the results table"
     );
+
+    eprintln!("== sorts result rows from the column header and clears sorting on third click ==");
+    let first_cell = Locator::Css(".output-scroll tbody tr:first-child td:first-child");
+    let initial_first_value = dom::text_of(&client, first_cell).await;
+    let sort_id_xpath = locator::aria("Sort by id");
+    let sort_id = Locator::XPath(&sort_id_xpath);
+
+    dom::find(&client, sort_id).await.click().await.unwrap();
+    dom::find(&client, sort_id).await.click().await.unwrap();
+    let descending_first_value =
+        dom::wait_for_text(&client, first_cell, |value| value != initial_first_value).await;
+    assert_ne!(
+        descending_first_value, initial_first_value,
+        "the second header click should sort id values descending"
+    );
+    dom::find(&client, sort_id).await.click().await.unwrap();
+    let restored_first_value =
+        dom::wait_for_text(&client, first_cell, |value| value == initial_first_value).await;
+    assert_eq!(
+        restored_first_value, initial_first_value,
+        "the third header click should restore the database row order"
+    );
+
     let output_text =
         dom::wait_for_text(&client, output_area, |t| t.contains("LATEST QUERY")).await;
     assert!(
