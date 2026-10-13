@@ -6,10 +6,12 @@ use crate::components::{Button, ButtonVariant, IconButton, IconChevron, IconSear
 use crate::state::SettingsState;
 
 mod appearance;
+mod editor;
 mod general;
 mod tree;
 
 use appearance::AppearancePage;
+use editor::EditorPage;
 use general::GeneralPage;
 use tree::{row_class, Page, TREE};
 
@@ -22,6 +24,8 @@ pub fn SettingsDialog() -> Element {
     // In-memory edits; only written to `saved` and disk on Save.
     let draft = use_signal(|| saved.read().clone());
     let font_text = use_signal(|| saved.read().font_size.to_string());
+    let editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
+    let tab_width_text = use_signal(|| saved.read().tab_width.to_string());
 
     let mut selected = use_signal(|| Page::General);
     let mut providers_open = use_signal(|| true);
@@ -118,6 +122,8 @@ pub fn SettingsDialog() -> Element {
                         GeneralPage { draft, font_text }
                     } else if page == Page::Appearance {
                         AppearancePage { draft }
+                    } else if page == Page::Editor {
+                        EditorPage { draft, editor_font_size_text, tab_width_text }
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }

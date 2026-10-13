@@ -4,6 +4,7 @@ use crate::components::{
     HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
 };
 use crate::sql::lexer::{self, TokenKind};
+use crate::state::SettingsState;
 
 const DEFAULT_SYNTAX_CLASS: &str = "text-fg";
 
@@ -140,12 +141,15 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
     let mut model = use_signal(|| InputModel::Sql);
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut is_expanded = use_signal(|| true);
+    let settings = use_context::<Signal<SettingsState>>();
 
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;
     let segments = highlighted_spans(&input_value());
     let gutter_offset = format!("transform: translateY(-{}px);", scroll_top());
     let has_text = !input_value().trim().is_empty();
+    let editor_style = settings.read().editor_style();
+    let tab_spaces = " ".repeat(usize::from(settings.read().tab_width));
 
     rsx! {
         form {
@@ -197,7 +201,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                             class: "relative flex items-stretch gap-3 font-mono text-sm",
                             div {
                                 class: "select-none overflow-hidden text-right text-fg-faint",
-                                style: "{gutter_offset}",
+                                style: "{gutter_offset} {editor_style}",
                                 for line in 1..=line_count {
                                     div { "{line}" }
                                 }
@@ -206,7 +210,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                 class: "relative flex-1",
                                 div {
                                     class: "pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap",
-                                    style: "{gutter_offset}",
+                                    style: "{gutter_offset} {editor_style}",
                                     for (text, class) in segments {
                                         span { class, "{text}" }
                                     }
@@ -215,7 +219,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                     id: "sql-editor",
                                     rows: "{line_count}",
                                     class: "w-full resize-none overflow-hidden whitespace-pre-wrap bg-transparent pr-9 leading-[1.6] text-transparent outline-none",
-                                    style: "caret-color: var(--color-fg);",
+                                    style: "caret-color: var(--color-fg); {editor_style}",
                                     value: "{input_value}",
                                     placeholder: "Write a SQL query...",
                                     oninput: move |event| {
@@ -235,6 +239,13 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                         } else if modifier_held && is_e {
                                             event.prevent_default();
                                             is_expanded.set(!is_expanded());
+                                        } else if event.key() == Key::Tab {
+                                            // Appends at the end of the text rather than at the
+                                            // cursor: Dioxus desktop has no Rust-side access to the
+                                            // textarea's caret position (only reachable via a JS
+                                            // eval round-trip, not used anywhere else in this app).
+                                            event.prevent_default();
+                                            input_value.with_mut(|value| value.push_str(&tab_spaces));
                                         }
                                     },
                                 }

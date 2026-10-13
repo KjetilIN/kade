@@ -7,6 +7,15 @@ pub const MIN_FONT_SIZE: u8 = 10;
 pub const MAX_FONT_SIZE: u8 = 24;
 pub const DEFAULT_FONT_SIZE: u8 = 14;
 
+pub const MIN_EDITOR_FONT_SIZE: u8 = 10;
+pub const MAX_EDITOR_FONT_SIZE: u8 = 24;
+pub const DEFAULT_EDITOR_FONT_SIZE: u8 = 14;
+pub const DEFAULT_EDITOR_FONT_FAMILY: &str = "Space Mono";
+
+pub const MIN_TAB_WIDTH: u8 = 1;
+pub const MAX_TAB_WIDTH: u8 = 8;
+pub const DEFAULT_TAB_WIDTH: u8 = 4;
+
 /// Accent color presets offered on the General page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AccentColor {
@@ -44,6 +53,11 @@ impl AccentColor {
 pub struct SettingsState {
     pub font_size: u8,
     pub accent: AccentColor,
+    /// Query editor font size — distinct from `font_size` (the general UI
+    /// font size) so the editor can be tuned independently.
+    pub editor_font_size: u8,
+    pub editor_font_family: String,
+    pub tab_width: u8,
 }
 
 impl Default for SettingsState {
@@ -51,6 +65,9 @@ impl Default for SettingsState {
         Self {
             font_size: DEFAULT_FONT_SIZE,
             accent: AccentColor::default(),
+            editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
+            editor_font_family: DEFAULT_EDITOR_FONT_FAMILY.to_string(),
+            tab_width: DEFAULT_TAB_WIDTH,
         }
     }
 }
@@ -95,6 +112,40 @@ impl SettingsState {
             self.accent.hex()
         )
     }
+
+    /// Mirrors `set_font_size_from_input`, for the editor's own font size.
+    pub fn set_editor_font_size_from_input(&mut self, input: &str) {
+        if let Ok(size) = input.trim().parse::<i64>() {
+            let clamped = size.clamp(
+                i64::from(MIN_EDITOR_FONT_SIZE),
+                i64::from(MAX_EDITOR_FONT_SIZE),
+            );
+            self.editor_font_size = u8::try_from(clamped).unwrap_or(DEFAULT_EDITOR_FONT_SIZE);
+        }
+    }
+
+    pub fn set_editor_font_family(&mut self, family: &str) {
+        self.editor_font_family = family.to_string();
+    }
+
+    /// Unparseable/out-of-range input is ignored, same as the font-size
+    /// fields above.
+    pub fn set_tab_width_from_input(&mut self, input: &str) {
+        if let Ok(width) = input.trim().parse::<i64>() {
+            let clamped = width.clamp(i64::from(MIN_TAB_WIDTH), i64::from(MAX_TAB_WIDTH));
+            self.tab_width = u8::try_from(clamped).unwrap_or(DEFAULT_TAB_WIDTH);
+        }
+    }
+
+    /// Inline style applied to the SQL editor's textarea and its
+    /// syntax-highlight overlay, which must share identical font metrics to
+    /// stay pixel-aligned.
+    pub fn editor_style(&self) -> String {
+        format!(
+            "font-size: {}px; font-family: '{}', var(--font-mono);",
+            self.editor_font_size, self.editor_font_family
+        )
+    }
 }
 
 #[cfg(test)]
@@ -130,6 +181,7 @@ mod tests {
         let settings = SettingsState {
             font_size: 18,
             accent: AccentColor::Steel,
+            ..SettingsState::default()
         };
         settings.save_to(&base).unwrap();
 
@@ -211,5 +263,64 @@ mod tests {
         assert_eq!(settings.accent, AccentColor::Rust);
         assert!(settings.root_style().contains("#C9634A"));
         assert!(settings.root_style().contains("14px"));
+    }
+
+    #[test]
+    fn editor_font_size_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_size_from_input(" 20 ");
+        assert_eq!(settings.editor_font_size, 20);
+        settings.set_editor_font_size_from_input("1");
+        assert_eq!(settings.editor_font_size, MIN_EDITOR_FONT_SIZE);
+        settings.set_editor_font_size_from_input("999");
+        assert_eq!(settings.editor_font_size, MAX_EDITOR_FONT_SIZE);
+    }
+
+    #[test]
+    fn invalid_editor_font_size_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_size_from_input("16");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_editor_font_size_from_input(bad);
+            assert_eq!(settings.editor_font_size, 16, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn set_editor_font_family_updates_the_field() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_family("Fira Code");
+        assert_eq!(settings.editor_font_family, "Fira Code");
+    }
+
+    #[test]
+    fn tab_width_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_tab_width_from_input(" 2 ");
+        assert_eq!(settings.tab_width, 2);
+        settings.set_tab_width_from_input("0");
+        assert_eq!(settings.tab_width, MIN_TAB_WIDTH);
+        settings.set_tab_width_from_input("99");
+        assert_eq!(settings.tab_width, MAX_TAB_WIDTH);
+    }
+
+    #[test]
+    fn invalid_tab_width_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_tab_width_from_input("2");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_tab_width_from_input(bad);
+            assert_eq!(settings.tab_width, 2, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn editor_style_includes_font_size_and_family() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_size_from_input("18");
+        settings.set_editor_font_family("Fira Code");
+        let style = settings.editor_style();
+        assert!(style.contains("18px"));
+        assert!(style.contains("Fira Code"));
     }
 }
