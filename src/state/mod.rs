@@ -4,6 +4,9 @@ pub use storage::SaveFailure;
 mod project;
 pub use project::{ProjectState, ProjectStateManager};
 
+mod keymap;
+pub use keymap::{HotkeyBindings, HotkeyCommand};
+
 mod settings;
 pub use settings::{
     AccentColor, SettingsState, ThemeMode, MAX_DEFAULT_ROW_LIMIT, MAX_EDITOR_FONT_SIZE,

@@ -11,14 +11,13 @@ use dioxus::desktop::{
     },
     Config, WindowBuilder,
 };
-use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use components::{
     use_dialog, DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState,
 };
 use menu::{build_menu, use_menu_events};
-use state::{ProjectStateManager, SettingsState};
+use state::{HotkeyBindings, HotkeyCommand, ProjectStateManager, SettingsState};
 use views::{Home, ProjectPage};
 
 mod components;
@@ -47,6 +46,14 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 /// Window/taskbar icon (256×256), embedded at compile time.
 const APP_ICON: &[u8] = include_bytes!("../assets/icons/128x128@2x.png");
 
+fn hotkey_event_key(key: Key) -> Option<String> {
+    match key {
+        Key::Enter => HotkeyBindings::normalize_key("Enter"),
+        Key::Character(key) => HotkeyBindings::normalize_key(&key),
+        _ => None,
+    }
+}
+
 fn main() {
     let window = WindowBuilder::new()
         .with_title("Kade")
@@ -73,6 +80,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
+    use_context_provider(|| Signal::new(0_u64));
     let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
     use_context_provider(|| {
         let (settings, load_failure) = SettingsState::load();
@@ -105,12 +113,9 @@ fn AppLayout() -> Element {
     let mut dialog = use_dialog();
     let settings = use_context::<Signal<SettingsState>>();
     use_menu_events();
-
-    let _ = use_global_shortcut("CmdOrCtrl+,", move |state| {
-        if state == HotKeyState::Pressed {
-            dialog.0.set(DialogKind::Settings);
-        }
-    });
+    let hotkeys = settings.read().hotkeys.clone();
+    let root_style = settings.read().root_style();
+    let mut run_query_request = use_context::<Signal<u64>>();
 
     let dialog_open = *dialog.0.read() != DialogKind::None;
     let backdrop_class = if dialog_open {
@@ -123,7 +128,30 @@ fn AppLayout() -> Element {
         div {
             id: "app-theme-root",
             class: "min-h-screen bg-background text-foreground",
-            style: "{settings.read().root_style()}",
+            style: "{root_style}",
+            onkeydown: move |event| {
+                let Some(key) = hotkey_event_key(event.key()) else {
+                    return;
+                };
+                let modifiers = event.modifiers();
+                let Some(command) = hotkeys.command_for_key(
+                    &key,
+                    modifiers.meta() || modifiers.ctrl(),
+                    modifiers.shift(),
+                    modifiers.alt(),
+                ) else {
+                    return;
+                };
+                event.prevent_default();
+                match command {
+                    HotkeyCommand::RunQuery => run_query_request.with_mut(|sequence| {
+                        *sequence = sequence.wrapping_add(1);
+                    }),
+                    HotkeyCommand::NewProject => dialog.0.set(DialogKind::NewProject),
+                    HotkeyCommand::OpenProject => dialog.0.set(DialogKind::OpenProject),
+                    HotkeyCommand::Settings => dialog.0.set(DialogKind::Settings),
+                }
+            },
             div { class: "{backdrop_class}", Outlet::<Route> {} }
             DialogHost {}
             ToastHost {}

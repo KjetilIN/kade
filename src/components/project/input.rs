@@ -134,6 +134,16 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut is_expanded = use_signal(|| true);
     let settings = use_context::<Signal<SettingsState>>();
+    let run_query_request = use_context::<Signal<u64>>();
+    let mut last_run_query_request = use_signal(|| *run_query_request.read());
+
+    use_effect(move || {
+        let request = run_query_request();
+        if request != last_run_query_request() {
+            last_run_query_request.set(request);
+            submit_current_input(input_value, is_expanded, model(), on_submit);
+        }
+    });
 
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;
@@ -225,10 +235,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                     onkeydown: move |event| {
                                         let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
                                         let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
-                                        if event.key() == Key::Enter && modifier_held {
-                                            event.prevent_default();
-                                            submit_current_input(input_value, is_expanded, model(), on_submit);
-                                        } else if modifier_held && is_e {
+                                        if modifier_held && is_e {
                                             event.prevent_default();
                                             is_expanded.set(!is_expanded());
                                         } else if event.key() == Key::Tab {
@@ -261,10 +268,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                 onkeydown: move |event| {
                                     let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
                                     let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
-                                    if event.key() == Key::Enter && modifier_held {
-                                        event.prevent_default();
-                                        submit_current_input(input_value, is_expanded, model(), on_submit);
-                                    } else if modifier_held && is_e {
+                                    if modifier_held && is_e {
                                         event.prevent_default();
                                         is_expanded.set(!is_expanded());
                                     }
@@ -328,10 +332,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                         onkeydown: move |event| {
                             let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
                             let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
-                            if event.key() == Key::Enter && modifier_held {
-                                event.prevent_default();
-                                submit_current_input(input_value, is_expanded, model(), on_submit);
-                            } else if modifier_held && is_e {
+                            if modifier_held && is_e {
                                 event.prevent_default();
                                 is_expanded.set(!is_expanded());
                             }

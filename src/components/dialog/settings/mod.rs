@@ -36,6 +36,7 @@ pub fn SettingsDialog() -> Element {
     let mut agent_open = use_signal(|| false);
 
     let page = selected();
+    let has_hotkey_conflicts = !draft.read().hotkeys.conflicts().is_empty();
 
     rsx! {
         div {
@@ -129,7 +130,7 @@ pub fn SettingsDialog() -> Element {
                     } else if page == Page::Editor {
                         EditorPage { draft, editor_font_size_text, tab_width_text }
                     } else if page == Page::Keymap {
-                        KeymapPage {}
+                        KeymapPage { draft }
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }
@@ -137,6 +138,13 @@ pub fn SettingsDialog() -> Element {
             }
 
             div { class: "flex flex-none items-center justify-end gap-2 border-t border-border px-5 py-3.5",
+                if has_hotkey_conflicts {
+                    span {
+                        role: "alert",
+                        class: "mr-auto text-xs text-error",
+                        "Resolve shortcut conflicts before saving."
+                    }
+                }
                 Button {
                     variant: ButtonVariant::Secondary,
                     button_type: "button".to_string(),
@@ -147,7 +155,7 @@ pub fn SettingsDialog() -> Element {
                 Button {
                     variant: ButtonVariant::Primary,
                     button_type: "button".to_string(),
-                    disabled: false,
+                    disabled: has_hotkey_conflicts,
                     onclick: move |_| {
                         let next = draft.read().clone();
                         if let Err(error) = next.save() {

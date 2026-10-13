@@ -1,4 +1,5 @@
 use super::storage::{self, LoadFailure};
+use super::HotkeyBindings;
 use crate::theme::Theme;
 use std::path::Path;
 
@@ -106,6 +107,7 @@ pub struct SettingsState {
     /// Max rows rendered for a new query result. Changing it doesn't
     /// retroactively repaginate an already-displayed result.
     pub default_row_limit: u32,
+    pub hotkeys: HotkeyBindings,
 }
 
 impl Default for SettingsState {
@@ -119,6 +121,7 @@ impl Default for SettingsState {
             tab_width: DEFAULT_TAB_WIDTH,
             query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
             default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
+            hotkeys: HotkeyBindings::default(),
         }
     }
 }
@@ -268,12 +271,16 @@ mod tests {
     #[test]
     fn save_then_load_round_trips() {
         let base = unique_temp_dir("roundtrip");
-        let settings = SettingsState {
+        let mut settings = SettingsState {
             font_size: 18,
             accent: AccentColor::Steel,
             theme: ThemeMode::Light,
             ..SettingsState::default()
         };
+        settings.hotkeys.set_binding(
+            super::super::keymap::HotkeyCommand::RunQuery,
+            "CmdOrCtrl+Shift+Enter".to_string(),
+        );
         settings.save_to(&base).unwrap();
 
         let (loaded, failure) = SettingsState::load_from(&base);
@@ -324,6 +331,7 @@ mod tests {
         assert_eq!(settings.font_size, 16);
         assert_eq!(settings.accent, AccentColor::default());
         assert_eq!(settings.theme, ThemeMode::Dark);
+        assert_eq!(settings.hotkeys, HotkeyBindings::default());
         let _ = fs::remove_dir_all(&base);
     }
 
