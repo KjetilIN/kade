@@ -173,6 +173,62 @@ async fn project_page_connected_database() {
     )
     .await;
     assert_eq!(detail_text, "Close");
+    dom::find(
+        &client,
+        Locator::Css(r#"button[aria-label="Close cell value"]"#),
+    )
+    .await
+    .click()
+    .await
+    .unwrap();
+
+    eprintln!("== paginates large result sets in 500-row pages ==");
+    run_query(&client, "SELECT generate_series(1, 501) AS id").await;
+    let next_page_xpath = locator::aria("Next results page");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&next_page_xpath)).await,
+        "large result sets should show pagination controls"
+    );
+    let first_page_rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
+    assert_eq!(
+        first_page_rows.len(),
+        500,
+        "the first page should render exactly 500 rows"
+    );
+    let page_summary = dom::wait_for_text(&client, output_area, |text| {
+        text.contains("Displaying 1-500 of 501 rows")
+    })
+    .await;
+    assert!(page_summary.contains("501 rows ·"));
+
+    dom::find(&client, Locator::XPath(&next_page_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let last_page_first_cell = Locator::Css(".output-scroll tbody tr:first-child td:first-child");
+    assert_eq!(dom::text_of(&client, last_page_first_cell).await, "501");
+    assert_eq!(
+        dom::find_all(&client, Locator::Css(".output-scroll tbody tr"))
+            .await
+            .len(),
+        1,
+        "the last page should render only the remaining row"
+    );
+    let previous_page_xpath = locator::aria("Previous results page");
+    dom::find(&client, Locator::XPath(&previous_page_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert_eq!(
+        dom::text_of(
+            &client,
+            Locator::Css(".output-scroll tbody tr:first-child td:first-child")
+        )
+        .await,
+        "1"
+    );
 
     let output_text =
         dom::wait_for_text(&client, output_area, |t| t.contains("LATEST QUERY")).await;

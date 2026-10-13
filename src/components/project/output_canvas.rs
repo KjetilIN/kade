@@ -9,6 +9,16 @@ enum OutputView {
     Agent,
 }
 
+const fn page_count(row_count: usize) -> usize {
+    row_count.div_ceil(RESULT_PAGE_SIZE)
+}
+
+fn page_window(row_count: usize, page: usize) -> (usize, usize) {
+    let start = page.saturating_mul(RESULT_PAGE_SIZE).min(row_count);
+    let end = start.saturating_add(RESULT_PAGE_SIZE).min(row_count);
+    (start, end)
+}
+
 fn is_truncated(value: &str) -> bool {
     value.chars().count() > INLINE_CELL_CHARACTER_LIMIT
 }
@@ -184,10 +194,12 @@ struct TableControls {
     dragged_column: Signal<Option<usize>>,
     resize: Signal<Option<ColumnResize>>,
     selected_cell: Signal<Option<String>>,
+    page: Signal<usize>,
 }
 
 const MIN_COLUMN_WIDTH: f64 = 96.0;
 const INLINE_CELL_CHARACTER_LIMIT: usize = 160;
+const RESULT_PAGE_SIZE: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryStats {
@@ -475,10 +487,16 @@ fn render_query_output(output: QueryOutput, controls: TableControls) -> Element 
         QueryOutput::Table { columns, rows } => {
             let active_sort = (controls.sort)();
             let rows = sort_rows(rows, active_sort);
+            let row_count = rows.len();
+            let page_count = page_count(row_count);
+            let page = (controls.page)().min(page_count.saturating_sub(1));
+            let (start, end) = page_window(row_count, page);
             let order = (controls.column_order)();
             let widths = (controls.column_widths)();
             let mut column_widths = controls.column_widths;
             let mut resize = controls.resize;
+            let mut previous_page = controls.page;
+            let mut next_page = controls.page;
             rsx! {
             table {
                 class: "w-full min-w-max border-collapse text-left",
@@ -502,7 +520,7 @@ fn render_query_output(output: QueryOutput, controls: TableControls) -> Element 
                     controls,
                 )}
                 tbody {
-                    for row in rows {
+                    for row in rows.iter().skip(start).take(end - start) {
                         tr {
                             for index in &(controls.column_order)() {
                                 {render_table_cell(
@@ -514,7 +532,33 @@ fn render_query_output(output: QueryOutput, controls: TableControls) -> Element 
                         }
                     }
                 }
-            }
+                if page_count > 1 {
+                    div {
+                        class: "flex items-center justify-between gap-3 pt-2 text-xs text-fg-muted",
+                        span { "Displaying {start + 1}-{end} of {row_count} rows" }
+                        div {
+                            class: "flex items-center gap-2",
+                            button {
+                                r#type: "button",
+                                class: "rounded-[6px] border border-border px-2 py-1 hover:bg-bg disabled:cursor-not-allowed disabled:opacity-50",
+                                disabled: page == 0,
+                                aria_label: "Previous results page",
+                                onclick: move |_| previous_page.set(page.saturating_sub(1)),
+                                "Previous"
+                            }
+                            span { "Page {page + 1} of {page_count}" }
+                            button {
+                                r#type: "button",
+                                class: "rounded-[6px] border border-border px-2 py-1 hover:bg-bg disabled:cursor-not-allowed disabled:opacity-50",
+                                disabled: page + 1 == page_count,
+                                aria_label: "Next results page",
+                                onclick: move |_| next_page.set(page + 1),
+                                "Next"
+                            }
+                        }
+                    }
+                }
+                }
             }
         }
     }
@@ -533,6 +577,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
     let dragged_column = use_signal(|| None::<usize>);
     let resize = use_signal(|| None::<ColumnResize>);
     let selected_cell = use_signal(|| None::<String>);
+    let page = use_signal(|| 0_usize);
 
     rsx! {
         main {
@@ -569,6 +614,7 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                             dragged_column,
                             resize,
                             selected_cell,
+                            page,
                         })}
                         if let Some(stats) = stats {
                             p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
@@ -736,5 +782,13 @@ mod tests {
             format_detail_value(r#"{"name":"Kade","items":[1,2]}"#),
             "{\n  \"items\": [\n    1,\n    2\n  ],\n  \"name\": \"Kade\"\n}"
         );
+    }
+
+    #[test]
+    fn page_window_limits_rows_to_the_page_size() {
+        assert_eq!(page_count(0), 0);
+        assert_eq!(page_count(RESULT_PAGE_SIZE + 1), 2);
+        assert_eq!(page_window(501, 0), (0, 500));
+        assert_eq!(page_window(501, 1), (500, 501));
     }
 }
