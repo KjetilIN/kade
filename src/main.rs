@@ -26,8 +26,6 @@ mod db;
 mod menu;
 mod sql;
 mod state;
-// Not called by any non-test code yet — Batch 3's #103 (theme switcher) is
-// the first consumer. Same ahead-of-consumer situation as sql::ast/parser.
 #[allow(dead_code)]
 mod theme;
 mod views;
@@ -122,9 +120,10 @@ fn AppLayout() -> Element {
     };
 
     rsx! {
-        // `display: contents` keeps layout unchanged while the root style
-        // (font size, accent color) is inherited by everything below.
-        div { style: "display: contents; {settings.read().root_style()}",
+        div {
+            id: "app-theme-root",
+            class: "min-h-screen bg-background text-foreground",
+            style: "{settings.read().root_style()}",
             div { class: "{backdrop_class}", Outlet::<Route> {} }
             DialogHost {}
             ToastHost {}

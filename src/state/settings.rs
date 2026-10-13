@@ -1,4 +1,5 @@
 use super::storage::{self, LoadFailure};
+use crate::theme::Theme;
 use std::path::Path;
 
 const FILENAME: &str = "settings.json";
@@ -156,10 +157,14 @@ impl SettingsState {
 
     /// Inline style applied to the app root so the settings take effect live.
     pub fn root_style(&self) -> String {
+        let theme = match self.theme {
+            ThemeMode::Dark => Theme::dark(),
+            ThemeMode::Light => Theme::light(),
+        };
         format!(
-            "font-size: {}px; --color-accent: {};",
+            "font-size: {}px; {}",
             self.font_size,
-            self.accent.hex(self.theme)
+            theme.css_variables(self.accent.hex(self.theme))
         )
     }
 
@@ -476,5 +481,7 @@ mod tests {
 
         assert_eq!(settings.theme, ThemeMode::Light);
         assert!(settings.root_style().contains("#A85D00"));
+        assert!(settings.root_style().contains("--color-bg: #FAF7F0"));
+        assert!(settings.root_style().contains("--color-steel: #43677B"));
     }
 }
