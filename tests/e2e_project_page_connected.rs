@@ -135,6 +135,11 @@ async fn project_page_connected_database() {
         dom::displayed(&client, Locator::XPath(&export_csv_xpath)).await,
         "query results should expose a CSV export action"
     );
+    let export_json_xpath = locator::aria("Export results to JSON");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&export_json_xpath)).await,
+        "query results should expose a JSON export action"
+    );
     let resize_id_xpath = locator::aria("Resize id");
     assert!(
         dom::displayed(&client, Locator::XPath(&resize_id_xpath)).await,

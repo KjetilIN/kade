@@ -115,6 +115,20 @@ fn format_csv(columns: &[String], rows: &[Vec<TableCell>]) -> String {
     lines.join("\r\n")
 }
 
+fn format_json(columns: &[String], rows: &[Vec<TableCell>]) -> Result<String, serde_json::Error> {
+    let objects = rows
+        .iter()
+        .map(|row| {
+            let mut object = serde_json::Map::new();
+            for (column, cell) in columns.iter().zip(row) {
+                object.insert(column.clone(), cell.to_json_value());
+            }
+            object
+        })
+        .collect::<Vec<_>>();
+    serde_json::to_string_pretty(&objects)
+}
+
 fn export_csv(csv: String, mut toast: ToastState) {
     spawn(async move {
         let Some(file) = rfd::AsyncFileDialog::new()
@@ -129,6 +143,31 @@ fn export_csv(csv: String, mut toast: ToastState) {
 
         if let Err(error) = file.write(csv.as_bytes()).await {
             toast.error(format!("Could not export CSV: {error}"));
+        }
+    });
+}
+
+fn export_json(json: Result<String, String>, mut toast: ToastState) {
+    let json = match json {
+        Ok(json) => json,
+        Err(error) => {
+            toast.error(format!("Could not serialize JSON: {error}"));
+            return;
+        }
+    };
+    spawn(async move {
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("Export query results")
+            .set_file_name("query-results.json")
+            .add_filter("JSON", &["json"])
+            .save_file()
+            .await
+        else {
+            return;
+        };
+
+        if let Err(error) = file.write(json.as_bytes()).await {
+            toast.error(format!("Could not export JSON: {error}"));
         }
     });
 }
@@ -323,6 +362,7 @@ pub enum QueryOutput {
 pub struct TableCell {
     display: String,
     sort_value: SortValue,
+    json_value: Option<serde_json::Value>,
 }
 
 impl TableCell {
@@ -331,6 +371,16 @@ impl TableCell {
         Self {
             sort_value: SortValue::Text(display.clone()),
             display,
+            json_value: None,
+        }
+    }
+
+    fn json(value: serde_json::Value) -> Self {
+        let display = value.to_string();
+        Self {
+            sort_value: SortValue::Text(display.clone()),
+            display,
+            json_value: Some(value),
         }
     }
 
@@ -338,6 +388,7 @@ impl TableCell {
         Self {
             display: value.to_string(),
             sort_value: SortValue::Boolean(value),
+            json_value: None,
         }
     }
 
@@ -345,6 +396,7 @@ impl TableCell {
         Self {
             display: value.to_string(),
             sort_value: SortValue::Integer(value),
+            json_value: None,
         }
     }
 
@@ -352,6 +404,7 @@ impl TableCell {
         Self {
             display: value.to_string(),
             sort_value: SortValue::Float(value),
+            json_value: None,
         }
     }
 
@@ -359,6 +412,23 @@ impl TableCell {
         Self {
             display: "NULL".to_string(),
             sort_value: SortValue::Null,
+            json_value: None,
+        }
+    }
+
+    fn to_json_value(&self) -> serde_json::Value {
+        if let Some(value) = &self.json_value {
+            return value.clone();
+        }
+        match &self.sort_value {
+            SortValue::Null => serde_json::Value::Null,
+            SortValue::Integer(value) => serde_json::Value::from(*value),
+            SortValue::Float(value) => serde_json::Number::from_f64(*value).map_or_else(
+                || serde_json::Value::String(self.display.clone()),
+                serde_json::Value::Number,
+            ),
+            SortValue::Boolean(value) => serde_json::Value::from(*value),
+            SortValue::Text(_) => serde_json::Value::String(self.display.clone()),
         }
     }
 }
@@ -427,16 +497,23 @@ struct PaginationControls {
     scroll_offset: Signal<f64>,
 }
 
-fn render_export_button(csv: String, toast: ToastState) -> Element {
+fn render_export_button(csv: String, json: Result<String, String>, toast: ToastState) -> Element {
     rsx! {
         div {
-            class: "flex justify-end",
+            class: "flex justify-end gap-2",
             button {
                 r#type: "button",
                 class: "rounded-[6px] border border-border px-3 py-1.5 text-xs text-fg transition hover:bg-bg",
                 aria_label: "Export results to CSV",
                 onclick: move |_| export_csv(csv.clone(), toast),
                 "Export CSV"
+            }
+            button {
+                r#type: "button",
+                class: "rounded-[6px] border border-border px-3 py-1.5 text-xs text-fg transition hover:bg-bg",
+                aria_label: "Export results to JSON",
+                onclick: move |_| export_json(json.clone(), toast),
+                "Export JSON"
             }
         }
     }
@@ -489,6 +566,9 @@ fn format_row_value(row: &sqlx::postgres::PgRow, index: usize) -> TableCell {
     }
     if let Ok(value) = row.try_get::<Option<chrono::NaiveDateTime>, _>(index) {
         return format_optional(value);
+    }
+    if let Ok(value) = row.try_get::<Option<serde_json::Value>, _>(index) {
+        return value.map_or_else(TableCell::null, TableCell::json);
     }
     if let Ok(value) = row.try_get::<Option<String>, _>(index) {
         return format_optional_text(value);
@@ -846,6 +926,7 @@ fn render_query_output(
             let active_sort = (controls.sort)();
             let rows = sort_rows(rows, active_sort);
             let csv = format_csv(&columns, &rows);
+            let json = format_json(&columns, &rows).map_err(|error| error.to_string());
             let copied_rows = rows
                 .iter()
                 .map(|row| format_copy_row(row))
@@ -865,7 +946,7 @@ fn render_query_output(
             rsx! {
                 div {
                     class: "flex min-h-0 flex-1 flex-col",
-                    {render_export_button(csv, toast)}
+                    {render_export_button(csv, json, toast)}
                     div {
                         id: "result-rows-viewport",
                         key: "{page}",
@@ -1202,6 +1283,44 @@ mod tests {
         assert_eq!(
             format_csv(&columns, &rows),
             "name,\"special,header\",note,optional\r\nordinary,\"comma,value\",\"quote \"\"value\"\"\nand line\",NULL"
+        );
+    }
+
+    #[test]
+    fn json_export_preserves_native_types_and_duplicate_column_policy() {
+        let columns = vec![
+            "name".to_string(),
+            "count".to_string(),
+            "ratio".to_string(),
+            "enabled".to_string(),
+            "missing".to_string(),
+            "payload".to_string(),
+            "name".to_string(),
+        ];
+        let rows = vec![vec![
+            TableCell::text("first"),
+            TableCell::integer(42),
+            TableCell::float(1.5),
+            TableCell::boolean(true),
+            TableCell::null(),
+            TableCell::json(serde_json::json!({"items": [1, 2]})),
+            TableCell::text("last"),
+        ]];
+
+        let json = format_json(&columns, &rows).expect("representative values serialize");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json).expect("serialized output is valid JSON");
+
+        assert_eq!(
+            parsed,
+            serde_json::json!([{
+                "name": "last",
+                "count": 42,
+                "ratio": 1.5,
+                "enabled": true,
+                "missing": null,
+                "payload": {"items": [1, 2]}
+            }])
         );
     }
 
