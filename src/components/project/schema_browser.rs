@@ -1,15 +1,42 @@
 use std::collections::{HashMap, HashSet};
 
+use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use super::schema_tree::{
     format_row_estimate, tree_from_snapshot, tree_is_empty, SchemaNode, TableNode,
 };
-use crate::components::{use_toast, IconButton, IconChevron};
+use crate::components::{use_toast, IconButton, IconChevron, IconRefresh};
 use crate::state::ProjectStateManager;
 
 #[derive(Clone, Copy)]
 pub struct SchemaBrowserOpen(pub Signal<HashMap<String, bool>>);
+
+/// Re-fetches the schema for `project_id` and, on success, writes it back
+/// into `projects`. Returns the error message on failure (the caller
+/// decides how to surface it — a toast for a background refresh, or the
+/// browser's full error state for an initial load).
+// Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
+// single-threaded local executor, so `Send` is never actually required here
+// (same situation as `create_new_project::connection::handle_create_project`).
+#[allow(clippy::future_not_send)]
+async fn do_refresh(
+    project_id: &str,
+    mut projects: Signal<ProjectStateManager>,
+) -> Result<(), String> {
+    let project = projects.read().get_project(project_id).cloned();
+    let Some(mut project) = project else {
+        return Ok(());
+    };
+    let result = project
+        .refresh_schema()
+        .await
+        .map_err(|error| error.to_string());
+    if result.is_ok() {
+        projects.with_mut(|manager| manager.update_project(project_id, project));
+    }
+    result
+}
 
 #[component]
 pub fn SchemaBrowser(
@@ -18,11 +45,12 @@ pub fn SchemaBrowser(
     mut loading: Signal<bool>,
     mut error: Signal<Option<String>>,
 ) -> Element {
-    let mut projects = use_context::<Signal<ProjectStateManager>>();
+    let projects = use_context::<Signal<ProjectStateManager>>();
     let mut toast = use_toast();
     let mut open_map = use_context::<SchemaBrowserOpen>();
     let collapsed_schemas = use_signal(HashSet::<String>::new);
     let mut expanded_tables = use_signal(HashSet::<String>::new);
+    let mut refreshing = use_signal(|| false);
 
     let is_open = open_map.0.read().get(&project_id).copied().unwrap_or(true);
     let effect_id = project_id.clone();
@@ -30,6 +58,25 @@ pub fn SchemaBrowser(
         let open = open_map.0.read().get(&effect_id).copied().unwrap_or(true);
         if !open {
             expanded_tables.write().clear();
+        }
+    });
+
+    // Registered unconditionally (hooks must run in the same order every
+    // render) even though it only acts while a project is connected —
+    // matches `ProjectOptions`'s N/O shortcuts, scoped by this component's
+    // lifetime rather than a global always-on handler.
+    let shortcut_project_id = project_id.clone();
+    let _ = use_global_shortcut("CmdOrCtrl+R", move |state| {
+        if state == HotKeyState::Pressed && connected {
+            let project_id = shortcut_project_id.clone();
+            let mut toast = toast;
+            spawn(async move {
+                refreshing.set(true);
+                if let Err(error) = do_refresh(&project_id, projects).await {
+                    toast.warning(format!("Could not fetch database schema: {error}"));
+                }
+                refreshing.set(false);
+            });
         }
     });
 
@@ -59,6 +106,7 @@ pub fn SchemaBrowser(
     }
 
     let hide_id = project_id.clone();
+    let refresh_id = project_id.clone();
 
     rsx! {
         aside {
@@ -66,15 +114,36 @@ pub fn SchemaBrowser(
             class: "flex w-[260px] flex-none flex-col overflow-hidden border-r border-border bg-surface",
             div {
                 class: "flex h-[42px] flex-none items-center justify-between border-b border-border px-3",
-                span { class: "text-sm font-medium text-fg", "Schema" }
-                IconButton {
-                    aria_label: Some("Hide schema browser".to_string()),
-                    onclick: move |_| {
-                        open_map.0.with_mut(|map| {
-                            map.insert(hide_id.clone(), false);
-                        });
-                    },
-                    IconChevron { class: "h-4 w-4 rotate-180", open: false }
+                div { class: "flex items-center gap-2",
+                    span { class: "text-sm font-medium text-fg", "Schema" }
+                    if refreshing() {
+                        span { class: "text-[10px] text-fg-faint", "Refreshing…" }
+                    }
+                }
+                div { class: "flex items-center gap-1",
+                    IconButton {
+                        aria_label: Some("Refresh schema".to_string()),
+                        onclick: move |_| {
+                            let project_id = refresh_id.clone();
+                            spawn(async move {
+                                refreshing.set(true);
+                                if let Err(message) = do_refresh(&project_id, projects).await {
+                                    toast.warning(format!("Could not fetch database schema: {message}"));
+                                }
+                                refreshing.set(false);
+                            });
+                        },
+                        IconRefresh { class: "h-4 w-4" }
+                    }
+                    IconButton {
+                        aria_label: Some("Hide schema browser".to_string()),
+                        onclick: move |_| {
+                            open_map.0.with_mut(|map| {
+                                map.insert(hide_id.clone(), false);
+                            });
+                        },
+                        IconChevron { class: "h-4 w-4 rotate-180", open: false }
+                    }
                 }
             }
             div { class: "min-h-0 flex-1 overflow-auto py-2",
@@ -94,23 +163,9 @@ pub fn SchemaBrowser(
                                 spawn(async move {
                                     loading.set(true);
                                     error.set(None);
-                                    let project = projects.read().get_project(&project_id).cloned();
-                                    let Some(mut project) = project else {
-                                        loading.set(false);
-                                        return;
-                                    };
-                                    match project.refresh_schema().await {
-                                        Ok(()) => {
-                                            projects.with_mut(|manager| {
-                                                manager.update_project(&project_id, project);
-                                            });
-                                        }
-                                        Err(refresh_error) => {
-                                            error.set(Some(refresh_error.to_string()));
-                                            toast.warning(format!(
-                                                "Could not fetch database schema: {refresh_error}"
-                                            ));
-                                        }
+                                    if let Err(message) = do_refresh(&project_id, projects).await {
+                                        error.set(Some(message.clone()));
+                                        toast.warning(format!("Could not fetch database schema: {message}"));
                                     }
                                     loading.set(false);
                                 });

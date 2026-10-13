@@ -39,6 +39,11 @@ const SHORTCUTS: &[Shortcut] = &[
         context: "Query input focused",
         key: "E",
     },
+    Shortcut {
+        action: "Refresh schema",
+        context: "Project open",
+        key: "R",
+    },
 ];
 
 #[component]

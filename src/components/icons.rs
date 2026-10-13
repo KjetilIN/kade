@@ -283,3 +283,23 @@ pub fn IconArrowUp(class: String) -> Element {
         }
     }
 }
+
+/// Circular refresh arrows — the schema browser's manual refresh action.
+#[component]
+pub fn IconRefresh(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M3 12a9 9 0 0 1 15.4-6.4L21 8" }
+            path { d: "M21 3v5h-5" }
+            path { d: "M21 12a9 9 0 0 1-15.4 6.4L3 16" }
+            path { d: "M3 21v-5h5" }
+        }
+    }
+}

@@ -152,4 +152,16 @@ async fn schema_browser_tree() {
         dom::displayed(&client, customers).await,
         "customers should be visible after reopening the sidebar"
     );
+
+    eprintln!("== clicking refresh re-fetches without losing the tree ==");
+    let refresh_xpath = locator::aria("Refresh schema");
+    dom::find(&client, Locator::XPath(&refresh_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert!(
+        dom::displayed(&client, customers).await,
+        "customers should still be visible after a manual refresh"
+    );
 }

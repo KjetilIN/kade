@@ -21,7 +21,7 @@ mod icons;
 pub use icons::{
     HexagonMark, IconArrowUp, IconCheck, IconChevron, IconChevronDown, IconChevronUp,
     IconCodeBrackets, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid, IconPlus,
-    IconSearch, IconSliders, IconWarningTriangle,
+    IconRefresh, IconSearch, IconSliders, IconWarningTriangle,
 };
 
 mod ui;
