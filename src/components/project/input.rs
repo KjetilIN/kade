@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::components::{
     modifier_label, HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
 };
+use crate::db::schema::SchemaSnapshot;
 use crate::sql::autocomplete;
 use crate::sql::lexer::{self, TokenKind};
 use crate::state::SettingsState;
@@ -160,6 +161,7 @@ const fn minimized_mode_button_class(active: bool) -> &'static str {
 pub fn InputSection(
     on_submit: Option<EventHandler<InputSubmission>>,
     insert_request: Signal<Option<String>>,
+    schema: Option<SchemaSnapshot>,
 ) -> Element {
     let mut input_value = use_signal(String::new);
     let mut model = use_signal(|| InputModel::Sql);
@@ -202,7 +204,7 @@ pub fn InputSection(
     let suggestions = if suggestions_dismissed() {
         Vec::new()
     } else {
-        autocomplete::keyword_and_function_suggestions(autocomplete::current_word(&input_value()))
+        autocomplete::suggestions(&input_value(), schema.as_ref())
     };
 
     rsx! {
@@ -288,7 +290,6 @@ pub fn InputSection(
                                     onscroll: move |event| scroll_top.set(event.scroll_top()),
                                     onblur: move |_| suggestions_dismissed.set(true),
                                     onkeydown: {
-                                        let suggestions = suggestions.clone();
                                         move |event| {
                                         let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
                                         let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
@@ -333,7 +334,7 @@ pub fn InputSection(
                                 if !suggestions.is_empty() {
                                     div {
                                         class: "absolute left-0 top-full z-10 mt-1 w-56 overflow-hidden rounded-[8px] border border-border bg-surface shadow-lg",
-                                        for (idx , suggestion) in suggestions.iter().copied().enumerate() {
+                                        for (idx , suggestion) in suggestions.iter().cloned().enumerate() {
                                             button {
                                                 r#type: "button",
                                                 class: if idx == selected_suggestion() % suggestions.len() {
@@ -342,7 +343,7 @@ pub fn InputSection(
                                                     "block w-full px-3 py-1.5 text-left font-mono text-xs text-fg-muted hover:bg-fg/5"
                                                 },
                                                 onmousedown: move |event| event.prevent_default(),
-                                                onclick: move |_| accept_suggestion(input_value, suggestion),
+                                                onclick: move |_| accept_suggestion(input_value, &suggestion),
                                                 "{suggestion}"
                                             }
                                         }

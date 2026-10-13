@@ -28,7 +28,7 @@ async fn connect(client: &fantoccini::Client) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn keyword_autocomplete() {
+async fn editor_autocomplete() {
     let home = fixtures::seeded_home();
     let (_app, client) = process::launch(PORT, home.path()).await;
     connect(&client).await;
@@ -70,4 +70,20 @@ async fn keyword_autocomplete() {
         dom::not_exists(&client, Locator::XPath(&count_suggestion)).await,
         "Escape should dismiss the dropdown"
     );
+
+    eprintln!("== schema-aware suggestions prioritize real table names after FROM ==");
+    dom::set_value(&client, sql_editor, "SELECT * FROM cu").await;
+    let customers_suggestion = locator::text_exact("button", "customers");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&customers_suggestion)).await,
+        "expected a 'customers' table suggestion after FROM"
+    );
+    dom::press_enter(&client).await;
+    let editor_value = dom::find(&client, sql_editor)
+        .await
+        .prop("value")
+        .await
+        .unwrap()
+        .unwrap_or_default();
+    assert_eq!(editor_value, "SELECT * FROM customers ");
 }

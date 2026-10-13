@@ -123,13 +123,14 @@ pub fn ProjectPage(id: String) -> Element {
             project.name().to_string(),
             project.is_connected(),
             project.database_name().to_string(),
+            project.schema().cloned(),
         )
     });
     let project_id_for_input = id.clone();
     let project_id_for_delete = id;
 
     match project {
-        Some((name, connected, database_name)) => rsx! {
+        Some((name, connected, database_name, schema)) => rsx! {
             if confirming_delete() {
                 DeleteProjectDialog {
                     project_name: name.clone(),
@@ -174,6 +175,7 @@ pub fn ProjectPage(id: String) -> Element {
                 }
                 InputSection {
                     insert_request,
+                    schema,
                     on_submit: move |input: InputSubmission| {
                         if input.model == InputModel::Sql {
                             query.set(input.value.clone());
