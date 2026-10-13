@@ -115,6 +115,14 @@ impl SqlDriver {
         Ok(())
     }
 
+    /// Executes `statement` exactly as the user typed it. This is the one
+    /// deliberate exception to parameter binding in this codebase: running
+    /// arbitrary user-authored SQL *is* the product, so there's no fixed
+    /// query shape to bind values into — `AssertSqlSafe` is sqlx's explicit
+    /// opt-out for that case. Any SQL the *app itself* constructs (e.g.
+    /// `schema::fetch_schema`'s `information_schema` query) must still use
+    /// sqlx's bound-parameter APIs for any value it splices in, rather than
+    /// formatting/concatenating a query string — see #89.
     pub async fn query(
         &mut self,
         statement: &str,
@@ -140,10 +148,52 @@ impl SqlDriver {
     }
 }
 
+/// Counts occurrences of `needle` across every `.rs` file under `src/`.
+/// Used by the #89 regression test below; not a general-purpose helper.
+#[cfg(test)]
+fn count_occurrences_in_src(needle: &str) -> usize {
+    fn walk(dir: &std::path::Path, needle: &str) -> usize {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .map(|entry| {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, needle)
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    std::fs::read_to_string(&path)
+                        .map_or(0, |contents| contents.matches(needle).count())
+                } else {
+                    0
+                }
+            })
+            .sum()
+    }
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        needle,
+    )
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    // Regression guard for #89: `AssertSqlSafe` is the deliberate escape
+    // hatch for the user's own free-form SQL (see `query`'s doc comment).
+    // If this count ever grows, the new call site needs the same audit —
+    // either it's also the user's raw text, or it's app-constructed SQL
+    // that should use sqlx's bound-parameter APIs instead of this.
+    #[test]
+    fn assert_sql_safe_is_used_exactly_once_for_the_users_own_query() {
+        // Built via concat! rather than written as one literal, so this
+        // test's own source doesn't match the pattern it's searching for.
+        let needle = concat!("sqlx::", "AssertSqlSafe(");
+        assert_eq!(count_occurrences_in_src(needle), 1);
+    }
 
     #[test]
     fn scheme_returns_postgres_for_postgres_variant() {

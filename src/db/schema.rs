@@ -29,6 +29,12 @@ pub struct SchemaSnapshot {
 // user's own free-form SQL. `information_schema.columns` already omits rows
 // the connected role can't see, so a table the role lacks privileges on is
 // silently absent rather than causing an error.
+//
+// #89 audited this query specifically: it has no dynamic value spliced in
+// (no WHERE clause depends on anything but the static schema-name list
+// above), so there's nothing here to convert to a bound parameter. If a
+// future change adds one (e.g. filtering to a user-picked schema), use
+// sqlx's `.bind(...)` rather than formatting it into the string.
 const SCHEMA_QUERY: &str = r"
 SELECT
     c.table_schema,
