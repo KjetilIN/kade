@@ -16,6 +16,10 @@ pub const MIN_TAB_WIDTH: u8 = 1;
 pub const MAX_TAB_WIDTH: u8 = 8;
 pub const DEFAULT_TAB_WIDTH: u8 = 4;
 
+pub const MIN_QUERY_TIMEOUT_SECS: u16 = 1;
+pub const MAX_QUERY_TIMEOUT_SECS: u16 = 300;
+pub const DEFAULT_QUERY_TIMEOUT_SECS: u16 = 30;
+
 /// Accent color presets offered on the General page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AccentColor {
@@ -58,6 +62,8 @@ pub struct SettingsState {
     pub editor_font_size: u8,
     pub editor_font_family: String,
     pub tab_width: u8,
+    /// Max seconds a query may run before it's cancelled.
+    pub query_timeout_secs: u16,
 }
 
 impl Default for SettingsState {
@@ -68,6 +74,7 @@ impl Default for SettingsState {
             editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
             editor_font_family: DEFAULT_EDITOR_FONT_FAMILY.to_string(),
             tab_width: DEFAULT_TAB_WIDTH,
+            query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
         }
     }
 }
@@ -145,6 +152,24 @@ impl SettingsState {
             "font-size: {}px; font-family: '{}', var(--font-mono);",
             self.editor_font_size, self.editor_font_family
         )
+    }
+
+    /// Unparseable/out-of-range input is ignored, same as the other numeric
+    /// settings fields.
+    pub fn set_query_timeout_from_input(&mut self, input: &str) {
+        if let Ok(secs) = input.trim().parse::<i64>() {
+            let clamped = secs.clamp(
+                i64::from(MIN_QUERY_TIMEOUT_SECS),
+                i64::from(MAX_QUERY_TIMEOUT_SECS),
+            );
+            self.query_timeout_secs = u16::try_from(clamped).unwrap_or(DEFAULT_QUERY_TIMEOUT_SECS);
+        }
+    }
+
+    pub const fn query_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.query_timeout_secs as u64)
+        // `as` is lossless here (u16 -> u64); `u64::from` isn't `const fn`
+        // for this pair, so the cast is kept instead of dropping `const`.
     }
 }
 
@@ -312,6 +337,34 @@ mod tests {
             settings.set_tab_width_from_input(bad);
             assert_eq!(settings.tab_width, 2, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn query_timeout_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_query_timeout_from_input(" 60 ");
+        assert_eq!(settings.query_timeout_secs, 60);
+        settings.set_query_timeout_from_input("0");
+        assert_eq!(settings.query_timeout_secs, MIN_QUERY_TIMEOUT_SECS);
+        settings.set_query_timeout_from_input("99999");
+        assert_eq!(settings.query_timeout_secs, MAX_QUERY_TIMEOUT_SECS);
+    }
+
+    #[test]
+    fn invalid_query_timeout_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_query_timeout_from_input("45");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_query_timeout_from_input(bad);
+            assert_eq!(settings.query_timeout_secs, 45, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn query_timeout_converts_seconds_to_a_duration() {
+        let mut settings = SettingsState::default();
+        settings.set_query_timeout_from_input("12");
+        assert_eq!(settings.query_timeout(), std::time::Duration::from_secs(12));
     }
 
     #[test]

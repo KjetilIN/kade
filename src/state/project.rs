@@ -1,7 +1,7 @@
 use super::storage::{self, LoadFailure, SaveFailure};
-use crate::db::driver::SqlDriver;
+use crate::db::driver::{QueryError, SqlDriver};
 use crate::db::schema::SchemaSnapshot;
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectState {
@@ -49,8 +49,9 @@ impl ProjectState {
     pub async fn query(
         &mut self,
         statement: &str,
-    ) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
-        self.driver.query(statement).await
+        timeout: Duration,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, QueryError> {
+        self.driver.query(statement, timeout).await
     }
 
     // No caller yet in this batch — Batch 2's schema browser is the first

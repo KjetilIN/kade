@@ -1,12 +1,15 @@
 use dioxus::prelude::*;
 
 use crate::components::TextField;
-use crate::state::{SettingsState, MAX_FONT_SIZE, MIN_FONT_SIZE};
+use crate::state::{
+    SettingsState, MAX_FONT_SIZE, MAX_QUERY_TIMEOUT_SECS, MIN_FONT_SIZE, MIN_QUERY_TIMEOUT_SECS,
+};
 
 #[component]
 pub(super) fn GeneralPage(
     mut draft: Signal<SettingsState>,
     mut font_text: Signal<String>,
+    mut query_timeout_text: Signal<String>,
 ) -> Element {
     rsx! {
         div { class: "flex max-w-[600px] flex-col gap-[18px]",
@@ -23,6 +26,23 @@ pub(super) fn GeneralPage(
                     let text = event.value();
                     draft.with_mut(|d| d.set_font_size_from_input(&text));
                     font_text.set(text);
+                },
+            }
+            TextField {
+                id: "settings-query-timeout".to_string(),
+                label: format!(
+                    "Query timeout ({MIN_QUERY_TIMEOUT_SECS}–{MAX_QUERY_TIMEOUT_SECS} seconds)",
+                ),
+                input_type: "number".to_string(),
+                extra_class: "max-w-[140px]".to_string(),
+                min: Some(MIN_QUERY_TIMEOUT_SECS.to_string()),
+                max: Some(MAX_QUERY_TIMEOUT_SECS.to_string()),
+                value: Some(query_timeout_text()),
+                disabled: false,
+                oninput: move |event: FormEvent| {
+                    let text = event.value();
+                    draft.with_mut(|d| d.set_query_timeout_from_input(&text));
+                    query_timeout_text.set(text);
                 },
             }
         }
