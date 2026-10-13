@@ -153,6 +153,23 @@ async fn schema_browser_tree() {
         "customers should be visible after reopening the sidebar"
     );
 
+    eprintln!("== filtering narrows the tree to matching tables ==");
+    let filter_input = Locator::Css("#schema-browser-filter");
+    dom::set_value(&client, filter_input, "ord").await;
+    assert!(
+        dom::displayed(&client, orders).await,
+        "orders should still be displayed while filtering for 'ord'"
+    );
+    assert!(
+        dom::not_exists(&client, customers).await,
+        "customers should be hidden while filtering for 'ord'"
+    );
+    dom::set_value(&client, filter_input, "").await;
+    assert!(
+        dom::displayed(&client, customers).await,
+        "customers should reappear once the filter is cleared"
+    );
+
     eprintln!("== clicking refresh re-fetches without losing the tree ==");
     let refresh_xpath = locator::aria("Refresh schema");
     dom::find(&client, Locator::XPath(&refresh_xpath))

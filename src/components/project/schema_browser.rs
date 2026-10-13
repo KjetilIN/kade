@@ -4,7 +4,7 @@ use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use super::schema_tree::{
-    format_row_estimate, tree_from_snapshot, tree_is_empty, SchemaNode, TableNode,
+    filter_tree, format_row_estimate, tree_from_snapshot, tree_is_empty, SchemaNode, TableNode,
 };
 use crate::components::{use_toast, IconButton, IconChevron, IconRefresh};
 use crate::state::ProjectStateManager;
@@ -51,6 +51,7 @@ pub fn SchemaBrowser(
     let collapsed_schemas = use_signal(HashSet::<String>::new);
     let mut expanded_tables = use_signal(HashSet::<String>::new);
     let mut refreshing = use_signal(|| false);
+    let mut filter_text = use_signal(String::new);
 
     let is_open = open_map.0.read().get(&project_id).copied().unwrap_or(true);
     let effect_id = project_id.clone();
@@ -84,7 +85,11 @@ pub fn SchemaBrowser(
         .read()
         .get_project(&project_id)
         .and_then(|project| project.schema().cloned());
-    let tree = snapshot.as_ref().map(tree_from_snapshot);
+    let is_filtering = !filter_text().trim().is_empty();
+    let tree = snapshot
+        .as_ref()
+        .map(tree_from_snapshot)
+        .map(|tree| filter_tree(&tree, &filter_text()));
     let error_message = error();
 
     if !is_open {
@@ -146,6 +151,18 @@ pub fn SchemaBrowser(
                     }
                 }
             }
+            if connected && error_message.is_none() && !loading() {
+                div { class: "flex-none border-b border-border px-3 py-2",
+                    input {
+                        id: "schema-browser-filter",
+                        r#type: "text",
+                        placeholder: "Filter tables…",
+                        class: "w-full rounded-[6px] border border-border bg-bg px-2 py-1 text-xs text-fg outline-none placeholder:text-fg-faint",
+                        value: "{filter_text}",
+                        oninput: move |event| filter_text.set(event.value()),
+                    }
+                }
+            }
             div { class: "min-h-0 flex-1 overflow-auto py-2",
                 if !connected {
                     p { class: "px-3 text-xs text-fg-faint", "Not connected" }
@@ -174,10 +191,12 @@ pub fn SchemaBrowser(
                         }
                     }
                 } else if tree.as_ref().is_none_or(tree_is_empty) {
-                    p { class: "px-3 text-xs text-fg-faint", "No tables in this database" }
+                    p { class: "px-3 text-xs text-fg-faint",
+                        if is_filtering { "No tables match your filter" } else { "No tables in this database" }
+                    }
                 } else if let Some(tree) = tree {
                     for schema in tree.schemas {
-                        {schema_node(schema, collapsed_schemas, expanded_tables)}
+                        {schema_node(schema, collapsed_schemas, expanded_tables, is_filtering)}
                     }
                 }
             }
@@ -189,9 +208,10 @@ fn schema_node(
     schema: SchemaNode,
     mut collapsed: Signal<HashSet<String>>,
     expanded_tables: Signal<HashSet<String>>,
+    force_expand: bool,
 ) -> Element {
     let name = schema.name.clone();
-    let expanded = !collapsed().contains(&name);
+    let expanded = force_expand || !collapsed().contains(&name);
     let toggle_label = if expanded {
         format!("Collapse schema {name}")
     } else {
@@ -219,7 +239,7 @@ fn schema_node(
             }
             if expanded {
                 for table in schema.tables {
-                    {table_node(&schema.name, table, expanded_tables)}
+                    {table_node(&schema.name, table, expanded_tables, force_expand)}
                 }
             }
         }
@@ -240,9 +260,10 @@ fn table_node(
     schema_name: &str,
     table: TableNode,
     mut expanded_tables: Signal<HashSet<String>>,
+    force_expand: bool,
 ) -> Element {
     let key = table_key(schema_name, &table.name);
-    let expanded = expanded_tables().contains(&key);
+    let expanded = force_expand || expanded_tables().contains(&key);
     let toggle_label = if expanded {
         format!("Collapse table {key}")
     } else {

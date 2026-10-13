@@ -64,6 +64,52 @@ pub fn tree_is_empty(tree: &SchemaTree) -> bool {
     tree.schemas.iter().all(|schema| schema.tables.is_empty())
 }
 
+/// Case-insensitive substring match against a table's own name or any of
+/// its columns' names.
+fn table_matches(table: &TableNode, needle: &str) -> bool {
+    table.name.to_lowercase().contains(needle)
+        || table
+            .columns
+            .iter()
+            .any(|column| column.name.to_lowercase().contains(needle))
+}
+
+/// Keeps only tables (and their schemas) matching `query` by table name or
+/// column name, case-insensitively. An empty/whitespace-only `query`
+/// returns `tree` unchanged — the caller uses that to tell "filtering" apart
+/// from "showing everything" (matching tables should render expanded while
+/// filtering; the full tree keeps its normal collapsed/expanded state).
+#[must_use]
+pub fn filter_tree(tree: &SchemaTree, query: &str) -> SchemaTree {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return tree.clone();
+    }
+
+    SchemaTree {
+        schemas: tree
+            .schemas
+            .iter()
+            .filter_map(|schema| {
+                let tables: Vec<TableNode> = schema
+                    .tables
+                    .iter()
+                    .filter(|table| table_matches(table, &needle))
+                    .cloned()
+                    .collect();
+                if tables.is_empty() {
+                    None
+                } else {
+                    Some(SchemaNode {
+                        name: schema.name.clone(),
+                        tables,
+                    })
+                }
+            })
+            .collect(),
+    }
+}
+
 /// Formats an approximate row count for display (always prefixed `~` since
 /// `pg_class.reltuples` is a planner estimate, not an exact count even for
 /// small tables). Negative input (shouldn't happen — the query already
@@ -227,5 +273,81 @@ mod tests {
     #[test]
     fn format_row_estimate_clamps_negative_to_zero() {
         assert_eq!(format_row_estimate(-5), "~0 rows");
+    }
+
+    fn sample_tree() -> SchemaTree {
+        SchemaTree {
+            schemas: vec![
+                SchemaNode {
+                    name: "public".to_string(),
+                    tables: vec![
+                        TableNode {
+                            name: "customers".to_string(),
+                            columns: vec![ColumnNode {
+                                name: "email".to_string(),
+                                data_type: "text".to_string(),
+                                is_primary_key: false,
+                            }],
+                            approx_row_count: None,
+                        },
+                        TableNode {
+                            name: "orders".to_string(),
+                            columns: vec![ColumnNode {
+                                name: "customer_id".to_string(),
+                                data_type: "integer".to_string(),
+                                is_primary_key: false,
+                            }],
+                            approx_row_count: None,
+                        },
+                    ],
+                },
+                SchemaNode {
+                    name: "reporting".to_string(),
+                    tables: vec![TableNode {
+                        name: "summary".to_string(),
+                        columns: vec![],
+                        approx_row_count: None,
+                    }],
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn filter_tree_with_empty_query_returns_the_tree_unchanged() {
+        let tree = sample_tree();
+        assert_eq!(filter_tree(&tree, ""), tree);
+        assert_eq!(filter_tree(&tree, "   "), tree);
+    }
+
+    #[test]
+    fn filter_tree_matches_by_table_name_case_insensitively() {
+        let filtered = filter_tree(&sample_tree(), "ORD");
+        assert_eq!(filtered.schemas.len(), 1);
+        assert_eq!(filtered.schemas[0].name, "public");
+        assert_eq!(filtered.schemas[0].tables.len(), 1);
+        assert_eq!(filtered.schemas[0].tables[0].name, "orders");
+    }
+
+    #[test]
+    fn filter_tree_matches_by_column_name() {
+        let filtered = filter_tree(&sample_tree(), "email");
+        assert_eq!(filtered.schemas.len(), 1);
+        assert_eq!(filtered.schemas[0].tables.len(), 1);
+        assert_eq!(filtered.schemas[0].tables[0].name, "customers");
+    }
+
+    #[test]
+    fn filter_tree_drops_schemas_with_no_matching_tables() {
+        let filtered = filter_tree(&sample_tree(), "summary");
+        assert_eq!(filtered.schemas.len(), 1);
+        assert_eq!(filtered.schemas[0].name, "reporting");
+    }
+
+    #[test]
+    fn filter_tree_with_no_match_returns_an_empty_tree() {
+        let filtered = filter_tree(&sample_tree(), "nonexistent");
+        assert!(filtered.schemas.is_empty());
+        assert!(tree_is_empty(&filtered));
     }
 }
