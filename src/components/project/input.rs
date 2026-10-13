@@ -3,10 +3,18 @@ use dioxus::prelude::*;
 use crate::components::{
     modifier_label, HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
 };
+use std::time::Duration;
+
 use crate::db::schema::SchemaSnapshot;
 use crate::sql::autocomplete;
-use crate::sql::lexer::{self, TokenKind};
+use crate::sql::lexer::{self, Span, TokenKind};
+use crate::sql::parser;
 use crate::state::SettingsState;
+
+/// How long to wait after the last keystroke before re-parsing (#79) — the
+/// parser runs on a debounce, not on every keystroke, to avoid redoing it
+/// dozens of times while the user is still typing.
+const PARSE_DEBOUNCE: Duration = Duration::from_millis(400);
 
 const DEFAULT_SYNTAX_CLASS: &str = "text-fg";
 
@@ -74,6 +82,76 @@ fn highlighted_spans(text: &str) -> Vec<(String, &'static str)> {
         spans.push((text[cursor..].to_string(), DEFAULT_SYNTAX_CLASS));
     }
     spans
+}
+
+/// Parses `text` and, if it doesn't parse cleanly, returns the error's span
+/// and message for the inline marker (#79). `None` both when it parses and
+/// when it doesn't even tokenize (a lex error is a separate concern from
+/// this issue, which is specifically about the parser's errors).
+fn parse_error_marker(text: &str) -> Option<(Span, String)> {
+    let tokens = lexer::tokenize(text).ok()?;
+    let error = parser::parse(&tokens).err()?;
+    Some((error.span, error.message))
+}
+
+/// Re-splits `segments` (from `highlighted_spans`) so the byte range
+/// overlapping `marker_span` is tagged `true`, for the error-underline
+/// render pass — independent of each segment's syntax-color class, so a
+/// marker spanning (or landing inside) any token still renders correctly.
+fn apply_error_marker(
+    segments: Vec<(String, &'static str)>,
+    marker_span: Option<Span>,
+) -> Vec<(String, &'static str, bool)> {
+    let Some(marker_span) = marker_span else {
+        return segments.into_iter().map(|(t, c)| (t, c, false)).collect();
+    };
+
+    let mut result = Vec::new();
+    let mut cursor = 0;
+    for (text, class) in segments {
+        let seg_start = cursor;
+        let seg_end = cursor + text.len();
+        cursor = seg_end;
+
+        let overlap_start = marker_span.start.max(seg_start);
+        let overlap_end = marker_span.end.min(seg_end).max(overlap_start);
+        if overlap_start >= overlap_end {
+            result.push((text, class, false));
+            continue;
+        }
+
+        let local_start = overlap_start - seg_start;
+        let local_end = overlap_end - seg_start;
+        if local_start > 0 {
+            result.push((text[..local_start].to_string(), class, false));
+        }
+        result.push((text[local_start..local_end].to_string(), class, true));
+        if local_end < text.len() {
+            result.push((text[local_end..].to_string(), class, false));
+        }
+    }
+    result
+}
+
+/// Clears any existing marker immediately (so a stale one never lingers past
+/// an edit that already changed the text) and schedules a debounced
+/// re-parse; a newer call's `generation` makes an in-flight older one a
+/// no-op when it eventually wakes up.
+fn schedule_parse_check(
+    text: String,
+    mut parse_generation: Signal<u64>,
+    mut error_marker: Signal<Option<(Span, String)>>,
+) {
+    let generation = parse_generation() + 1;
+    parse_generation.set(generation);
+    error_marker.set(None);
+    spawn(async move {
+        tokio::time::sleep(PARSE_DEBOUNCE).await;
+        if parse_generation() != generation {
+            return;
+        }
+        error_marker.set(parse_error_marker(&text));
+    });
 }
 
 fn would_overflow_minimized_pill(text: &str) -> bool {
@@ -169,6 +247,8 @@ pub fn InputSection(
     let mut is_expanded = use_signal(|| true);
     let mut selected_suggestion = use_signal(|| 0_usize);
     let mut suggestions_dismissed = use_signal(|| false);
+    let error_marker = use_signal(|| None::<(Span, String)>);
+    let parse_generation = use_signal(|| 0_u64);
     let settings = use_context::<Signal<SettingsState>>();
 
     // Clicking a table/column in the schema browser (#85) requests an
@@ -192,11 +272,14 @@ pub fn InputSection(
         model.set(InputModel::Sql);
         is_expanded.set(true);
         insert_request.set(None);
+        schedule_parse_check(input_value(), parse_generation, error_marker);
     });
 
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;
-    let segments = highlighted_spans(&input_value());
+    let marker_span = error_marker().map(|(span, _)| span);
+    let marker_message = error_marker().map(|(_, message)| message);
+    let segments = apply_error_marker(highlighted_spans(&input_value()), marker_span);
     let gutter_offset = format!("transform: translateY(-{}px);", scroll_top());
     let has_text = !input_value().trim().is_empty();
     let editor_style = settings.read().editor_style();
@@ -267,8 +350,12 @@ pub fn InputSection(
                                 div {
                                     class: "pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap",
                                     style: "{gutter_offset} {editor_style}",
-                                    for (text, class) in segments {
-                                        span { class, "{text}" }
+                                    for (text , class , is_error) in segments {
+                                        span {
+                                            class: if is_error { format!("{class} underline decoration-error decoration-wavy") } else { class.to_string() },
+                                            title: if is_error { marker_message.clone() } else { None },
+                                            "{text}"
+                                        }
                                     }
                                 }
                                 textarea {
@@ -283,9 +370,10 @@ pub fn InputSection(
                                         if is_model_command(&value) {
                                             open_model_picker();
                                         }
-                                        input_value.set(value);
+                                        input_value.set(value.clone());
                                         selected_suggestion.set(0);
                                         suggestions_dismissed.set(false);
+                                        schedule_parse_check(value, parse_generation, error_marker);
                                     },
                                     onscroll: move |event| scroll_top.set(event.scroll_top()),
                                     onblur: move |_| suggestions_dismissed.set(true),
@@ -525,5 +613,84 @@ mod tests {
         let text = "SELECT @foo";
         let spans = highlighted_spans(text);
         assert_eq!(spans, vec![(text.to_string(), DEFAULT_SYNTAX_CLASS)]);
+    }
+
+    #[test]
+    fn parse_error_marker_is_none_for_valid_sql() {
+        assert_eq!(parse_error_marker("SELECT id FROM users"), None);
+    }
+
+    #[test]
+    fn parse_error_marker_is_some_for_invalid_sql() {
+        let marker = parse_error_marker("SELECT FROM").expect("expected a parse error");
+        assert!(marker.1.contains("identifier"));
+    }
+
+    #[test]
+    fn parse_error_marker_is_none_when_it_does_not_even_tokenize() {
+        // A lex error is out of scope for this issue — only parser errors
+        // get a marker.
+        assert_eq!(parse_error_marker("SELECT @foo"), None);
+    }
+
+    #[test]
+    fn apply_error_marker_with_no_marker_leaves_segments_unmarked() {
+        let segments = vec![("SELECT".to_string(), "text-syntax-keyword")];
+        let result = apply_error_marker(segments, None);
+        assert_eq!(
+            result,
+            vec![("SELECT".to_string(), "text-syntax-keyword", false)]
+        );
+    }
+
+    #[test]
+    fn apply_error_marker_marks_a_span_fully_inside_one_segment() {
+        let segments = vec![("customers".to_string(), DEFAULT_SYNTAX_CLASS)];
+        let result = apply_error_marker(segments, Some(Span { start: 2, end: 5 }));
+        assert_eq!(
+            result,
+            vec![
+                ("cu".to_string(), DEFAULT_SYNTAX_CLASS, false),
+                ("sto".to_string(), DEFAULT_SYNTAX_CLASS, true),
+                ("mers".to_string(), DEFAULT_SYNTAX_CLASS, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_error_marker_marks_a_span_across_multiple_segments() {
+        let segments = vec![
+            ("SELECT".to_string(), "text-syntax-keyword"),
+            (" ".to_string(), DEFAULT_SYNTAX_CLASS),
+            ("FROM".to_string(), "text-syntax-keyword"),
+        ];
+        // Marks the trailing "T" of SELECT, the space, and the leading "F".
+        let result = apply_error_marker(segments, Some(Span { start: 5, end: 8 }));
+        assert_eq!(
+            result,
+            vec![
+                ("SELEC".to_string(), "text-syntax-keyword", false),
+                ("T".to_string(), "text-syntax-keyword", true),
+                (" ".to_string(), DEFAULT_SYNTAX_CLASS, true),
+                ("F".to_string(), "text-syntax-keyword", true),
+                ("ROM".to_string(), "text-syntax-keyword", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_error_marker_at_exact_segment_boundaries_marks_whole_segment() {
+        let segments = vec![
+            ("SELECT".to_string(), "text-syntax-keyword"),
+            (" FROM".to_string(), DEFAULT_SYNTAX_CLASS),
+        ];
+        let result = apply_error_marker(segments, Some(Span { start: 0, end: 6 }));
+        assert_eq!(
+            result,
+            vec![
+                ("SELECT".to_string(), "text-syntax-keyword", true),
+                (" FROM".to_string(), DEFAULT_SYNTAX_CLASS, false),
+            ]
+        );
     }
 }

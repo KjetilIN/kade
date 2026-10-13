@@ -3,6 +3,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use fantoccini::Locator;
 use support::{dom, fixtures, locator, process};
 
@@ -126,5 +128,22 @@ async fn editor_intelligence() {
     assert!(
         output_text.contains("Statement 2 failed"),
         "expected 'Statement 2 failed', got: {output_text}"
+    );
+
+    eprintln!("== an invalid statement gets an inline error marker after the debounce ==");
+    let marker = Locator::Css(".pointer-events-none.absolute.inset-0 .decoration-wavy");
+    ensure_expanded(&client).await;
+    dom::set_value(&client, sql_editor, "SELECT FROM").await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(
+        dom::exists(&client, marker).await,
+        "expected an inline error marker for invalid SQL"
+    );
+
+    eprintln!("== fixing the statement clears the marker immediately ==");
+    dom::set_value(&client, sql_editor, "SELECT id FROM users").await;
+    assert!(
+        dom::not_exists(&client, marker).await,
+        "expected the marker to clear as soon as the text changes"
     );
 }
