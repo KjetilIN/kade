@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::components::{
     modifier_label, HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
 };
+use crate::sql::autocomplete;
 use crate::sql::lexer::{self, TokenKind};
 use crate::state::SettingsState;
 
@@ -111,6 +112,34 @@ fn submit_current_input(
     is_expanded.set(false);
 }
 
+/// Replaces the word currently being completed (see
+/// `autocomplete::current_word`) with `suggestion`, plus a trailing space so
+/// the completed word no longer re-matches itself as a fresh partial word.
+fn accept_suggestion(mut input_value: Signal<String>, suggestion: &str) {
+    input_value.with_mut(|value| {
+        let word_len = autocomplete::current_word(value).len();
+        value.truncate(value.len() - word_len);
+        value.push_str(suggestion);
+        value.push(' ');
+    });
+}
+
+const fn next_suggestion_index(current: usize, len: usize) -> usize {
+    if len == 0 {
+        0
+    } else {
+        (current + 1) % len
+    }
+}
+
+const fn prev_suggestion_index(current: usize, len: usize) -> usize {
+    if len == 0 {
+        0
+    } else {
+        (current + len - 1) % len
+    }
+}
+
 const fn expanded_mode_button_class(active: bool) -> &'static str {
     if active {
         "flex h-6 w-6 items-center justify-center rounded-[6px] border border-accent-border bg-accent text-bg transition"
@@ -136,6 +165,8 @@ pub fn InputSection(
     let mut model = use_signal(|| InputModel::Sql);
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut is_expanded = use_signal(|| true);
+    let mut selected_suggestion = use_signal(|| 0_usize);
+    let mut suggestions_dismissed = use_signal(|| false);
     let settings = use_context::<Signal<SettingsState>>();
 
     // Clicking a table/column in the schema browser (#85) requests an
@@ -168,6 +199,11 @@ pub fn InputSection(
     let has_text = !input_value().trim().is_empty();
     let editor_style = settings.read().editor_style();
     let tab_spaces = " ".repeat(usize::from(settings.read().tab_width));
+    let suggestions = if suggestions_dismissed() {
+        Vec::new()
+    } else {
+        autocomplete::keyword_and_function_suggestions(autocomplete::current_word(&input_value()))
+    };
 
     rsx! {
         form {
@@ -246,12 +282,38 @@ pub fn InputSection(
                                             open_model_picker();
                                         }
                                         input_value.set(value);
+                                        selected_suggestion.set(0);
+                                        suggestions_dismissed.set(false);
                                     },
                                     onscroll: move |event| scroll_top.set(event.scroll_top()),
-                                    onkeydown: move |event| {
+                                    onblur: move |_| suggestions_dismissed.set(true),
+                                    onkeydown: {
+                                        let suggestions = suggestions.clone();
+                                        move |event| {
                                         let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
                                         let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
-                                        if event.key() == Key::Enter && modifier_held {
+                                        let has_suggestions = !suggestions.is_empty();
+                                        if has_suggestions && event.key() == Key::ArrowDown {
+                                            event.prevent_default();
+                                            selected_suggestion
+                                                .set(next_suggestion_index(selected_suggestion(), suggestions.len()));
+                                        } else if has_suggestions && event.key() == Key::ArrowUp {
+                                            event.prevent_default();
+                                            selected_suggestion
+                                                .set(prev_suggestion_index(selected_suggestion(), suggestions.len()));
+                                        } else if has_suggestions && event.key() == Key::Escape {
+                                            event.prevent_default();
+                                            suggestions_dismissed.set(true);
+                                        } else if has_suggestions
+                                            && !modifier_held
+                                            && matches!(event.key(), Key::Enter | Key::Tab)
+                                        {
+                                            event.prevent_default();
+                                            if let Some(choice) = suggestions.get(selected_suggestion() % suggestions.len())
+                                            {
+                                                accept_suggestion(input_value, choice);
+                                            }
+                                        } else if event.key() == Key::Enter && modifier_held {
                                             event.prevent_default();
                                             submit_current_input(input_value, is_expanded, model(), on_submit);
                                         } else if modifier_held && is_e {
@@ -265,7 +327,26 @@ pub fn InputSection(
                                             event.prevent_default();
                                             input_value.with_mut(|value| value.push_str(&tab_spaces));
                                         }
+                                        }
                                     },
+                                }
+                                if !suggestions.is_empty() {
+                                    div {
+                                        class: "absolute left-0 top-full z-10 mt-1 w-56 overflow-hidden rounded-[8px] border border-border bg-surface shadow-lg",
+                                        for (idx , suggestion) in suggestions.iter().copied().enumerate() {
+                                            button {
+                                                r#type: "button",
+                                                class: if idx == selected_suggestion() % suggestions.len() {
+                                                    "block w-full px-3 py-1.5 text-left font-mono text-xs bg-accent/12 text-fg"
+                                                } else {
+                                                    "block w-full px-3 py-1.5 text-left font-mono text-xs text-fg-muted hover:bg-fg/5"
+                                                },
+                                                onmousedown: move |event| event.prevent_default(),
+                                                onclick: move |_| accept_suggestion(input_value, suggestion),
+                                                "{suggestion}"
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
