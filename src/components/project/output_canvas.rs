@@ -1,6 +1,7 @@
 use crate::components::{HexagonMark, IconGrid};
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
+use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutputView {
@@ -81,6 +82,24 @@ struct TableSort {
     column: usize,
     direction: SortDirection,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ColumnResize {
+    column: usize,
+    start_x: f64,
+    start_width: f64,
+}
+
+#[derive(Clone, Copy)]
+struct TableControls {
+    sort: Signal<Option<TableSort>>,
+    column_order: Signal<Vec<usize>>,
+    column_widths: Signal<Vec<Option<f64>>>,
+    dragged_column: Signal<Option<usize>>,
+    resize: Signal<Option<ColumnResize>>,
+}
+
+const MIN_COLUMN_WIDTH: f64 = 96.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryStats {
@@ -205,9 +224,7 @@ fn sort_rows(mut rows: Vec<Vec<TableCell>>, sort: Option<TableSort>) -> Vec<Vec<
     rows
 }
 
-fn compare_sort_values(left: Option<&SortValue>, right: Option<&SortValue>) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-
+fn compare_sort_values(left: Option<&SortValue>, right: Option<&SortValue>) -> Ordering {
     match (left, right) {
         (Some(SortValue::Null) | None, Some(SortValue::Null) | None) => Ordering::Equal,
         (Some(SortValue::Null) | None, _) => Ordering::Greater,
@@ -218,6 +235,32 @@ fn compare_sort_values(left: Option<&SortValue>, right: Option<&SortValue>) -> s
         (Some(SortValue::Text(left)), Some(SortValue::Text(right))) => left.cmp(right),
         (Some(left), Some(right)) => sort_value_label(left).cmp(sort_value_label(right)),
     }
+}
+
+fn reorder_columns(
+    mut order: Vec<usize>,
+    source: usize,
+    target: usize,
+    insert_after: bool,
+) -> Vec<usize> {
+    let Some(source_position) = order.iter().position(|column| *column == source) else {
+        return order;
+    };
+    if !order.contains(&target) {
+        return order;
+    }
+    if source == target {
+        return order;
+    }
+
+    order.remove(source_position);
+    let target_position = order
+        .iter()
+        .position(|column| *column == target)
+        .expect("target is retained when source and target differ");
+    let insertion_index = target_position + usize::from(insert_after);
+    order.insert(insertion_index, source);
+    order
 }
 
 const fn sort_value_label(value: &SortValue) -> &str {
@@ -237,7 +280,102 @@ const fn tab_class(active: bool) -> &'static str {
     }
 }
 
-fn render_query_output(output: QueryOutput, mut sort: Signal<Option<TableSort>>) -> Element {
+fn render_table_header(
+    columns: &[String],
+    active_sort: Option<TableSort>,
+    order: Vec<usize>,
+    widths: &[Option<f64>],
+    controls: TableControls,
+) -> Element {
+    let mut sort = controls.sort;
+    let mut column_order = controls.column_order;
+    let column_widths = controls.column_widths;
+    let mut dragged_column = controls.dragged_column;
+    let mut resize = controls.resize;
+    rsx! {
+        thead {
+            tr {
+                for (index, column, width) in order
+                    .into_iter()
+                    .map(|index| (index, columns[index].clone(), widths[index])) {
+                    th {
+                        class: "relative border-b border-border bg-surface px-3 py-2 text-xs font-semibold whitespace-nowrap text-fg",
+                        style: width.map(|width| format!("width: {width}px;")),
+                        draggable: true,
+                        ondragstart: move |_| dragged_column.set(Some(index)),
+                        ondragend: move |_| dragged_column.set(None),
+                        button {
+                            r#type: "button",
+                            class: "inline-flex items-center gap-1 hover:text-accent",
+                            aria_label: "Sort by {column}",
+                            onclick: move |_| sort.set(next_sort(sort(), index)),
+                            "{column}"
+                            if active_sort.map(|active| active.column) == Some(index) {
+                                span {
+                                    aria_hidden: "true",
+                                    if active_sort.map(|active| active.direction) == Some(SortDirection::Ascending) {
+                                        "↑"
+                                    } else {
+                                        "↓"
+                                    }
+                                }
+                            }
+                        }
+                        if dragged_column().is_some_and(|source| source != index) {
+                            div {
+                                class: "absolute inset-y-0 left-0 z-10 w-1/2",
+                                ondragover: move |event| event.prevent_default(),
+                                ondrop: move |_| {
+                                    if let Some(source) = dragged_column() {
+                                        column_order.set(reorder_columns(
+                                            column_order(),
+                                            source,
+                                            index,
+                                            false,
+                                        ));
+                                    }
+                                    dragged_column.set(None);
+                                },
+                            }
+                            div {
+                                class: "absolute inset-y-0 right-0 z-10 w-1/2",
+                                ondragover: move |event| event.prevent_default(),
+                                ondrop: move |_| {
+                                    if let Some(source) = dragged_column() {
+                                        column_order.set(reorder_columns(
+                                            column_order(),
+                                            source,
+                                            index,
+                                            true,
+                                        ));
+                                    }
+                                    dragged_column.set(None);
+                                },
+                            }
+                        }
+                        div {
+                            class: "absolute inset-y-0 right-0 z-20 w-1 cursor-col-resize",
+                            aria_label: "Resize {column}",
+                            onmousedown: move |event| {
+                                let current_width = column_widths()
+                                    .get(index)
+                                    .and_then(|width| *width)
+                                    .unwrap_or(MIN_COLUMN_WIDTH);
+                                resize.set(Some(ColumnResize {
+                                    column: index,
+                                    start_x: event.data().coordinates().client().x,
+                                    start_width: current_width,
+                                }));
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn render_query_output(output: QueryOutput, controls: TableControls) -> Element {
     match output {
         QueryOutput::Message(message) => rsx! {
             pre {
@@ -247,44 +385,43 @@ fn render_query_output(output: QueryOutput, mut sort: Signal<Option<TableSort>>)
             }
         },
         QueryOutput::Table { columns, rows } => {
-            let active_sort = sort();
+            let active_sort = (controls.sort)();
             let rows = sort_rows(rows, active_sort);
+            let order = (controls.column_order)();
+            let widths = (controls.column_widths)();
+            let mut column_widths = controls.column_widths;
+            let mut resize = controls.resize;
             rsx! {
             table {
                 class: "w-full min-w-max border-collapse text-left",
-                thead {
-                    tr {
-                        for (index, column) in columns.into_iter().enumerate() {
-                            th {
-                                class: "border-b border-border bg-surface px-3 py-2 text-xs font-semibold whitespace-nowrap text-fg",
-                                button {
-                                    r#type: "button",
-                                    class: "inline-flex items-center gap-1 hover:text-accent",
-                                    aria_label: "Sort by {column}",
-                                    onclick: move |_| sort.set(next_sort(sort(), index)),
-                                    "{column}"
-                                    if active_sort.map(|active| active.column) == Some(index) {
-                                        span {
-                                            aria_hidden: "true",
-                                            if active_sort.map(|active| active.direction) == Some(SortDirection::Ascending) {
-                                                "↑"
-                                            } else {
-                                                "↓"
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                onmousemove: move |event| {
+                    let Some(resize_state) = resize() else {
+                        return;
+                    };
+                    let width = (resize_state.start_width
+                        + event.data().coordinates().client().x - resize_state.start_x)
+                        .max(MIN_COLUMN_WIDTH);
+                    column_widths.with_mut(|widths| {
+                        widths[resize_state.column] = Some(width);
+                    });
+                },
+                onmouseup: move |_| resize.set(None),
+                {render_table_header(
+                    &columns,
+                    active_sort,
+                    order,
+                    &widths,
+                    controls,
+                )}
                 tbody {
                     for row in rows {
                         tr {
-                            for value in row {
+                            for index in &(controls.column_order)() {
                                 td {
+                                    style: (controls.column_widths)()[*index]
+                                        .map(|width| format!("width: {width}px;")),
                                     class: "border-b border-border/50 px-3 py-2 text-sm whitespace-nowrap text-fg",
-                                    "{value.display}"
+                                    "{row[*index].display}"
                                 }
                             }
                         }
@@ -298,8 +435,16 @@ fn render_query_output(output: QueryOutput, mut sort: Signal<Option<TableSort>>)
 
 #[component]
 pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats>) -> Element {
+    let column_count = match &output {
+        QueryOutput::Message(_) => 0,
+        QueryOutput::Table { columns, .. } => columns.len(),
+    };
     let mut active_view = use_signal(|| OutputView::Query);
     let sort = use_signal(|| None::<TableSort>);
+    let column_order = use_signal(move || (0..column_count).collect::<Vec<_>>());
+    let column_widths = use_signal(move || vec![None; column_count]);
+    let dragged_column = use_signal(|| None::<usize>);
+    let resize = use_signal(|| None::<ColumnResize>);
 
     rsx! {
         main {
@@ -329,7 +474,13 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                         if !query.is_empty() {
                             span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
                         }
-                        {render_query_output(output, sort)}
+                        {render_query_output(output, TableControls {
+                            sort,
+                            column_order,
+                            column_widths,
+                            dragged_column,
+                            resize,
+                        })}
                         if let Some(stats) = stats {
                             p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
                         }
@@ -454,5 +605,27 @@ mod tests {
             })
         );
         assert_eq!(next_sort(descending, 1), None);
+    }
+
+    #[test]
+    fn reorder_columns_moves_source_before_target() {
+        assert_eq!(
+            reorder_columns(vec![0, 1, 2, 3], 3, 1, false),
+            vec![0, 3, 1, 2]
+        );
+    }
+
+    #[test]
+    fn reorder_columns_moves_source_after_target() {
+        assert_eq!(
+            reorder_columns(vec![0, 1, 2, 3], 0, 2, true),
+            vec![1, 2, 0, 3]
+        );
+    }
+
+    #[test]
+    fn reorder_columns_ignores_unknown_or_identical_columns() {
+        assert_eq!(reorder_columns(vec![0, 1, 2], 4, 1, false), vec![0, 1, 2]);
+        assert_eq!(reorder_columns(vec![0, 1, 2], 1, 1, true), vec![0, 1, 2]);
     }
 }

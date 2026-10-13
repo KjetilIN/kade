@@ -130,6 +130,11 @@ async fn project_page_connected_database() {
         !rows.is_empty(),
         "expected at least one row in the results table"
     );
+    let resize_id_xpath = locator::aria("Resize id");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&resize_id_xpath)).await,
+        "each result column should expose a resize handle"
+    );
 
     eprintln!("== sorts result rows from the column header and clears sorting on third click ==");
     let first_cell = Locator::Css(".output-scroll tbody tr:first-child td:first-child");
