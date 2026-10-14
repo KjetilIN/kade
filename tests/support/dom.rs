@@ -18,6 +18,7 @@ const POLL: Duration = Duration::from_millis(100);
 // the same ones Selenium's Keys class uses).
 const KEY_CONTROL: char = '\u{E009}';
 const KEY_ENTER: char = '\u{E007}';
+const KEY_TAB: char = '\u{E004}';
 
 /// Holds Ctrl, presses Enter, releases both — the app's SQL editor submits
 /// on `meta() || ctrl()` + Enter; Control alone satisfies that on any OS
@@ -32,6 +33,18 @@ pub async fn press_ctrl_enter(client: &Client) {
         .perform_actions(seq)
         .await
         .expect("failed to perform Ctrl+Enter");
+}
+
+/// Presses Tab alone (no modifier) — the SQL editor intercepts this to
+/// insert a tab-width's worth of spaces instead of moving focus.
+pub async fn press_tab(client: &Client) {
+    let seq = KeyActions::new("keyboard".to_string())
+        .then(KeyAction::Down { value: KEY_TAB })
+        .then(KeyAction::Up { value: KEY_TAB });
+    client
+        .perform_actions(seq)
+        .await
+        .expect("failed to perform Tab");
 }
 
 async fn find_once(client: &Client, locator: Locator<'_>) -> Option<Element> {

@@ -25,7 +25,12 @@ use views::{Home, ProjectPage};
 mod components;
 mod db;
 mod menu;
+mod sql;
 mod state;
+// Not called by any non-test code yet — Batch 3's #103 (theme switcher) is
+// the first consumer. Same ahead-of-consumer situation as sql::ast/parser.
+#[allow(dead_code)]
+mod theme;
 mod views;
 
 #[derive(Debug, Clone, Routable, PartialEq, Eq)]

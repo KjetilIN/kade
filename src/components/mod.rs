@@ -26,4 +26,6 @@ pub use icons::{
 };
 
 mod ui;
-pub use ui::{Button, ButtonVariant, IconButton, TextField, INPUT_CLASS, LABEL_CLASS};
+pub use ui::{
+    modifier_label, Button, ButtonVariant, IconButton, TextField, INPUT_CLASS, LABEL_CLASS,
+};

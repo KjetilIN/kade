@@ -1,59 +1,12 @@
 use dioxus::prelude::*;
 
 use crate::components::{
-    HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
+    modifier_label, HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
 };
+use crate::sql::lexer::{self, TokenKind};
+use crate::state::SettingsState;
 
-const SQL_KEYWORDS: &[&str] = &[
-    "SELECT",
-    "FROM",
-    "WHERE",
-    "INSERT",
-    "INTO",
-    "VALUES",
-    "UPDATE",
-    "SET",
-    "DELETE",
-    "JOIN",
-    "INNER",
-    "LEFT",
-    "RIGHT",
-    "OUTER",
-    "ON",
-    "AND",
-    "OR",
-    "NOT",
-    "NULL",
-    "AS",
-    "GROUP",
-    "BY",
-    "ORDER",
-    "LIMIT",
-    "OFFSET",
-    "DISTINCT",
-    "HAVING",
-    "UNION",
-    "CASE",
-    "WHEN",
-    "THEN",
-    "ELSE",
-    "END",
-    "IN",
-    "EXISTS",
-    "LIKE",
-    "BETWEEN",
-    "IS",
-    "CREATE",
-    "TABLE",
-    "DROP",
-    "ALTER",
-    "INDEX",
-    "DEFAULT",
-    "PRIMARY",
-    "KEY",
-    "REFERENCES",
-    "WITH",
-];
+const DEFAULT_SYNTAX_CLASS: &str = "text-fg";
 
 // The minimized pill has no live text-measurement wired up, so "would this
 // wrap past one line" is approximated with a character count instead of an
@@ -75,44 +28,78 @@ pub struct InputSubmission {
     pub model: InputModel,
 }
 
-const fn modifier_label(is_macos: bool) -> &'static str {
-    if is_macos {
-        "⌘"
-    } else {
-        "Ctrl"
+const fn syntax_class(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Keyword(_) => "text-syntax-keyword",
+        TokenKind::StringLiteral => "text-syntax-string",
+        TokenKind::IntegerLiteral | TokenKind::FloatLiteral => "text-syntax-number",
+        TokenKind::Operator(_) | TokenKind::Punctuation(_) => "text-syntax-operator",
+        TokenKind::LineComment | TokenKind::BlockComment => "text-syntax-comment",
+        TokenKind::Identifier | TokenKind::QuotedIdentifier | TokenKind::Eof => {
+            DEFAULT_SYNTAX_CLASS
+        }
     }
 }
 
 /// Splits `text` into runs that reconstruct it exactly when concatenated,
-/// tagging each run as a SQL keyword (case-insensitive) or not, so the
-/// backdrop can color keywords without altering the underlying text.
-fn highlighted_segments(text: &str) -> Vec<(String, bool)> {
-    let mut segments = Vec::new();
-    let mut current = String::new();
-    let mut current_is_word = false;
-
-    for ch in text.chars() {
-        let is_word_char = ch.is_alphabetic();
-        if !current.is_empty() && is_word_char != current_is_word {
-            segments.push((std::mem::take(&mut current), current_is_word));
+/// each tagged with a syntax color class from the lexer's token stream.
+/// Whitespace between tokens (the lexer doesn't emit tokens for it) is
+/// re-inserted from the original text via each token's span. A lex error
+/// (an unrecognized character) only un-styles that one character — tokens
+/// before and after it keep highlighting, rather than one stray character
+/// blanking out the whole query.
+fn highlighted_spans(text: &str) -> Vec<(String, &'static str)> {
+    let mut spans = Vec::new();
+    let mut offset = 0;
+    while offset < text.len() {
+        let remainder = &text[offset..];
+        match lexer::tokenize(remainder) {
+            Ok(tokens) => {
+                push_token_spans(remainder, &tokens, &mut spans);
+                break;
+            }
+            Err(error) => {
+                // Everything up to the bad character was already proven
+                // lexable (tokenize only fails *at* the unrecognized
+                // character), so re-tokenizing just that prefix can't fail.
+                let good = &remainder[..error.span.start];
+                if let Ok(tokens) = lexer::tokenize(good) {
+                    push_token_spans(good, &tokens, &mut spans);
+                }
+                let bad_end = error
+                    .span
+                    .end
+                    .max(error.span.start + 1)
+                    .min(remainder.len());
+                spans.push((
+                    remainder[error.span.start..bad_end].to_string(),
+                    DEFAULT_SYNTAX_CLASS,
+                ));
+                offset += bad_end;
+            }
         }
-        current_is_word = is_word_char;
-        current.push(ch);
     }
-    if !current.is_empty() {
-        segments.push((current, current_is_word));
-    }
+    spans
+}
 
-    segments
-        .into_iter()
-        .map(|(text, is_word)| {
-            let is_keyword = is_word
-                && SQL_KEYWORDS
-                    .iter()
-                    .any(|keyword| keyword.eq_ignore_ascii_case(&text));
-            (text, is_keyword)
-        })
-        .collect()
+fn push_token_spans(text: &str, tokens: &[lexer::Token], spans: &mut Vec<(String, &'static str)>) {
+    let mut cursor = 0;
+    for token in tokens {
+        if token.kind == TokenKind::Eof {
+            break;
+        }
+        if token.span.start > cursor {
+            spans.push((
+                text[cursor..token.span.start].to_string(),
+                DEFAULT_SYNTAX_CLASS,
+            ));
+        }
+        spans.push((token.text.clone(), syntax_class(token.kind)));
+        cursor = token.span.end;
+    }
+    if cursor < text.len() {
+        spans.push((text[cursor..].to_string(), DEFAULT_SYNTAX_CLASS));
+    }
 }
 
 fn would_overflow_minimized_pill(text: &str) -> bool {
@@ -174,12 +161,15 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
     let mut model = use_signal(|| InputModel::Sql);
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut is_expanded = use_signal(|| true);
+    let settings = use_context::<Signal<SettingsState>>();
 
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;
-    let segments = highlighted_segments(&input_value());
+    let segments = highlighted_spans(&input_value());
     let gutter_offset = format!("transform: translateY(-{}px);", scroll_top());
     let has_text = !input_value().trim().is_empty();
+    let editor_style = settings.read().editor_style();
+    let tab_spaces = " ".repeat(usize::from(settings.read().tab_width));
 
     rsx! {
         form {
@@ -231,7 +221,7 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                             class: "relative flex items-stretch gap-3 font-mono text-sm",
                             div {
                                 class: "select-none overflow-hidden text-right text-fg-faint",
-                                style: "{gutter_offset}",
+                                style: "{gutter_offset} {editor_style}",
                                 for line in 1..=line_count {
                                     div { "{line}" }
                                 }
@@ -240,19 +230,16 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                 class: "relative flex-1",
                                 div {
                                     class: "pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap",
-                                    style: "{gutter_offset}",
-                                    for (text, is_keyword) in segments {
-                                        span {
-                                            class: if is_keyword { "text-accent" } else { "text-fg" },
-                                            "{text}"
-                                        }
+                                    style: "{gutter_offset} {editor_style}",
+                                    for (text, class) in segments {
+                                        span { class, "{text}" }
                                     }
                                 }
                                 textarea {
                                     id: "sql-editor",
                                     rows: "{line_count}",
                                     class: "w-full resize-none overflow-hidden whitespace-pre-wrap bg-transparent pr-9 leading-[1.6] text-transparent outline-none",
-                                    style: "caret-color: var(--color-fg);",
+                                    style: "caret-color: var(--color-fg); {editor_style}",
                                     value: "{input_value}",
                                     placeholder: "Write a SQL query...",
                                     oninput: move |event| {
@@ -272,6 +259,13 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                                         } else if modifier_held && is_e {
                                             event.prevent_default();
                                             is_expanded.set(!is_expanded());
+                                        } else if event.key() == Key::Tab {
+                                            // Appends at the end of the text rather than at the
+                                            // cursor: Dioxus desktop has no Rust-side access to the
+                                            // textarea's caret position (only reachable via a JS
+                                            // eval round-trip, not used anywhere else in this app).
+                                            event.prevent_default();
+                                            input_value.with_mut(|value| value.push_str(&tab_spaces));
                                         }
                                     },
                                 }
@@ -341,35 +335,81 @@ pub fn InputSection(on_submit: Option<EventHandler<InputSubmission>>) -> Element
                         onclick: move |_| open_model_picker(),
                         span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
                     }
-                    input {
-                        r#type: "text",
-                        value: input_value(),
-                        placeholder: "Ask kade or write SQL…",
-                        class: "min-w-0 flex-1 cursor-text overflow-hidden text-ellipsis whitespace-nowrap bg-transparent font-mono text-xs text-fg outline-none placeholder:text-fg-faint",
-                        onclick: move |_| is_expanded.set(true),
-                        oninput: move |event| {
-                            let value = event.value();
-                            let model_command = is_model_command(&value);
-                            let overflow = would_overflow_minimized_pill(&value);
-                            input_value.set(value);
-                            if model_command {
-                                open_model_picker();
+                    if model() == InputModel::Sql {
+                        div {
+                            class: "relative min-w-0 flex-1",
+                            div {
+                                class: "pointer-events-none absolute inset-0 flex items-center overflow-hidden",
+                                div {
+                                    class: "overflow-hidden whitespace-nowrap text-ellipsis font-mono text-xs",
+                                    for (text, class) in segments {
+                                        span { class, "{text}" }
+                                    }
+                                }
                             }
-                            if model_command || overflow {
-                                is_expanded.set(true);
+                            input {
+                                r#type: "text",
+                                value: input_value(),
+                                placeholder: "Ask kade or write SQL…",
+                                class: "w-full cursor-text overflow-hidden text-ellipsis whitespace-nowrap bg-transparent font-mono text-xs text-transparent outline-none placeholder:text-fg-faint",
+                                style: "caret-color: var(--color-fg);",
+                                onclick: move |_| is_expanded.set(true),
+                                oninput: move |event| {
+                                    let value = event.value();
+                                    let model_command = is_model_command(&value);
+                                    let overflow = would_overflow_minimized_pill(&value);
+                                    input_value.set(value);
+                                    if model_command {
+                                        open_model_picker();
+                                    }
+                                    if model_command || overflow {
+                                        is_expanded.set(true);
+                                    }
+                                },
+                                onkeydown: move |event| {
+                                    let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
+                                    let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
+                                    if event.key() == Key::Enter && modifier_held {
+                                        event.prevent_default();
+                                        submit_current_input(input_value, is_expanded, model(), on_submit);
+                                    } else if modifier_held && is_e {
+                                        event.prevent_default();
+                                        is_expanded.set(!is_expanded());
+                                    }
+                                },
                             }
-                        },
-                        onkeydown: move |event| {
-                            let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
-                            let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
-                            if event.key() == Key::Enter && modifier_held {
-                                event.prevent_default();
-                                submit_current_input(input_value, is_expanded, model(), on_submit);
-                            } else if modifier_held && is_e {
-                                event.prevent_default();
-                                is_expanded.set(!is_expanded());
-                            }
-                        },
+                        }
+                    } else {
+                        input {
+                            r#type: "text",
+                            value: input_value(),
+                            placeholder: "Ask kade or write SQL…",
+                            class: "min-w-0 flex-1 cursor-text overflow-hidden text-ellipsis whitespace-nowrap bg-transparent font-mono text-xs text-fg outline-none placeholder:text-fg-faint",
+                            onclick: move |_| is_expanded.set(true),
+                            oninput: move |event| {
+                                let value = event.value();
+                                let model_command = is_model_command(&value);
+                                let overflow = would_overflow_minimized_pill(&value);
+                                input_value.set(value);
+                                if model_command {
+                                    open_model_picker();
+                                }
+                                if model_command || overflow {
+                                    is_expanded.set(true);
+                                }
+                            },
+                            onkeydown: move |event| {
+                                let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
+                                let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
+                                if event.key() == Key::Enter && modifier_held {
+                                    event.prevent_default();
+                                    submit_current_input(input_value, is_expanded, model(), on_submit);
+                                } else if modifier_held && is_e {
+                                    event.prevent_default();
+                                    is_expanded.set(!is_expanded());
+                                }
+                            },
+                        }
                     }
                     if has_text {
                         button {
@@ -427,12 +467,39 @@ mod tests {
     }
 
     #[test]
-    fn modifier_label_returns_cmd_on_macos() {
-        assert_eq!(modifier_label(true), "⌘");
+    fn highlighted_spans_reconstruct_the_original_text_exactly() {
+        let text = "SELECT  id FROM users -- trailing";
+        let spans = highlighted_spans(text);
+        let reconstructed: String = spans.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(reconstructed, text);
     }
 
     #[test]
-    fn modifier_label_returns_ctrl_on_other_platforms() {
-        assert_eq!(modifier_label(false), "Ctrl");
+    fn highlighted_spans_color_keyword_string_and_comment() {
+        let spans = highlighted_spans("SELECT 'x' -- c");
+        assert_eq!(spans[0], ("SELECT".to_string(), "text-syntax-keyword"));
+        assert!(spans
+            .iter()
+            .any(|(t, class)| t == "'x'" && *class == "text-syntax-string"));
+        assert!(spans
+            .iter()
+            .any(|(t, class)| t == "-- c" && *class == "text-syntax-comment"));
+    }
+
+    #[test]
+    fn highlighted_spans_only_unstyles_the_bad_character_on_a_lex_error() {
+        let text = "SELECT @foo";
+        let spans = highlighted_spans(text);
+        assert_eq!(spans[0], ("SELECT".to_string(), "text-syntax-keyword"));
+        let reconstructed: String = spans.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(reconstructed, text);
+    }
+
+    #[test]
+    fn highlighted_spans_resumes_highlighting_after_a_lex_error() {
+        let spans = highlighted_spans("@ SELECT");
+        assert!(spans
+            .iter()
+            .any(|(t, class)| t == "SELECT" && *class == "text-syntax-keyword"));
     }
 }

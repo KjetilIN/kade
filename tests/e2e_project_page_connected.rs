@@ -190,6 +190,69 @@ async fn project_page_connected_database() {
         .await
         .unwrap();
 
+    eprintln!("== highlights keywords, strings, and comments in the SQL editor ==");
+    ensure_expanded(&client).await;
+    dom::set_value(&client, sql_editor, "SELECT 'x' -- c").await;
+    let overlay = Locator::Css(".pointer-events-none.absolute.inset-0");
+    assert!(
+        dom::exists(
+            &client,
+            Locator::Css(".pointer-events-none.absolute.inset-0 .text-syntax-keyword")
+        )
+        .await,
+        "expected a highlighted keyword span"
+    );
+    assert!(
+        dom::exists(
+            &client,
+            Locator::Css(".pointer-events-none.absolute.inset-0 .text-syntax-string")
+        )
+        .await,
+        "expected a highlighted string literal span"
+    );
+    assert!(
+        dom::exists(
+            &client,
+            Locator::Css(".pointer-events-none.absolute.inset-0 .text-syntax-comment")
+        )
+        .await,
+        "expected a highlighted comment span"
+    );
+    let overlay_text = dom::text_of(&client, overlay).await;
+    assert_eq!(overlay_text, "SELECT 'x' -- c");
+
+    eprintln!("== Tab in the SQL editor appends the configured tab width in spaces ==");
+    ensure_expanded(&client).await;
+    dom::set_value(&client, sql_editor, "SELECT 1").await;
+    dom::find(&client, sql_editor).await.click().await.unwrap();
+    dom::press_tab(&client).await;
+    let value_after_tab = dom::find(&client, sql_editor)
+        .await
+        .prop("value")
+        .await
+        .unwrap()
+        .unwrap_or_default();
+    // Default tab width is 4 spaces (no settings.json seeded by the fixture).
+    assert_eq!(value_after_tab, "SELECT 1    ");
+
+    eprintln!("== caps rendered rows to the default row limit (1000) ==");
+    run_query(&client, "SELECT generate_series(1, 1500) AS n").await;
+    assert!(
+        dom::displayed(&client, Locator::Css(".output-scroll table")).await,
+        "results table should be displayed"
+    );
+    let output_text = dom::wait_for_text(&client, output_area, matches_row_timing_summary).await;
+    assert!(
+        output_text.contains("1500 rows"),
+        "expected stats to report every row the query returned, got: {output_text}"
+    );
+    let rendered_rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
+    assert_eq!(
+        rendered_rows.len(),
+        1000,
+        "expected the table to render only the default row limit"
+    );
+
     eprintln!("== submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter ==");
     ensure_expanded(&client).await;
     dom::find(&client, sql_editor).await.click().await.unwrap();

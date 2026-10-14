@@ -43,7 +43,7 @@ pub fn RenameProjectDialog() -> Element {
                         .with_mut(|manager| manager.rename_project(&submit_id, &name()));
                     match result {
                         Ok(()) => {
-                            projects.read().save();
+                            projects.with_mut(ProjectStateManager::save);
                             close();
                         }
                         Err(message) => error.set(Some(message)),

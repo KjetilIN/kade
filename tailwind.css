@@ -24,6 +24,16 @@
     --color-steel: #5B8AA6;
     --color-backdrop: #0A0906; /* rgb(10,9,6) — modal overlay base, used as bg-backdrop/72 */
 
+    /* SQL syntax highlighting (query input, #41) — dedicated tokens rather
+       than reusing the semantic palette above, so a future custom-theme
+       schema (#105) can vary them independently of the base UI colors. */
+    --color-syntax-keyword: #E8A33D;
+    --color-syntax-identifier: #EDE8DD;
+    --color-syntax-string: #7FA876;
+    --color-syntax-number: #5B8AA6;
+    --color-syntax-operator: #B3AC9B;
+    --color-syntax-comment: #726C5C;
+
     --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
     --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "Space Mono", "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

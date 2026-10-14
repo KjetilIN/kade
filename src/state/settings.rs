@@ -7,6 +7,22 @@ pub const MIN_FONT_SIZE: u8 = 10;
 pub const MAX_FONT_SIZE: u8 = 24;
 pub const DEFAULT_FONT_SIZE: u8 = 14;
 
+pub const MIN_EDITOR_FONT_SIZE: u8 = 10;
+pub const MAX_EDITOR_FONT_SIZE: u8 = 24;
+pub const DEFAULT_EDITOR_FONT_SIZE: u8 = 14;
+
+pub const MIN_TAB_WIDTH: u8 = 1;
+pub const MAX_TAB_WIDTH: u8 = 8;
+pub const DEFAULT_TAB_WIDTH: u8 = 4;
+
+pub const MIN_QUERY_TIMEOUT_SECS: u16 = 1;
+pub const MAX_QUERY_TIMEOUT_SECS: u16 = 300;
+pub const DEFAULT_QUERY_TIMEOUT_SECS: u16 = 30;
+
+pub const MIN_DEFAULT_ROW_LIMIT: u32 = 10;
+pub const MAX_DEFAULT_ROW_LIMIT: u32 = 10_000;
+pub const DEFAULT_DEFAULT_ROW_LIMIT: u32 = 1_000;
+
 /// Accent color presets offered on the General page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AccentColor {
@@ -44,6 +60,15 @@ impl AccentColor {
 pub struct SettingsState {
     pub font_size: u8,
     pub accent: AccentColor,
+    /// Query editor font size — distinct from `font_size` (the general UI
+    /// font size) so the editor can be tuned independently.
+    pub editor_font_size: u8,
+    pub tab_width: u8,
+    /// Max seconds a query may run before it's cancelled.
+    pub query_timeout_secs: u16,
+    /// Max rows rendered for a new query result. Changing it doesn't
+    /// retroactively repaginate an already-displayed result.
+    pub default_row_limit: u32,
 }
 
 impl Default for SettingsState {
@@ -51,6 +76,10 @@ impl Default for SettingsState {
         Self {
             font_size: DEFAULT_FONT_SIZE,
             accent: AccentColor::default(),
+            editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
+            tab_width: DEFAULT_TAB_WIDTH,
+            query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
+            default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
         }
     }
 }
@@ -95,6 +124,64 @@ impl SettingsState {
             self.accent.hex()
         )
     }
+
+    /// Mirrors `set_font_size_from_input`, for the editor's own font size.
+    pub fn set_editor_font_size_from_input(&mut self, input: &str) {
+        if let Ok(size) = input.trim().parse::<i64>() {
+            let clamped = size.clamp(
+                i64::from(MIN_EDITOR_FONT_SIZE),
+                i64::from(MAX_EDITOR_FONT_SIZE),
+            );
+            self.editor_font_size = u8::try_from(clamped).unwrap_or(DEFAULT_EDITOR_FONT_SIZE);
+        }
+    }
+
+    /// Unparseable/out-of-range input is ignored, same as the font-size
+    /// fields above.
+    pub fn set_tab_width_from_input(&mut self, input: &str) {
+        if let Ok(width) = input.trim().parse::<i64>() {
+            let clamped = width.clamp(i64::from(MIN_TAB_WIDTH), i64::from(MAX_TAB_WIDTH));
+            self.tab_width = u8::try_from(clamped).unwrap_or(DEFAULT_TAB_WIDTH);
+        }
+    }
+
+    /// Inline style applied to the SQL editor's textarea and its
+    /// syntax-highlight overlay, which must share identical font metrics to
+    /// stay pixel-aligned. Font family isn't user-configurable — both always
+    /// inherit the app's standard `--font-mono`.
+    pub fn editor_style(&self) -> String {
+        format!("font-size: {}px;", self.editor_font_size)
+    }
+
+    /// Unparseable/out-of-range input is ignored, same as the other numeric
+    /// settings fields.
+    pub fn set_query_timeout_from_input(&mut self, input: &str) {
+        if let Ok(secs) = input.trim().parse::<i64>() {
+            let clamped = secs.clamp(
+                i64::from(MIN_QUERY_TIMEOUT_SECS),
+                i64::from(MAX_QUERY_TIMEOUT_SECS),
+            );
+            self.query_timeout_secs = u16::try_from(clamped).unwrap_or(DEFAULT_QUERY_TIMEOUT_SECS);
+        }
+    }
+
+    pub const fn query_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.query_timeout_secs as u64)
+        // `as` is lossless here (u16 -> u64); `u64::from` isn't `const fn`
+        // for this pair, so the cast is kept instead of dropping `const`.
+    }
+
+    /// Unparseable/out-of-range input is ignored, same as the other numeric
+    /// settings fields.
+    pub fn set_default_row_limit_from_input(&mut self, input: &str) {
+        if let Ok(limit) = input.trim().parse::<i64>() {
+            let clamped = limit.clamp(
+                i64::from(MIN_DEFAULT_ROW_LIMIT),
+                i64::from(MAX_DEFAULT_ROW_LIMIT),
+            );
+            self.default_row_limit = u32::try_from(clamped).unwrap_or(DEFAULT_DEFAULT_ROW_LIMIT);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -130,6 +217,7 @@ mod tests {
         let settings = SettingsState {
             font_size: 18,
             accent: AccentColor::Steel,
+            ..SettingsState::default()
         };
         settings.save_to(&base).unwrap();
 
@@ -211,5 +299,104 @@ mod tests {
         assert_eq!(settings.accent, AccentColor::Rust);
         assert!(settings.root_style().contains("#C9634A"));
         assert!(settings.root_style().contains("14px"));
+    }
+
+    #[test]
+    fn editor_font_size_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_size_from_input(" 20 ");
+        assert_eq!(settings.editor_font_size, 20);
+        settings.set_editor_font_size_from_input("1");
+        assert_eq!(settings.editor_font_size, MIN_EDITOR_FONT_SIZE);
+        settings.set_editor_font_size_from_input("999");
+        assert_eq!(settings.editor_font_size, MAX_EDITOR_FONT_SIZE);
+    }
+
+    #[test]
+    fn invalid_editor_font_size_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_size_from_input("16");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_editor_font_size_from_input(bad);
+            assert_eq!(settings.editor_font_size, 16, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn tab_width_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_tab_width_from_input(" 2 ");
+        assert_eq!(settings.tab_width, 2);
+        settings.set_tab_width_from_input("0");
+        assert_eq!(settings.tab_width, MIN_TAB_WIDTH);
+        settings.set_tab_width_from_input("99");
+        assert_eq!(settings.tab_width, MAX_TAB_WIDTH);
+    }
+
+    #[test]
+    fn invalid_tab_width_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_tab_width_from_input("2");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_tab_width_from_input(bad);
+            assert_eq!(settings.tab_width, 2, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn query_timeout_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_query_timeout_from_input(" 60 ");
+        assert_eq!(settings.query_timeout_secs, 60);
+        settings.set_query_timeout_from_input("0");
+        assert_eq!(settings.query_timeout_secs, MIN_QUERY_TIMEOUT_SECS);
+        settings.set_query_timeout_from_input("99999");
+        assert_eq!(settings.query_timeout_secs, MAX_QUERY_TIMEOUT_SECS);
+    }
+
+    #[test]
+    fn invalid_query_timeout_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_query_timeout_from_input("45");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_query_timeout_from_input(bad);
+            assert_eq!(settings.query_timeout_secs, 45, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn query_timeout_converts_seconds_to_a_duration() {
+        let mut settings = SettingsState::default();
+        settings.set_query_timeout_from_input("12");
+        assert_eq!(settings.query_timeout(), std::time::Duration::from_secs(12));
+    }
+
+    #[test]
+    fn default_row_limit_input_is_parsed_and_clamped() {
+        let mut settings = SettingsState::default();
+        settings.set_default_row_limit_from_input(" 500 ");
+        assert_eq!(settings.default_row_limit, 500);
+        settings.set_default_row_limit_from_input("0");
+        assert_eq!(settings.default_row_limit, MIN_DEFAULT_ROW_LIMIT);
+        settings.set_default_row_limit_from_input("999999999");
+        assert_eq!(settings.default_row_limit, MAX_DEFAULT_ROW_LIMIT);
+    }
+
+    #[test]
+    fn invalid_default_row_limit_input_keeps_previous_value() {
+        let mut settings = SettingsState::default();
+        settings.set_default_row_limit_from_input("250");
+        for bad in ["", "abc", "-", "1.5"] {
+            settings.set_default_row_limit_from_input(bad);
+            assert_eq!(settings.default_row_limit, 250, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn editor_style_includes_font_size() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_size_from_input("18");
+        let style = settings.editor_style();
+        assert!(style.contains("18px"));
     }
 }

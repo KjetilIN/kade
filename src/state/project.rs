@@ -1,6 +1,7 @@
 use super::storage::{self, LoadFailure, SaveFailure};
-use crate::db::driver::SqlDriver;
-use std::{fs, path::Path};
+use crate::db::driver::{QueryError, SqlDriver};
+use crate::db::schema::SchemaSnapshot;
+use std::{fs, path::Path, time::Duration};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectState {
@@ -8,6 +9,10 @@ pub struct ProjectState {
     name: String,
     description: String,
     driver: SqlDriver,
+    /// Schema cache for this project's connection; not persisted (it's
+    /// cheap to refetch, and would otherwise go stale across app restarts).
+    #[serde(skip)]
+    schema: Option<SchemaSnapshot>,
 }
 
 impl ProjectState {
@@ -17,6 +22,7 @@ impl ProjectState {
             name,
             description,
             driver,
+            schema: None,
         }
     }
 
@@ -55,8 +61,24 @@ impl ProjectState {
     pub async fn query(
         &mut self,
         statement: &str,
-    ) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
-        self.driver.query(statement).await
+        timeout: Duration,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, QueryError> {
+        self.driver.query(statement, timeout).await
+    }
+
+    // No caller yet in this batch — Batch 2's schema browser is the first
+    // consumer (see the module-level `#[allow(dead_code)]` on `sql::parser`
+    // in sql/mod.rs for the same situation).
+    #[allow(dead_code)]
+    pub const fn schema(&self) -> Option<&SchemaSnapshot> {
+        self.schema.as_ref()
+    }
+
+    /// Refetches and caches the schema snapshot for this project's
+    /// connection, overwriting whatever was cached before.
+    pub async fn refresh_schema(&mut self) -> Result<(), sqlx::Error> {
+        self.schema = Some(self.driver.fetch_schema().await?);
+        Ok(())
     }
 }
 
