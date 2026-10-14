@@ -7,6 +7,9 @@ pub use create_new_project::CreateNewProjectDialog;
 mod open_project;
 pub use open_project::OpenProjectDialog;
 
+mod rename_project;
+pub use rename_project::RenameProjectDialog;
+
 mod delete_project;
 pub use delete_project::DeleteProjectDialog;
 
@@ -14,7 +17,7 @@ mod settings;
 pub use settings::SettingsDialog;
 
 mod state;
-pub use state::{use_dialog, DialogKind, DialogState};
+pub use state::{use_dialog, DialogKind, DialogState, RenameTarget};
 
 mod dialog_host;
 pub use dialog_host::DialogHost;

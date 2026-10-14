@@ -218,7 +218,7 @@ pub fn ProjectPage(id: String) -> Element {
         )
     });
     let project_id_for_input = id.clone();
-    let project_id_for_delete = id;
+    let project_id_for_delete = id.clone();
 
     match project {
         Some((name, connected, database_name, schema)) => rsx! {
@@ -267,6 +267,7 @@ pub fn ProjectPage(id: String) -> Element {
                 class: "flex min-h-screen w-full flex-col overflow-hidden bg-bg text-fg",
                 style: "height: 100vh;",
                 Nav {
+                    project_id: id,
                     project_name: name,
                     connected,
                     database_name,

@@ -29,17 +29,6 @@ pub(super) fn EditorPage(
                 },
             }
             TextField {
-                id: "settings-editor-font-family".to_string(),
-                label: "Editor font family".to_string(),
-                input_type: "text".to_string(),
-                extra_class: "max-w-[260px]".to_string(),
-                value: Some(draft.read().editor_font_family.clone()),
-                disabled: false,
-                oninput: move |event: FormEvent| {
-                    draft.with_mut(|d| d.set_editor_font_family(&event.value()));
-                },
-            }
-            TextField {
                 id: "settings-tab-width".to_string(),
                 label: format!("Tab width ({MIN_TAB_WIDTH}–{MAX_TAB_WIDTH} spaces)"),
                 input_type: "number".to_string(),
