@@ -10,7 +10,9 @@ pub use project::{
 };
 
 mod dialog;
-pub use dialog::{use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState};
+pub use dialog::{
+    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, RenameTarget,
+};
 
 mod toast;
 #[allow(unused_imports)]
@@ -19,8 +21,8 @@ pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 mod icons;
 pub use icons::{
     HexagonMark, IconArrowUp, IconCheck, IconChevron, IconChevronDown, IconChevronUp,
-    IconCodeBrackets, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid, IconPlus,
-    IconSearch, IconSliders, IconWarningTriangle,
+    IconCodeBrackets, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid, IconPencil,
+    IconPlus, IconSearch, IconSliders, IconWarningTriangle,
 };
 
 mod ui;

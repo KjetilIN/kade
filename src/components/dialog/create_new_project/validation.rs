@@ -12,6 +12,7 @@ pub(super) fn connection_info_from_inputs(
         port: port.trim().parse().unwrap_or(5432),
         username: username.trim().to_string(),
         password,
+        credential_id: String::new(),
         database: database.trim().to_string(),
     }
 }

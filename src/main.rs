@@ -15,7 +15,8 @@ use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use components::{
-    use_dialog, DialogHost, DialogKind, DialogState, ToastHost, ToastQueue, ToastState,
+    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, ToastHost, ToastQueue,
+    ToastState,
 };
 use menu::{build_menu, use_menu_events};
 use state::{ProjectStateManager, SettingsState};
@@ -75,6 +76,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
+    use_context_provider(|| RenameTarget(Signal::new(None)));
     let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
     use_context_provider(|| {
         let (settings, load_failure) = SettingsState::load();

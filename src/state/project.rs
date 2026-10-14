@@ -38,8 +38,20 @@ impl ProjectState {
         self.driver.is_connected()
     }
 
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+
     pub fn database_name(&self) -> &str {
         self.driver.database_name()
+    }
+
+    /// See `db::driver::ConnectionInfo::ensure_credential_stored`. Called
+    /// before every save so a password that's still only in memory (new,
+    /// or whose earlier credential-store save failed) gets another chance
+    /// to move there instead of being written to disk.
+    fn ensure_credential_stored(&mut self) {
+        self.driver.ensure_credential_stored(&self.id);
     }
 
     pub async fn connect(&mut self) -> Result<(), sqlx::Error> {
@@ -105,6 +117,29 @@ impl ProjectStateManager {
     pub fn update_project(&mut self, id: &str, project: ProjectState) {
         self.id_to_state.insert(id.to_string(), project);
     }
+    /// Renames a project. The id (and so its on-disk folder) is stable; only
+    /// the display name changes. Names are trimmed, must be non-empty, and
+    /// must not match (case-insensitively) another project's name.
+    pub fn rename_project(&mut self, id: &str, new_name: &str) -> Result<(), String> {
+        let new_name = new_name.trim();
+        if new_name.is_empty() {
+            return Err("Project name cannot be empty.".to_string());
+        }
+        let conflict = self
+            .id_to_state
+            .values()
+            .any(|p| p.id != id && p.name.to_lowercase() == new_name.to_lowercase());
+        if conflict {
+            return Err(format!("A project named \"{new_name}\" already exists."));
+        }
+        self.id_to_state.get_mut(id).map_or_else(
+            || Err("Project not found.".to_string()),
+            |project| {
+                project.set_name(new_name.to_string());
+                Ok(())
+            },
+        )
+    }
     pub const fn list_projects(&self) -> &std::collections::HashMap<String, ProjectState> {
         &self.id_to_state
     }
@@ -123,7 +158,7 @@ impl ProjectStateManager {
     /// Writes each project to its own folder. Failures are logged on stderr
     /// and do not stop the remaining projects from being saved; the first
     /// failure (if any) is returned so callers can surface it to the user.
-    pub fn save(&self) -> Option<SaveFailure> {
+    pub fn save(&mut self) -> Option<SaveFailure> {
         self.save_to(&storage::base_dir())
     }
 
@@ -150,9 +185,10 @@ impl ProjectStateManager {
         (manager, failures)
     }
 
-    fn save_to(&self, base: &Path) -> Option<SaveFailure> {
+    fn save_to(&mut self, base: &Path) -> Option<SaveFailure> {
         let mut first_failure = None;
-        for (id, project) in &self.id_to_state {
+        for (id, project) in &mut self.id_to_state {
+            project.ensure_credential_stored();
             if let Err(e) = storage::save_project_in(base, id, project) {
                 eprintln!("kade: failed to save project {id}: {e}");
                 first_failure.get_or_insert_with(|| SaveFailure {
@@ -172,15 +208,16 @@ impl ProjectStateManager {
         if !legacy_path.exists() {
             return None;
         }
-        let (legacy, failure) = storage::load_from::<Self>(&legacy_path);
+        let (mut legacy, failure) = storage::load_from::<Self>(&legacy_path);
         if failure.is_some() {
             return failure;
         }
-        for (id, project) in &legacy.id_to_state {
+        for (id, project) in &mut legacy.id_to_state {
             // Never clobber a project that already has a per-project file.
             if storage::project_file(base, id).exists() {
                 continue;
             }
+            project.ensure_credential_stored();
             if let Err(e) = storage::save_project_in(base, id, project) {
                 return Some(LoadFailure {
                     path: legacy_path,
@@ -220,6 +257,28 @@ mod tests {
 
     fn project(id: &str, name: &str) -> ProjectState {
         serde_json::from_str(&project_json(id, name)).unwrap()
+    }
+
+    #[test]
+    fn rename_project_updates_name_and_trims() {
+        let mut m = ProjectStateManager::new();
+        m.add_project(project("a", "Alpha"));
+        assert_eq!(m.rename_project("a", "  Beta  "), Ok(()));
+        assert_eq!(m.get_project("a").unwrap().name(), "Beta");
+        assert_eq!(m.get_project("a").unwrap().id(), "a");
+    }
+
+    #[test]
+    fn rename_project_rejects_empty_and_conflicts() {
+        let mut m = ProjectStateManager::new();
+        m.add_project(project("a", "Alpha"));
+        m.add_project(project("b", "Beta"));
+        assert!(m.rename_project("a", "   ").is_err());
+        assert!(m.rename_project("a", "beta").is_err());
+        assert!(m.rename_project("missing", "Gamma").is_err());
+        // Changing only the case of its own name is not a conflict.
+        assert_eq!(m.rename_project("a", "ALPHA"), Ok(()));
+        assert_eq!(m.get_project("a").unwrap().name(), "ALPHA");
     }
 
     fn write_project_file(base: &Path, id: &str, contents: &str) -> PathBuf {
@@ -327,9 +386,11 @@ mod tests {
             let restored = serde_json::to_value(loaded.get_project(id).unwrap()).unwrap();
             assert_eq!(original, restored);
         }
-        // Plaintext password is kept for now (issue decision).
+        // Passwords are never written to project.json (issue #21) — only a
+        // credential_id, which the fixture here leaves empty.
         let text = fs::read_to_string(storage::project_file(&base, "p1")).unwrap();
-        assert!(text.contains("secret"));
+        assert!(!text.contains("secret"));
+        assert!(text.contains("credential_id"));
         let _ = fs::remove_dir_all(&base);
     }
 
