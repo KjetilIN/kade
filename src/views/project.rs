@@ -7,6 +7,7 @@ use crate::components::{
     InputSubmission, Nav, OutputCanvas, QueryOutput, QueryStats, SchemaBrowser,
 };
 use crate::db::driver::QueryError;
+use crate::db::query_error;
 use crate::sql::statements::{split_statements, statements_needing_confirmation};
 use crate::state::{ProjectStateManager, SettingsState};
 use crate::Route;
@@ -24,6 +25,7 @@ struct ExecutionSettings {
 /// once confirmed.
 #[derive(Debug, Clone)]
 struct PendingExecution {
+    full_submission: String,
     statements: Vec<String>,
     flagged: Vec<(usize, String)>,
     settings: ExecutionSettings,
@@ -47,9 +49,18 @@ fn handle_input(
     let statements = split_statements(&input.value);
     let flagged = statements_needing_confirmation(&statements);
     if flagged.is_empty() {
-        execute_statements(projects, project_id, output, stats, statements, settings);
+        execute_statements(
+            projects,
+            project_id,
+            output,
+            stats,
+            input.value.clone(),
+            statements,
+            settings,
+        );
     } else {
         pending_execution.set(Some(PendingExecution {
+            full_submission: input.value.clone(),
             statements,
             flagged,
             settings,
@@ -57,11 +68,13 @@ fn handle_input(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_statements(
     mut projects: Signal<ProjectStateManager>,
     project_id: String,
     mut output: Signal<QueryOutput>,
     stats: Signal<Option<QueryStats>>,
+    full_submission: String,
     statements: Vec<String>,
     settings: ExecutionSettings,
 ) {
@@ -76,6 +89,7 @@ fn execute_statements(
 
         let Some(rendered_output) = run_statements(
             &mut project,
+            &full_submission,
             &statements,
             settings.timeout,
             settings.row_limit,
@@ -104,6 +118,7 @@ fn execute_statements(
 #[allow(clippy::future_not_send)]
 async fn run_statements(
     project: &mut crate::state::ProjectState,
+    full_submission: &str,
     statements: &[String],
     timeout: Duration,
     row_limit: usize,
@@ -121,7 +136,7 @@ async fn run_statements(
         match project.query(stmt, timeout).await {
             Ok(rows) => last_rows = rows,
             Err(error) => {
-                failure = Some((index + 1, error));
+                failure = Some((index, error));
                 break;
             }
         }
@@ -130,20 +145,17 @@ async fn run_statements(
 
     if let Some((index, error)) = failure {
         stats.set(None);
-        let message = if statements.len() == 1 {
-            match error {
-                QueryError::Timeout { secs } => format!("Query timed out after {secs}s."),
-                QueryError::Sql(_) => format!("Query failed: {error}"),
-            }
-        } else {
-            match error {
-                QueryError::Timeout { secs } => {
-                    format!("Statement {index} timed out after {secs}s.")
-                }
-                QueryError::Sql(_) => format!("Statement {index} failed: {error}"),
-            }
-        };
-        return Some(QueryOutput::message(message));
+        let classified = query_error::classify(
+            &error,
+            full_submission,
+            &statements[index],
+            index + 1,
+            statements.len(),
+            index,
+            project.schema(),
+            project.username(),
+        );
+        return Some(QueryOutput::Error(classified));
     }
 
     stats.set(Some(QueryStats {
@@ -219,6 +231,7 @@ pub fn ProjectPage(id: String) -> Element {
     });
     let project_id_for_input = id.clone();
     let project_id_for_delete = id.clone();
+    let project_id_for_rerun = id.clone();
 
     match project {
         Some((name, connected, database_name, schema)) => rsx! {
@@ -255,6 +268,7 @@ pub fn ProjectPage(id: String) -> Element {
                                     project_id_for_confirm.clone(),
                                     output,
                                     stats,
+                                    pending.full_submission.clone(),
                                     pending.statements.clone(),
                                     pending.settings,
                                 );
@@ -285,6 +299,24 @@ pub fn ProjectPage(id: String) -> Element {
                         query: query(),
                         output: output(),
                         stats: stats(),
+                        on_rerun: move |corrected: String| {
+                            query.set(corrected.clone());
+                            handle_input(
+                                projects,
+                                project_id_for_rerun.clone(),
+                                output,
+                                stats,
+                                pending_execution,
+                                &InputSubmission {
+                                    value: corrected,
+                                    model: InputModel::Sql,
+                                },
+                                ExecutionSettings {
+                                    timeout: settings.read().query_timeout(),
+                                    row_limit: settings.read().default_row_limit as usize,
+                                },
+                            );
+                        },
                     }
                 }
                 InputSection {

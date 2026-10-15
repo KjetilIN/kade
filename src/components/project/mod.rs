@@ -1,6 +1,8 @@
 mod input;
 pub use input::{InputModel, InputSection, InputSubmission};
 
+mod error_display;
+
 mod output_canvas;
 pub use output_canvas::{OutputCanvas, QueryOutput, QueryStats};
 

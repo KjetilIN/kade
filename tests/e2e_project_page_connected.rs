@@ -142,14 +142,14 @@ async fn project_page_connected_database() {
         "expected output to contain a row-count/timing summary (e.g. '3 rows · 12ms'), got: {output_text}"
     );
 
-    eprintln!("== shows a query failure message for invalid SQL ==");
+    eprintln!("== shows a classified error for a query against an undefined table ==");
     run_query(&client, "SELECT * FROM does_not_exist_table").await;
 
     let output_text =
-        dom::wait_for_text(&client, output_area, |t| t.contains("Query failed:")).await;
+        dom::wait_for_text(&client, output_area, |t| t.contains("UNDEFINED RELATION")).await;
     assert!(
-        output_text.contains("Query failed:"),
-        "expected output to contain 'Query failed:', got: {output_text}"
+        output_text.contains("UNDEFINED RELATION") && output_text.contains("does_not_exist_table"),
+        "expected a classified undefined-relation error, got: {output_text}"
     );
 
     eprintln!("== shows the \"agent mode not implemented\" message for the agent model ==");

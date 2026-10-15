@@ -46,6 +46,10 @@ impl ProjectState {
         self.driver.database_name()
     }
 
+    pub fn username(&self) -> &str {
+        self.driver.username()
+    }
+
     /// See `db::driver::ConnectionInfo::ensure_credential_stored`. Called
     /// before every save so a password that's still only in memory (new,
     /// or whose earlier credential-store save failed) gets another chance
