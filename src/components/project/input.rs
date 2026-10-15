@@ -412,6 +412,7 @@ pub fn InputSection(
                                     onkeydown: {
                                         move |event| {
                                         let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
+                                        let shift_held = event.modifiers().shift();
                                         let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
                                         let has_suggestions = !suggestions.is_empty();
                                         if has_suggestions && event.key() == Key::ArrowDown {
@@ -427,6 +428,7 @@ pub fn InputSection(
                                             suggestions_dismissed.set(true);
                                         } else if has_suggestions
                                             && !modifier_held
+                                            && !shift_held
                                             && matches!(event.key(), Key::Enter | Key::Tab)
                                         {
                                             event.prevent_default();
@@ -434,7 +436,10 @@ pub fn InputSection(
                                             {
                                                 accept_suggestion(input_value, choice);
                                             }
-                                        } else if event.key() == Key::Enter && modifier_held {
+                                        } else if event.key() == Key::Enter && !shift_held {
+                                            // Plain Enter (or Ctrl/Cmd+Enter) submits; Shift+Enter
+                                            // is left unhandled so the textarea's own default
+                                            // behavior inserts a newline instead.
                                             event.prevent_default();
                                             submit_current_input(input_value, is_expanded, model(), on_submit);
                                         } else if modifier_held && is_e {
