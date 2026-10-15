@@ -1,7 +1,10 @@
 use dioxus::prelude::*;
 
 use crate::components::dialog::SettingsShowGeneration;
-use crate::components::{Button, ButtonVariant, IconButton, IconChevron, IconSearch, IconSliders};
+use crate::components::{
+    Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
+    IconKeyboard, IconList, IconPlug, IconSearch, IconSliders, IconSun,
+};
 use crate::state::SettingsState;
 
 mod appearance;
@@ -64,6 +67,22 @@ pub fn SettingsWindowRoot(
             style: "display: contents; {saved.read().root_style()}",
             SettingsPanel { saved, show_generation }
         }
+    }
+}
+
+/// The nav icon for a top-level tree entry, matched by its label — a
+/// semantic icon per section rather than one icon reused everywhere.
+fn tree_icon(label: &str) -> Element {
+    const CLASS: &str = "h-4 w-4 flex-none";
+    match label {
+        "General" => rsx! { IconList { class: CLASS } },
+        "Appearance" => rsx! { IconSun { class: CLASS } },
+        "Providers" => rsx! { IconPlug { class: CLASS } },
+        "Agent" => rsx! { HexagonMark { class: CLASS } },
+        "Connections" => rsx! { IconDatabase { class: CLASS } },
+        "Editor" => rsx! { IconCodeBrackets { class: CLASS } },
+        "Keymap" => rsx! { IconKeyboard { class: CLASS } },
+        _ => rsx! { IconSliders { class: CLASS } },
     }
 }
 
@@ -137,7 +156,7 @@ fn SettingsPanel(
                                 r#type: "button",
                                 class: row_class(page == leaf),
                                 onclick: move |_| selected.set(leaf),
-                                IconSliders { class: "h-4 w-4 flex-none" }
+                                {tree_icon(entry.label)}
                                 span { "{entry.label}" }
                             }
                         } else {
@@ -157,6 +176,7 @@ fn SettingsPanel(
                                             }
                                         },
                                         IconChevron { class: "h-4 w-4 flex-none transition", open }
+                                        {tree_icon(entry.label)}
                                         span { "{entry.label}" }
                                     }
                                     if open {
