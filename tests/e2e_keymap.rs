@@ -92,6 +92,35 @@ async fn keymap_rebinding_conflicts_and_reset_are_persisted() {
     assert_eq!(settings["hotkeys"]["new_project"], "CmdOrCtrl+Alt+Shift+K");
 
     open_keymap(&client).await;
+
+    eprintln!("== clicking elsewhere on the page cancels an in-progress recording ==");
+    let open_project_rebind_xpath = locator::aria("Rebind Open project shortcut");
+    dom::click(&client, Locator::XPath(&open_project_rebind_xpath)).await;
+    assert_eq!(
+        dom::attr(
+            &client,
+            Locator::XPath(&open_project_rebind_xpath),
+            "aria-pressed"
+        )
+        .await
+        .as_deref(),
+        Some("true"),
+        "should enter recording mode"
+    );
+    let other_row_xpath = locator::text_exact("span", "Refresh schema");
+    dom::click(&client, Locator::XPath(&other_row_xpath)).await;
+    assert_eq!(
+        dom::attr(
+            &client,
+            Locator::XPath(&open_project_rebind_xpath),
+            "aria-pressed"
+        )
+        .await
+        .as_deref(),
+        Some("false"),
+        "clicking away should cancel the in-progress recording"
+    );
+
     record_ctrl_shift_k(&client, "Open project").await;
     let conflict_xpath = locator::aria("Conflicting shortcuts");
     assert!(dom::displayed(&client, Locator::XPath(&conflict_xpath)).await);

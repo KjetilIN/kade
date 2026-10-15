@@ -22,6 +22,13 @@ fn recorded_key(key: Key) -> Option<String> {
 pub(super) fn KeymapPage(mut draft: Signal<SettingsState>) -> Element {
     let mut recording = use_signal(|| None::<HotkeyCommand>);
     let mut capture_error = use_signal(|| None::<String>);
+    // A click doesn't necessarily focus the clicked element in this webview
+    // (observed via the e2e harness, but nothing suggests it's harness-only)
+    // — without focus somewhere inside this `div`, the keydown below never
+    // bubbles up to it at all. Captured once on mount so each "Rebind"
+    // button can force focus back here itself rather than relying on the
+    // click that opened recording to have done it.
+    let mut container_handle = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let hotkeys = draft.read().hotkeys.clone();
     let conflicts = hotkeys.conflicts();
     let rows = HotkeyCommand::ALL.map(|command| {
@@ -34,6 +41,19 @@ pub(super) fn KeymapPage(mut draft: Signal<SettingsState>) -> Element {
         div {
             class: "flex max-w-[600px] flex-col gap-4",
             aria_label: "Key bindings",
+            tabindex: "-1",
+            onmounted: move |event| container_handle.set(Some(event.data())),
+            onclick: move |_| {
+                // Clicking anything else in this page while recording
+                // (a different row, empty space) cancels it — the "Rebind"
+                // buttons stop this same click from reaching here via
+                // `stop_propagation` so starting a recording isn't
+                // immediately cancelled by its own click.
+                if recording().is_some() {
+                    recording.set(None);
+                    capture_error.set(None);
+                }
+            },
             onkeydown: move |event| {
                 let Some(command) = recording() else {
                     return;
@@ -76,9 +96,15 @@ pub(super) fn KeymapPage(mut draft: Signal<SettingsState>) -> Element {
                         } else {
                             "min-w-[104px] rounded-[6px] border border-border px-3 py-1.5 font-mono text-xs text-fg-muted transition hover:bg-fg/5"
                         },
-                        onclick: move |_| {
+                        onclick: move |event| {
+                            event.stop_propagation();
                             recording.set(Some(command));
                             capture_error.set(None);
+                            if let Some(handle) = container_handle() {
+                                spawn(async move {
+                                    let _ = handle.set_focus(true).await;
+                                });
+                            }
                         },
                         if recording() == Some(command) {
                             span { class: "text-accent", "Press a shortcut…" }
