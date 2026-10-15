@@ -5,8 +5,12 @@ use crate::components::modifier_label;
 struct Shortcut {
     action: &'static str,
     context: &'static str,
-    /// Key shown after the per-OS modifier label (e.g. "N" -> "⌘N"/"CtrlN").
+    /// Shown after the per-OS modifier label when `needs_modifier` is true
+    /// (e.g. "N" -> "⌘N"/"CtrlN"); shown verbatim otherwise, for a shortcut
+    /// that isn't modifier-based (plain "Enter", or a literal combo like
+    /// "Shift+Enter").
     key: &'static str,
+    needs_modifier: bool,
 }
 
 /// Every currently-implemented shortcut. Read-only reference for now
@@ -18,26 +22,43 @@ const SHORTCUTS: &[Shortcut] = &[
         action: "New project",
         context: "Anywhere",
         key: "N",
+        needs_modifier: true,
     },
     Shortcut {
         action: "Open project",
         context: "Anywhere",
         key: "O",
+        needs_modifier: true,
     },
     Shortcut {
         action: "Settings",
         context: "Anywhere",
         key: ",",
+        needs_modifier: true,
     },
     Shortcut {
         action: "Run query",
         context: "Query input focused",
         key: "Enter",
+        needs_modifier: false,
+    },
+    Shortcut {
+        action: "Insert newline",
+        context: "Query input focused",
+        key: "Shift+Enter",
+        needs_modifier: false,
     },
     Shortcut {
         action: "Expand/minimize input",
         context: "Query input focused",
         key: "E",
+        needs_modifier: true,
+    },
+    Shortcut {
+        action: "Refresh schema",
+        context: "Project open",
+        key: "R",
+        needs_modifier: true,
     },
 ];
 
@@ -63,7 +84,11 @@ pub(super) fn KeymapPage() -> Element {
                             td { class: "border-b border-border/50 py-2",
                                 span {
                                     class: "rounded-[4px] border border-border bg-bg px-1.5 py-0.5 font-mono text-[11px] text-fg-faint",
-                                    "{modifier}{shortcut.key}"
+                                    if shortcut.needs_modifier {
+                                        "{modifier}{shortcut.key}"
+                                    } else {
+                                        "{shortcut.key}"
+                                    }
                                 }
                             }
                         }

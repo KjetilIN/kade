@@ -46,6 +46,10 @@ impl ProjectState {
         self.driver.database_name()
     }
 
+    pub fn username(&self) -> &str {
+        self.driver.username()
+    }
+
     /// See `db::driver::ConnectionInfo::ensure_credential_stored`. Called
     /// before every save so a password that's still only in memory (new,
     /// or whose earlier credential-store save failed) gets another chance
@@ -66,10 +70,6 @@ impl ProjectState {
         self.driver.query(statement, timeout).await
     }
 
-    // No caller yet in this batch — Batch 2's schema browser is the first
-    // consumer (see the module-level `#[allow(dead_code)]` on `sql::parser`
-    // in sql/mod.rs for the same situation).
-    #[allow(dead_code)]
     pub const fn schema(&self) -> Option<&SchemaSnapshot> {
         self.schema.as_ref()
     }

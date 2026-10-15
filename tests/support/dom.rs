@@ -19,6 +19,7 @@ const POLL: Duration = Duration::from_millis(100);
 const KEY_CONTROL: char = '\u{E009}';
 const KEY_ENTER: char = '\u{E007}';
 const KEY_TAB: char = '\u{E004}';
+const KEY_ESCAPE: char = '\u{E00C}';
 
 /// Holds Ctrl, presses Enter, releases both — the app's SQL editor submits
 /// on `meta() || ctrl()` + Enter; Control alone satisfies that on any OS
@@ -36,7 +37,8 @@ pub async fn press_ctrl_enter(client: &Client) {
 }
 
 /// Presses Tab alone (no modifier) — the SQL editor intercepts this to
-/// insert a tab-width's worth of spaces instead of moving focus.
+/// insert a tab-width's worth of spaces instead of moving focus (or, with
+/// the autocomplete dropdown open, accept the highlighted suggestion).
 pub async fn press_tab(client: &Client) {
     let seq = KeyActions::new("keyboard".to_string())
         .then(KeyAction::Down { value: KEY_TAB })
@@ -45,6 +47,29 @@ pub async fn press_tab(client: &Client) {
         .perform_actions(seq)
         .await
         .expect("failed to perform Tab");
+}
+
+/// Presses Enter alone (no modifier) — with the autocomplete dropdown open,
+/// accepts the highlighted suggestion; otherwise inserts a newline.
+pub async fn press_enter(client: &Client) {
+    let seq = KeyActions::new("keyboard".to_string())
+        .then(KeyAction::Down { value: KEY_ENTER })
+        .then(KeyAction::Up { value: KEY_ENTER });
+    client
+        .perform_actions(seq)
+        .await
+        .expect("failed to perform Enter");
+}
+
+/// Presses Escape — dismisses the autocomplete dropdown.
+pub async fn press_escape(client: &Client) {
+    let seq = KeyActions::new("keyboard".to_string())
+        .then(KeyAction::Down { value: KEY_ESCAPE })
+        .then(KeyAction::Up { value: KEY_ESCAPE });
+    client
+        .perform_actions(seq)
+        .await
+        .expect("failed to perform Escape");
 }
 
 async fn find_once(client: &Client, locator: Locator<'_>) -> Option<Element> {

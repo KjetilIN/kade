@@ -216,6 +216,13 @@ impl SqlDriver {
         &self.connection_info.database
     }
 
+    /// The connected role's username — surfaced in a permission-denied
+    /// error's detail line ("Connected as `<username>` — this role may not
+    /// have ... ").
+    pub fn username(&self) -> &str {
+        &self.connection_info.username
+    }
+
     /// See [`ConnectionInfo::ensure_credential_stored`].
     pub(crate) fn ensure_credential_stored(&mut self, credential_id_hint: &str) {
         self.connection_info

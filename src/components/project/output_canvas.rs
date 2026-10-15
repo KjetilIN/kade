@@ -1,4 +1,6 @@
+use crate::components::project::error_display::QueryErrorDisplay;
 use crate::components::{HexagonMark, IconGrid};
+use crate::db::query_error::ClassifiedQueryError;
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 
@@ -15,12 +17,17 @@ pub enum QueryOutput {
         columns: Vec<String>,
         rows: Vec<Vec<String>>,
     },
+    Error(ClassifiedQueryError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryStats {
     pub row_count: usize,
     pub elapsed_ms: u128,
+    /// Number of statements run for this submission (#78). 1 for the
+    /// common single-statement case, which keeps the existing "N rows"
+    /// wording; a multi-statement submission shows "N statements" instead.
+    pub statement_count: usize,
 }
 
 impl QueryOutput {
@@ -98,7 +105,7 @@ const fn tab_class(active: bool) -> &'static str {
     }
 }
 
-fn render_query_output(output: QueryOutput) -> Element {
+fn render_query_output(output: QueryOutput, on_rerun: EventHandler<String>) -> Element {
     match output {
         QueryOutput::Message(message) => rsx! {
             pre {
@@ -106,6 +113,9 @@ fn render_query_output(output: QueryOutput) -> Element {
                 style: "white-space: pre-wrap; overflow-wrap: anywhere;",
                 "{message}"
             }
+        },
+        QueryOutput::Error(error) => rsx! {
+            QueryErrorDisplay { error, on_rerun }
         },
         QueryOutput::Table { columns, rows } => rsx! {
             table {
@@ -138,7 +148,12 @@ fn render_query_output(output: QueryOutput) -> Element {
 }
 
 #[component]
-pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats>) -> Element {
+pub fn OutputCanvas(
+    query: String,
+    output: QueryOutput,
+    stats: Option<QueryStats>,
+    on_rerun: EventHandler<String>,
+) -> Element {
     let mut active_view = use_signal(|| OutputView::Query);
 
     rsx! {
@@ -169,9 +184,15 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                         if !query.is_empty() {
                             span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
                         }
-                        {render_query_output(output)}
+                        {render_query_output(output, on_rerun)}
                         if let Some(stats) = stats {
-                            p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
+                            p { class: "text-xs text-fg-faint",
+                                if stats.statement_count > 1 {
+                                    "{stats.statement_count} statements executed in {stats.elapsed_ms}ms"
+                                } else {
+                                    "{stats.row_count} rows · {stats.elapsed_ms}ms"
+                                }
+                            }
                         }
                     },
                     OutputView::Agent => rsx! {

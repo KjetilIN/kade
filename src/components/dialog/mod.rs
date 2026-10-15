@@ -14,10 +14,12 @@ mod delete_project;
 pub use delete_project::DeleteProjectDialog;
 
 mod settings;
-pub use settings::SettingsDialog;
+pub use settings::{SettingsWindowRoot, SettingsWindowRootProps};
 
 mod state;
-pub use state::{use_dialog, DialogKind, DialogState, RenameTarget};
+pub use state::{
+    use_dialog, DialogKind, DialogState, RenameTarget, SettingsShowGeneration, SettingsWindowHandle,
+};
 
 mod dialog_host;
 pub use dialog_host::DialogHost;

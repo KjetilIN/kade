@@ -3,21 +3,42 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 
 use crate::components::{
-    use_toast, DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OutputCanvas,
-    QueryOutput, QueryStats,
+    use_toast, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel, InputSection,
+    InputSubmission, Nav, OutputCanvas, QueryOutput, QueryStats, SchemaBrowser,
 };
 use crate::db::driver::QueryError;
+use crate::db::query_error;
+use crate::sql::statements::{split_statements, statements_needing_confirmation};
 use crate::state::{ProjectStateManager, SettingsState};
 use crate::Route;
 
+/// Bundles the two settings-derived values `handle_input`/`execute_statements`
+/// need, purely to keep their argument counts reasonable.
+#[derive(Debug, Clone, Copy)]
+struct ExecutionSettings {
+    timeout: Duration,
+    row_limit: usize,
+}
+
+/// A submission whose execution is on hold pending the #90 "run anyway?"
+/// confirmation — carries everything `execute_statements` needs to resume
+/// once confirmed.
+#[derive(Debug, Clone)]
+struct PendingExecution {
+    full_submission: String,
+    statements: Vec<String>,
+    flagged: Vec<(usize, String)>,
+    settings: ExecutionSettings,
+}
+
 fn handle_input(
-    mut projects: Signal<ProjectStateManager>,
+    projects: Signal<ProjectStateManager>,
     project_id: String,
     mut output: Signal<QueryOutput>,
     mut stats: Signal<Option<QueryStats>>,
-    input: InputSubmission,
-    timeout: Duration,
-    row_limit: usize,
+    mut pending_execution: Signal<Option<PendingExecution>>,
+    input: &InputSubmission,
+    settings: ExecutionSettings,
 ) {
     if input.model == InputModel::Agent {
         output.set(QueryOutput::message("Agent mode is not implemented yet."));
@@ -25,8 +46,39 @@ fn handle_input(
         return;
     }
 
+    let statements = split_statements(&input.value);
+    let flagged = statements_needing_confirmation(&statements);
+    if flagged.is_empty() {
+        execute_statements(
+            projects,
+            project_id,
+            output,
+            stats,
+            input.value.clone(),
+            statements,
+            settings,
+        );
+    } else {
+        pending_execution.set(Some(PendingExecution {
+            full_submission: input.value.clone(),
+            statements,
+            flagged,
+            settings,
+        }));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_statements(
+    mut projects: Signal<ProjectStateManager>,
+    project_id: String,
+    mut output: Signal<QueryOutput>,
+    stats: Signal<Option<QueryStats>>,
+    full_submission: String,
+    statements: Vec<String>,
+    settings: ExecutionSettings,
+) {
     output.set(QueryOutput::message("Running query..."));
-    let statement = input.value;
 
     spawn(async move {
         let project = projects.read().get_project(&project_id).cloned();
@@ -35,37 +87,87 @@ fn handle_input(
             return;
         };
 
-        let started = Instant::now();
-        let query_result = project.query(&statement, timeout).await;
-        let elapsed_ms = started.elapsed().as_millis();
-
-        let rendered_output = match query_result {
-            Ok(rows) => {
-                stats.set(Some(QueryStats {
-                    row_count: rows.len(),
-                    elapsed_ms,
-                }));
-                // Stats reflect every row the query actually returned; only
-                // the rendered table is capped to the configured row limit
-                // (a future real-pagination feature replaces this cap).
-                let capped = &rows[..rows.len().min(row_limit)];
-                QueryOutput::from_rows(capped)
-            }
-            // A timeout gets its own wording so it reads distinctly from a
-            // SQL error, without a separate UI state/component.
-            Err(QueryError::Timeout { secs }) => {
-                stats.set(None);
-                QueryOutput::message(format!("Query timed out after {secs}s."))
-            }
-            Err(error @ QueryError::Sql(_)) => {
-                stats.set(None);
-                QueryOutput::message(format!("Query failed: {error}"))
-            }
+        let Some(rendered_output) = run_statements(
+            &mut project,
+            &full_submission,
+            &statements,
+            settings.timeout,
+            settings.row_limit,
+            stats,
+        )
+        .await
+        else {
+            output.set(QueryOutput::message("Nothing to run."));
+            return;
         };
 
         projects.with_mut(|manager| manager.update_project(&project_id, project));
         output.set(rendered_output);
     });
+}
+
+/// Runs every statement in order, stopping at the first failure. Returns
+/// `None` only when `statements` is empty (e.g. the submission was entirely
+/// a comment) — nothing to report either way. The single-statement case
+/// keeps its original wording ("Query failed: ...") for both success stats
+/// and error messages; a genuinely multi-statement submission gets the
+/// "Statement N ..." wording instead (#78).
+// Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
+// single-threaded local executor, so `Send` is never actually required here
+// (same situation as `schema_browser::do_refresh`).
+#[allow(clippy::future_not_send)]
+async fn run_statements(
+    project: &mut crate::state::ProjectState,
+    full_submission: &str,
+    statements: &[String],
+    timeout: Duration,
+    row_limit: usize,
+    mut stats: Signal<Option<QueryStats>>,
+) -> Option<QueryOutput> {
+    if statements.is_empty() {
+        return None;
+    }
+
+    let started = Instant::now();
+    let mut last_rows: Vec<sqlx::postgres::PgRow> = Vec::new();
+    let mut failure: Option<(usize, QueryError)> = None;
+
+    for (index, stmt) in statements.iter().enumerate() {
+        match project.query(stmt, timeout).await {
+            Ok(rows) => last_rows = rows,
+            Err(error) => {
+                failure = Some((index, error));
+                break;
+            }
+        }
+    }
+    let elapsed_ms = started.elapsed().as_millis();
+
+    if let Some((index, error)) = failure {
+        stats.set(None);
+        let classified = query_error::classify(
+            &error,
+            full_submission,
+            &statements[index],
+            index + 1,
+            statements.len(),
+            index,
+            project.schema(),
+            project.username(),
+        );
+        return Some(QueryOutput::Error(classified));
+    }
+
+    stats.set(Some(QueryStats {
+        row_count: last_rows.len(),
+        elapsed_ms,
+        statement_count: statements.len(),
+    }));
+    // Stats reflect every row the last statement actually returned; only
+    // the rendered table is capped to the configured row limit (a future
+    // real-pagination feature replaces this cap).
+    let capped = &last_rows[..last_rows.len().min(row_limit)];
+    Some(QueryOutput::from_rows(capped))
 }
 
 #[component]
@@ -79,19 +181,27 @@ pub fn ProjectPage(id: String) -> Element {
     let output = use_signal(|| QueryOutput::message("Run a SQL query to see results."));
     let stats = use_signal(|| None::<QueryStats>);
     let mut query = use_signal(String::new);
+    let schema_loading = use_signal(|| true);
+    let schema_error = use_signal(|| None::<String>);
+    let mut insert_request = use_signal(|| None::<String>);
+    let mut pending_execution = use_signal(|| None::<PendingExecution>);
 
     use_effect(move || {
         let project_id = project_id.clone();
         let mut projects = projects;
         let mut toast = toast;
+        let mut schema_loading = schema_loading;
+        let mut schema_error = schema_error;
 
         spawn(async move {
             let project = projects.read().get_project(&project_id).cloned();
             let Some(mut project) = project else {
+                schema_loading.set(false);
                 return;
             };
 
             if project.is_connected() {
+                schema_loading.set(false);
                 return;
             }
 
@@ -100,10 +210,14 @@ pub fn ProjectPage(id: String) -> Element {
                 // using the connection, so a failure here is a warning, not
                 // a hard error.
                 if let Err(error) = project.refresh_schema().await {
+                    schema_error.set(Some(error.to_string()));
                     toast.warning(format!("Could not fetch database schema: {error}"));
+                } else {
+                    schema_error.set(None);
                 }
                 projects.with_mut(|manager| manager.update_project(&project_id, project));
             }
+            schema_loading.set(false);
         });
     });
 
@@ -112,13 +226,15 @@ pub fn ProjectPage(id: String) -> Element {
             project.name().to_string(),
             project.is_connected(),
             project.database_name().to_string(),
+            project.schema().cloned(),
         )
     });
     let project_id_for_input = id.clone();
     let project_id_for_delete = id.clone();
+    let project_id_for_rerun = id.clone();
 
     match project {
-        Some((name, connected, database_name)) => rsx! {
+        Some((name, connected, database_name, schema)) => rsx! {
             if confirming_delete() {
                 DeleteProjectDialog {
                     project_name: name.clone(),
@@ -138,6 +254,29 @@ pub fn ProjectPage(id: String) -> Element {
                     },
                 }
             }
+            if let Some(pending) = pending_execution() {
+                {
+                    let project_id_for_confirm = project_id_for_input.clone();
+                    rsx! {
+                        ConfirmUnsafeQueryDialog {
+                            flagged: pending.flagged.clone(),
+                            on_cancel: move |()| pending_execution.set(None),
+                            on_confirm: move |()| {
+                                pending_execution.set(None);
+                                execute_statements(
+                                    projects,
+                                    project_id_for_confirm.clone(),
+                                    output,
+                                    stats,
+                                    pending.full_submission.clone(),
+                                    pending.statements.clone(),
+                                    pending.settings,
+                                );
+                            },
+                        }
+                    }
+                }
+            }
             div {
                 class: "flex min-h-screen w-full flex-col overflow-hidden bg-bg text-fg",
                 style: "height: 100vh;",
@@ -148,12 +287,41 @@ pub fn ProjectPage(id: String) -> Element {
                     database_name,
                     on_delete: move |()| confirming_delete.set(true),
                 }
-                OutputCanvas {
-                    query: query(),
-                    output: output(),
-                    stats: stats(),
+                div { class: "flex min-h-0 flex-1",
+                    SchemaBrowser {
+                        project_id: project_id_for_input.clone(),
+                        connected,
+                        loading: schema_loading,
+                        error: schema_error,
+                        on_insert: move |text| insert_request.set(Some(text)),
+                    }
+                    OutputCanvas {
+                        query: query(),
+                        output: output(),
+                        stats: stats(),
+                        on_rerun: move |corrected: String| {
+                            query.set(corrected.clone());
+                            handle_input(
+                                projects,
+                                project_id_for_rerun.clone(),
+                                output,
+                                stats,
+                                pending_execution,
+                                &InputSubmission {
+                                    value: corrected,
+                                    model: InputModel::Sql,
+                                },
+                                ExecutionSettings {
+                                    timeout: settings.read().query_timeout(),
+                                    row_limit: settings.read().default_row_limit as usize,
+                                },
+                            );
+                        },
+                    }
                 }
                 InputSection {
+                    insert_request,
+                    schema,
                     on_submit: move |input: InputSubmission| {
                         if input.model == InputModel::Sql {
                             query.set(input.value.clone());
@@ -163,9 +331,12 @@ pub fn ProjectPage(id: String) -> Element {
                             project_id_for_input.clone(),
                             output,
                             stats,
-                            input,
-                            settings.read().query_timeout(),
-                            settings.read().default_row_limit as usize,
+                            pending_execution,
+                            &input,
+                            ExecutionSettings {
+                                timeout: settings.read().query_timeout(),
+                                row_limit: settings.read().default_row_limit as usize,
+                            },
                         );
                     },
                 }

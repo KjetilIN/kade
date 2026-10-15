@@ -1,8 +1,10 @@
 use dioxus::prelude::*;
 
-use crate::components::dialog::{use_dialog, DialogKind};
-use crate::components::use_toast;
-use crate::components::{Button, ButtonVariant, IconButton, IconChevron, IconSearch, IconSliders};
+use crate::components::dialog::SettingsShowGeneration;
+use crate::components::{
+    Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
+    IconKeyboard, IconList, IconPlug, IconSearch, IconSliders, IconSun,
+};
 use crate::state::SettingsState;
 
 mod appearance;
@@ -17,19 +19,110 @@ use general::GeneralPage;
 use keymap::KeymapPage;
 use tree::{row_class, Page, TREE};
 
-#[component]
-pub fn SettingsDialog() -> Element {
-    let mut dialog = use_dialog();
-    let mut toast = use_toast();
-    let mut saved = use_context::<Signal<SettingsState>>();
+const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
+const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
-    // In-memory edits; only written to `saved` and disk on Save.
-    let draft = use_signal(|| saved.read().clone());
-    let font_text = use_signal(|| saved.read().font_size.to_string());
-    let query_timeout_text = use_signal(|| saved.read().query_timeout_secs.to_string());
-    let row_limit_text = use_signal(|| saved.read().default_row_limit.to_string());
-    let editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
-    let tab_width_text = use_signal(|| saved.read().tab_width.to_string());
+/// Root component for the Settings window. This is a separate native OS
+/// window (see `main.rs`'s `CmdOrCtrl+,` handler), not an overlay inside the
+/// main window, so its `VirtualDom` has none of the main window's provided
+/// contexts — `saved`/`show_generation` are passed in explicitly instead,
+/// and it links its own stylesheets.
+///
+/// Created once (hidden) at app startup and reused for the app's lifetime
+/// (shown/hidden, never destroyed/recreated) — see `main.rs` — so a brand
+/// new native webview (and the OS loading spinner that comes with one) is
+/// never created on the user's `CmdOrCtrl+,` path, only once, invisibly, at
+/// launch.
+#[component]
+pub fn SettingsWindowRoot(
+    saved: Signal<SettingsState>,
+    show_generation: SettingsShowGeneration,
+) -> Element {
+    rsx! {
+        // The real theme comes from `main.css`/`tailwind.css` below, but
+        // those are external requests — for however long they take to load,
+        // this window would otherwise show the browser/OS default chrome:
+        // a white page, and native (non-Tailwind-reset) buttons/inputs —
+        // gray bezeled buttons, white number-input spinners. Inlined
+        // `<style>` is part of the first HTML payload itself, so it applies
+        // on the very first frame, before that gap can ever be visible (same
+        // values the real stylesheets set, so there's no flash of a
+        // *different* look once they load — just Tailwind's own Preflight
+        // reset, pulled forward).
+        style {
+            "
+            html, body {{ background-color: #101613; color: #dde6df; margin: 0; }}
+            // No `border` reset here: Tailwind's own Preflight already
+            // zeroes every element's border-width via a universal `*`
+            // selector, and a `button, input {{ border: none; }}` rule
+            // sits *above* that in specificity (a type selector beats the
+            // universal one) — it'd permanently pin border-style to
+            // `none`, so later `border`/`border-{{color}}` utility classes
+            // (which only set width/color, not style) could set a width
+            // and color but the border would still never actually render.
+            button, input {{
+                appearance: none;
+                background-color: transparent;
+                color: inherit;
+                font: inherit;
+            }}
+            "
+        }
+        document::Link { rel: "stylesheet", href: MAIN_CSS }
+        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+        div {
+            style: "display: contents; {saved.read().root_style()}",
+            SettingsPanel { saved, show_generation }
+        }
+    }
+}
+
+/// The nav icon for a top-level tree entry, matched by its label — a
+/// semantic icon per section rather than one icon reused everywhere.
+fn tree_icon(label: &str) -> Element {
+    const CLASS: &str = "h-4 w-4 flex-none";
+    match label {
+        "General" => rsx! { IconList { class: CLASS } },
+        "Appearance" => rsx! { IconSun { class: CLASS } },
+        "Providers" => rsx! { IconPlug { class: CLASS } },
+        "Agent" => rsx! { HexagonMark { class: CLASS } },
+        "Connections" => rsx! { IconDatabase { class: CLASS } },
+        "Editor" => rsx! { IconCodeBrackets { class: CLASS } },
+        "Keymap" => rsx! { IconKeyboard { class: CLASS } },
+        _ => rsx! { IconSliders { class: CLASS } },
+    }
+}
+
+#[component]
+fn SettingsPanel(
+    mut saved: Signal<SettingsState>,
+    show_generation: SettingsShowGeneration,
+) -> Element {
+    let mut save_error = use_signal(|| None::<String>);
+
+    // In-memory edits; only written to `saved` and disk on Save. The window
+    // is never recreated once shown (see `SettingsWindowRoot`), so these
+    // don't get a fresh `use_signal` initializer each time it reopens —
+    // the effect below resyncs them from `saved` on every reopen instead
+    // (including the first one, since it also runs on mount).
+    let mut draft = use_signal(|| saved.read().clone());
+    let mut font_text = use_signal(|| saved.read().font_size.to_string());
+    let mut query_timeout_text = use_signal(|| saved.read().query_timeout_secs.to_string());
+    let mut row_limit_text = use_signal(|| saved.read().default_row_limit.to_string());
+    let mut editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
+    let mut tab_width_text = use_signal(|| saved.read().tab_width.to_string());
+
+    use_effect(move || {
+        show_generation.0.read();
+        save_error.set(None);
+        let current = saved.read().clone();
+        font_text.set(current.font_size.to_string());
+        query_timeout_text.set(current.query_timeout_secs.to_string());
+        row_limit_text.set(current.default_row_limit.to_string());
+        editor_font_size_text.set(current.editor_font_size.to_string());
+        tab_width_text.set(current.tab_width.to_string());
+        draft.set(current);
+    });
 
     let mut selected = use_signal(|| Page::General);
     let mut providers_open = use_signal(|| true);
@@ -39,14 +132,13 @@ pub fn SettingsDialog() -> Element {
 
     rsx! {
         div {
-            class: "flex h-[680px] max-h-[95vh] w-[1040px] max-w-[95vw] flex-col overflow-hidden rounded-[12px] border border-accent-border bg-surface font-sans text-fg",
-            onclick: move |evt| evt.stop_propagation(),
+            class: "flex h-screen w-screen flex-col overflow-hidden bg-surface font-sans text-fg",
 
             div { class: "flex flex-none items-center justify-between border-b border-border px-5 py-3.5",
                 span { class: "font-display text-[16px] font-bold text-fg", "Settings" }
                 IconButton {
                     aria_label: "Close settings".to_string(),
-                    onclick: move |_| dialog.0.set(DialogKind::None),
+                    onclick: move |_| dioxus::desktop::window().close(),
                     "×"
                 }
             }
@@ -71,7 +163,7 @@ pub fn SettingsDialog() -> Element {
                                 r#type: "button",
                                 class: row_class(page == leaf),
                                 onclick: move |_| selected.set(leaf),
-                                IconSliders { class: "h-4 w-4 flex-none" }
+                                {tree_icon(entry.label)}
                                 span { "{entry.label}" }
                             }
                         } else {
@@ -91,6 +183,7 @@ pub fn SettingsDialog() -> Element {
                                             }
                                         },
                                         IconChevron { class: "h-4 w-4 flex-none transition", open }
+                                        {tree_icon(entry.label)}
                                         span { "{entry.label}" }
                                     }
                                     if open {
@@ -136,12 +229,15 @@ pub fn SettingsDialog() -> Element {
                 }
             }
 
+            if let Some(message) = save_error() {
+                div { class: "flex-none border-t border-border px-5 py-2 text-[12px] text-error", "{message}" }
+            }
             div { class: "flex flex-none items-center justify-end gap-2 border-t border-border px-5 py-3.5",
                 Button {
                     variant: ButtonVariant::Secondary,
                     button_type: "button".to_string(),
                     disabled: false,
-                    onclick: move |_| dialog.0.set(DialogKind::None),
+                    onclick: move |_| dioxus::desktop::window().close(),
                     "Cancel"
                 }
                 Button {
@@ -151,11 +247,11 @@ pub fn SettingsDialog() -> Element {
                     onclick: move |_| {
                         let next = draft.read().clone();
                         if let Err(error) = next.save() {
-                            toast.error(format!("Could not save settings: {error}"));
+                            save_error.set(Some(format!("Could not save settings: {error}")));
                             return;
                         }
                         saved.set(next);
-                        dialog.0.set(DialogKind::None);
+                        dioxus::desktop::window().close();
                     },
                     "Save"
                 }
