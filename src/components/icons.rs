@@ -162,6 +162,24 @@ pub fn IconCheck(class: String) -> Element {
     }
 }
 
+/// Pencil — the "rename" / edit-name action.
+#[component]
+pub fn IconPencil(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M12 20h9" }
+            path { d: "M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" }
+        }
+    }
+}
+
 #[component]
 pub fn IconSearch(class: String) -> Element {
     rsx! {
@@ -280,6 +298,116 @@ pub fn IconArrowUp(class: String) -> Element {
             stroke_linejoin: "round",
             path { d: "M12 19V5" }
             path { d: "M5 12l7-7 7 7" }
+        }
+    }
+}
+
+/// Circular refresh arrows — the schema browser's manual refresh action.
+#[component]
+pub fn IconRefresh(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M3 12a9 9 0 0 1 15.4-6.4L21 8" }
+            path { d: "M21 3v5h-5" }
+            path { d: "M21 12a9 9 0 0 1-15.4 6.4L3 16" }
+            path { d: "M3 21v-5h5" }
+        }
+    }
+}
+
+/// Three lines of decreasing length — the Settings > General page.
+#[component]
+pub fn IconList(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            path { d: "M3 6h18M3 12h14M3 18h9" }
+        }
+    }
+}
+
+/// Sun — the Settings > Appearance page.
+#[component]
+pub fn IconSun(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            circle { cx: "12", cy: "12", r: "4" }
+            path { d: "M12 2v2M12 20v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2 12h2M20 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" }
+        }
+    }
+}
+
+/// Plug — the Settings > Providers group.
+#[component]
+pub fn IconPlug(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M9 2v4M15 2v4" }
+            path { d: "M7 6h10v5a5 5 0 0 1-10 0Z" }
+            path { d: "M12 16v6" }
+        }
+    }
+}
+
+/// Stacked cylinder — the Settings > Connections page.
+#[component]
+pub fn IconDatabase(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z" }
+            path { d: "M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6" }
+            path { d: "M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" }
+        }
+    }
+}
+
+/// Keyboard — the Settings > Keymap page.
+#[component]
+pub fn IconKeyboard(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            rect { x: "2", y: "5", width: "20", height: "14", rx: "2" }
+            path { d: "M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6" }
         }
     }
 }

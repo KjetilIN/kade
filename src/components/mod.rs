@@ -6,11 +6,16 @@ pub use nav::Nav;
 
 mod project;
 pub use project::{
-    InputModel, InputSection, InputSubmission, OutputCanvas, QueryOutput, QueryStats,
+    ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission, OutputCanvas, QueryOutput,
+    QueryStats, SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;
-pub use dialog::{use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState};
+pub use dialog::{
+    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, RefreshSchemaRequest,
+    RenameTarget, SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot,
+    SettingsWindowRootProps,
+};
 
 mod toast;
 #[allow(unused_imports)]
@@ -19,8 +24,9 @@ pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 mod icons;
 pub use icons::{
     HexagonMark, IconArrowUp, IconCheck, IconChevron, IconChevronDown, IconChevronUp,
-    IconCodeBrackets, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid, IconPlus,
-    IconSearch, IconSliders, IconWarningTriangle,
+    IconCodeBrackets, IconDatabase, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid,
+    IconKeyboard, IconList, IconPencil, IconPlug, IconPlus, IconRefresh, IconSearch, IconSliders,
+    IconSun, IconWarningTriangle,
 };
 
 mod ui;

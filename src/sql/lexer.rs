@@ -1,9 +1,9 @@
 use std::str::FromStr;
-use strum::EnumString;
+use strum::{EnumString, VariantArray};
 
 /// SQL keywords needed for SELECT/INSERT/UPDATE/DELETE and basic WHERE
 /// expressions. Matched case-insensitively against identifier-shaped text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, VariantArray)]
 #[strum(ascii_case_insensitive)]
 pub enum Keyword {
     Select,
@@ -25,6 +25,38 @@ pub enum Keyword {
     As,
     True,
     False,
+}
+
+impl Keyword {
+    /// Every keyword, for a fuzzy "did you mean a keyword?" typo guess —
+    /// not for parsing (`FromStr` above is already case-insensitive).
+    pub const ALL: &'static [Self] = Self::VARIANTS;
+
+    /// The canonical uppercase SQL spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Select => "SELECT",
+            Self::From => "FROM",
+            Self::Where => "WHERE",
+            Self::Insert => "INSERT",
+            Self::Into => "INTO",
+            Self::Values => "VALUES",
+            Self::Update => "UPDATE",
+            Self::Set => "SET",
+            Self::Delete => "DELETE",
+            Self::And => "AND",
+            Self::Or => "OR",
+            Self::Not => "NOT",
+            Self::Null => "NULL",
+            Self::Order => "ORDER",
+            Self::By => "BY",
+            Self::Limit => "LIMIT",
+            Self::As => "AS",
+            Self::True => "TRUE",
+            Self::False => "FALSE",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

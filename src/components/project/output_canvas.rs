@@ -1,4 +1,6 @@
+use crate::components::project::error_display::QueryErrorDisplay;
 use crate::components::{use_toast, HexagonMark, IconGrid, ToastState};
+use crate::db::query_error::ClassifiedQueryError;
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 use std::cmp::Ordering;
@@ -356,6 +358,7 @@ pub enum QueryOutput {
         columns: Vec<String>,
         rows: Vec<Vec<TableCell>>,
     },
+    Error(ClassifiedQueryError),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -530,6 +533,10 @@ const VIRTUAL_OVERSCAN_ROWS: usize = 5;
 pub struct QueryStats {
     pub row_count: usize,
     pub elapsed_ms: u128,
+    /// Number of statements run for this submission (#78). 1 for the
+    /// common single-statement case, which keeps the existing "N rows"
+    /// wording; a multi-statement submission shows "N statements" instead.
+    pub statement_count: usize,
 }
 
 impl QueryOutput {
@@ -909,10 +916,14 @@ fn render_pagination(
     }
 }
 
+// The `Table` arm's row-rendering setup accounts for most of this; splitting
+// it out would just move the line count around rather than reduce it.
+#[allow(clippy::too_many_lines)]
 fn render_query_output(
     output: QueryOutput,
     controls: &TableControls,
     toast: ToastState,
+    on_rerun: EventHandler<String>,
 ) -> Element {
     match output {
         QueryOutput::Message(message) => rsx! {
@@ -921,6 +932,9 @@ fn render_query_output(
                 style: "white-space: pre-wrap; overflow-wrap: anywhere;",
                 "{message}"
             }
+        },
+        QueryOutput::Error(error) => rsx! {
+            QueryErrorDisplay { error, on_rerun }
         },
         QueryOutput::Table { columns, rows } => {
             let active_sort = (controls.sort)();
@@ -1016,21 +1030,49 @@ fn render_query_output(
 }
 
 #[component]
-pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats>) -> Element {
+pub fn OutputCanvas(
+    query: String,
+    output: QueryOutput,
+    stats: Option<QueryStats>,
+    on_rerun: EventHandler<String>,
+) -> Element {
     let column_count = match &output {
-        QueryOutput::Message(_) => 0,
+        QueryOutput::Message(_) | QueryOutput::Error(_) => 0,
         QueryOutput::Table { columns, .. } => columns.len(),
     };
     let mut active_view = use_signal(|| OutputView::Query);
-    let sort = use_signal(|| None::<TableSort>);
-    let column_order = use_signal(move || (0..column_count).collect::<Vec<_>>());
-    let column_widths = use_signal(move || vec![None; column_count]);
+    let mut sort = use_signal(|| None::<TableSort>);
+    let mut column_order = use_signal(move || (0..column_count).collect::<Vec<_>>());
+    let mut column_widths = use_signal(move || vec![None; column_count]);
     let dragged_column = use_signal(|| None::<usize>);
     let resize = use_signal(|| None::<ColumnResize>);
     let selected_cell = use_signal(|| None::<String>);
-    let page = use_signal(|| 0_usize);
-    let scroll_offset = use_signal(|| 0.0_f64);
+    let mut page = use_signal(|| 0_usize);
+    let mut scroll_offset = use_signal(|| 0.0_f64);
     let mut context_menu = use_signal(|| None::<CellContextMenu>);
+
+    // `column_order`/`column_widths`/`page`/`scroll_offset` are sized/scoped
+    // for whichever result was showing the first time this component
+    // mounted — a later re-render with a *different* result (same
+    // component instance, no remount) would otherwise leave them stale.
+    // `output`/`query` are plain props, not `Signal`s, so there's nothing
+    // for a `use_effect` to subscribe to here — compared against a shadow
+    // signal of the last-seen `(query, column_count)` and corrected inline,
+    // on whichever render actually sees it change. Both halves of the pair
+    // matter: `query` alone misses the render where `output` is still the
+    // transient "Running query…" message (column_count 0) and only catches
+    // up once the real result lands a render *later* under the same,
+    // already-seen `query`; `column_count` alone misses a new query whose
+    // result happens to have the same column count as the last one.
+    let mut last_result = use_signal(|| (query.clone(), column_count));
+    if (&query, column_count) != (&last_result.read().0, last_result.read().1) {
+        last_result.set((query.clone(), column_count));
+        column_order.set((0..column_count).collect());
+        column_widths.set(vec![None; column_count]);
+        sort.set(None);
+        page.set(0);
+        scroll_offset.set(0.0);
+    }
     let toast = use_toast();
     let table_controls = TableControls {
         sort,
@@ -1073,9 +1115,15 @@ pub fn OutputCanvas(query: String, output: QueryOutput, stats: Option<QueryStats
                         if !query.is_empty() {
                             span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
                         }
-                        {render_query_output(output, &table_controls, toast)}
+                        {render_query_output(output, &table_controls, toast, on_rerun)}
                         if let Some(stats) = stats {
-                            p { class: "text-xs text-fg-faint", "{stats.row_count} rows · {stats.elapsed_ms}ms" }
+                            p { class: "text-xs text-fg-faint",
+                                if stats.statement_count > 1 {
+                                    "{stats.statement_count} statements executed in {stats.elapsed_ms}ms"
+                                } else {
+                                    "{stats.row_count} rows · {stats.elapsed_ms}ms"
+                                }
+                            }
                         }
                     },
                     OutputView::Agent => rsx! {

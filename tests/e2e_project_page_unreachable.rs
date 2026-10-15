@@ -40,6 +40,15 @@ async fn project_page_unreachable() {
         "should be displayed as Disconnected"
     );
 
+    let browser_text = dom::wait_for_text(&client, Locator::Css("#schema-browser"), |t| {
+        t.contains("Not connected")
+    })
+    .await;
+    assert!(
+        browser_text.contains("Not connected"),
+        "schema browser should show a disconnected state, got: {browser_text}"
+    );
+
     dom::set_value(&client, Locator::Css("#sql-editor"), "SELECT 1").await;
     dom::find(&client, Locator::XPath(&run_query_xpath))
         .await

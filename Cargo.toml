@@ -30,6 +30,10 @@ rfd = "0.17.2"
 # Direct dep only so tokio::time::sleep is nameable; tokio 1.x is already compiled in via dioxus-desktop/sqlx.
 tokio = { version = "1", features = ["time"] }
 wdio-dioxus-embedded-driver = { version = "1", optional = true }
+# OS-native credential store (macOS Keychain, Windows Credential Manager,
+# Linux Secret Service) for database passwords; default features select the
+# right backend per platform.
+keyring = "4.2.0"
 
 [dev-dependencies]
 # WebDriver client for the Rust e2e suite (tests/e2e_*.rs) — speaks directly

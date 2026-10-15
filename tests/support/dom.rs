@@ -19,6 +19,7 @@ const POLL: Duration = Duration::from_millis(100);
 const KEY_CONTROL: char = '\u{E009}';
 const KEY_ENTER: char = '\u{E007}';
 const KEY_TAB: char = '\u{E004}';
+const KEY_ESCAPE: char = '\u{E00C}';
 
 /// Holds Ctrl, presses Enter, releases both — the app's SQL editor submits
 /// on `meta() || ctrl()` + Enter; Control alone satisfies that on any OS
@@ -36,7 +37,8 @@ pub async fn press_ctrl_enter(client: &Client) {
 }
 
 /// Presses Tab alone (no modifier) — the SQL editor intercepts this to
-/// insert a tab-width's worth of spaces instead of moving focus.
+/// insert a tab-width's worth of spaces instead of moving focus (or, with
+/// the autocomplete dropdown open, accept the highlighted suggestion).
 pub async fn press_tab(client: &Client) {
     let seq = KeyActions::new("keyboard".to_string())
         .then(KeyAction::Down { value: KEY_TAB })
@@ -45,6 +47,29 @@ pub async fn press_tab(client: &Client) {
         .perform_actions(seq)
         .await
         .expect("failed to perform Tab");
+}
+
+/// Presses Enter alone (no modifier) — with the autocomplete dropdown open,
+/// accepts the highlighted suggestion; otherwise inserts a newline.
+pub async fn press_enter(client: &Client) {
+    let seq = KeyActions::new("keyboard".to_string())
+        .then(KeyAction::Down { value: KEY_ENTER })
+        .then(KeyAction::Up { value: KEY_ENTER });
+    client
+        .perform_actions(seq)
+        .await
+        .expect("failed to perform Enter");
+}
+
+/// Presses Escape — dismisses the autocomplete dropdown.
+pub async fn press_escape(client: &Client) {
+    let seq = KeyActions::new("keyboard".to_string())
+        .then(KeyAction::Down { value: KEY_ESCAPE })
+        .then(KeyAction::Up { value: KEY_ESCAPE });
+    client
+        .perform_actions(seq)
+        .await
+        .expect("failed to perform Escape");
 }
 
 async fn find_once(client: &Client, locator: Locator<'_>) -> Option<Element> {
@@ -122,6 +147,81 @@ pub async fn find(client: &Client, locator: Locator<'_>) -> Element {
 /// `WebdriverIO`'s `$$` — single shot, no retry.
 pub async fn find_all(client: &Client, locator: Locator<'_>) -> Vec<Element> {
     client.find_all(locator).await.expect("find_all failed")
+}
+
+/// Focuses the element matching `selector` (a `document.querySelector`
+/// argument, not a `Locator` — this runs entirely in-page) so a subsequent
+/// raw keyboard action has something to bubble up from. Retries for up to
+/// 10s: with more than one window open, the embedded driver's shared IPC
+/// queue hands each script to whichever window's guest-js polls it first
+/// (see `press_shortcut`-style callers for the longer version of this) —
+/// a script that lands in a window without a matching element just reports
+/// `false` here instead of throwing, so the caller can tell "ran, found
+/// nothing" apart from "didn't run here at all".
+pub async fn focus(client: &Client, selector: &str) {
+    let script = format!(
+        "var el = document.querySelector({selector:?}); if (el) {{ el.focus(); return true; }} return false;"
+    );
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let focused: bool = client
+            .execute(&script, vec![])
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if focused {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "could not focus {selector} in any window before timeout"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// `await $(locator).click()` — finds and clicks, retrying the whole
+/// find-then-click pair (not just the find) up to 10s if the element goes
+/// stale between the two. A freshly-opened native window (e.g. Settings)
+/// can still be mid-first-render when `find` locates a node, so the
+/// reference it hands back is no longer attached by the time `click` runs.
+pub async fn click(client: &Client, locator: Locator<'_>) {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(el) = find_once(client, locator).await {
+            match el.click().await {
+                Ok(()) => return,
+                Err(e) if e.is_stale_element_reference() && Instant::now() < deadline => {}
+                Err(e) => panic!("click failed: {e}"),
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "element not found before timeout for locator: {locator:?}"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// `await $(locator).getAttribute(name)` — finds and reads, retrying the
+/// whole find-then-read pair (same staleness rationale as `click`).
+pub async fn attr(client: &Client, locator: Locator<'_>, name: &str) -> Option<String> {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(el) = find_once(client, locator).await {
+            match el.attr(name).await {
+                Ok(value) => return value,
+                Err(e) if e.is_stale_element_reference() && Instant::now() < deadline => {}
+                Err(e) => panic!("attr failed: {e}"),
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "element not found before timeout for locator: {locator:?}"
+        );
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 /// `await $(locator).setValue(text)` — clears then types, matching

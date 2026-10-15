@@ -1,25 +1,25 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyCommand {
-    RunQuery,
     NewProject,
     OpenProject,
     Settings,
+    RefreshSchema,
 }
 
 impl HotkeyCommand {
     pub const ALL: [Self; 4] = [
-        Self::RunQuery,
         Self::NewProject,
         Self::OpenProject,
         Self::Settings,
+        Self::RefreshSchema,
     ];
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::RunQuery => "Run query",
             Self::NewProject => "New project",
             Self::OpenProject => "Open project",
             Self::Settings => "Settings",
+            Self::RefreshSchema => "Refresh schema",
         }
     }
 }
@@ -27,19 +27,19 @@ impl HotkeyCommand {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct HotkeyBindings {
-    run_query: String,
     new_project: String,
     open_project: String,
     settings: String,
+    refresh_schema: String,
 }
 
 impl Default for HotkeyBindings {
     fn default() -> Self {
         Self {
-            run_query: "CmdOrCtrl+Enter".to_string(),
             new_project: "CmdOrCtrl+N".to_string(),
             open_project: "CmdOrCtrl+O".to_string(),
             settings: "CmdOrCtrl+,".to_string(),
+            refresh_schema: "CmdOrCtrl+R".to_string(),
         }
     }
 }
@@ -47,19 +47,19 @@ impl Default for HotkeyBindings {
 impl HotkeyBindings {
     pub fn binding(&self, command: HotkeyCommand) -> &str {
         match command {
-            HotkeyCommand::RunQuery => &self.run_query,
             HotkeyCommand::NewProject => &self.new_project,
             HotkeyCommand::OpenProject => &self.open_project,
             HotkeyCommand::Settings => &self.settings,
+            HotkeyCommand::RefreshSchema => &self.refresh_schema,
         }
     }
 
     pub fn set_binding(&mut self, command: HotkeyCommand, binding: String) {
         match command {
-            HotkeyCommand::RunQuery => self.run_query = binding,
             HotkeyCommand::NewProject => self.new_project = binding,
             HotkeyCommand::OpenProject => self.open_project = binding,
             HotkeyCommand::Settings => self.settings = binding,
+            HotkeyCommand::RefreshSchema => self.refresh_schema = binding,
         }
     }
 
@@ -167,23 +167,26 @@ mod tests {
     #[test]
     fn defaults_preserve_existing_shortcuts() {
         let bindings = HotkeyBindings::default();
-        assert_eq!(bindings.binding(HotkeyCommand::RunQuery), "CmdOrCtrl+Enter");
         assert_eq!(bindings.binding(HotkeyCommand::NewProject), "CmdOrCtrl+N");
         assert_eq!(bindings.binding(HotkeyCommand::OpenProject), "CmdOrCtrl+O");
         assert_eq!(bindings.binding(HotkeyCommand::Settings), "CmdOrCtrl+,");
+        assert_eq!(
+            bindings.binding(HotkeyCommand::RefreshSchema),
+            "CmdOrCtrl+R"
+        );
     }
 
     #[test]
     fn detects_case_insensitive_conflicts() {
         let mut bindings = HotkeyBindings::default();
-        bindings.set_binding(HotkeyCommand::NewProject, "CmdOrCtrl+enter".to_string());
+        bindings.set_binding(HotkeyCommand::NewProject, "CmdOrCtrl+r".to_string());
 
         assert_eq!(
             bindings.conflicts(),
             vec![HotkeyConflict {
-                first: HotkeyCommand::RunQuery,
-                second: HotkeyCommand::NewProject,
-                binding: "CmdOrCtrl+Enter".to_string(),
+                first: HotkeyCommand::NewProject,
+                second: HotkeyCommand::RefreshSchema,
+                binding: "CmdOrCtrl+r".to_string(),
             }]
         );
     }
@@ -192,13 +195,13 @@ mod tests {
     fn matches_platform_modifier_and_optional_modifiers() {
         let mut bindings = HotkeyBindings::default();
         bindings.set_binding(
-            HotkeyCommand::RunQuery,
+            HotkeyCommand::RefreshSchema,
             HotkeyBindings::binding_for_key("K", true, true),
         );
 
         assert_eq!(
             bindings.command_for_key("k", true, true, true),
-            Some(HotkeyCommand::RunQuery)
+            Some(HotkeyCommand::RefreshSchema)
         );
         assert_eq!(bindings.command_for_key("k", true, true, false), None);
         assert_eq!(bindings.command_for_key("k", false, true, true), None);

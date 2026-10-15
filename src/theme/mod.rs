@@ -207,6 +207,7 @@ impl Theme {
 /// from Settings > Appearance next to the built-in presets) — intentionally
 /// unimplemented for now, so it's stubbed rather than wired to anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum ThemeSource {
     BuiltinDark,
     BuiltinLight,

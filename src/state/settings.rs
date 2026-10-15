@@ -278,8 +278,8 @@ mod tests {
             ..SettingsState::default()
         };
         settings.hotkeys.set_binding(
-            super::super::keymap::HotkeyCommand::RunQuery,
-            "CmdOrCtrl+Shift+Enter".to_string(),
+            super::super::keymap::HotkeyCommand::RefreshSchema,
+            "CmdOrCtrl+Shift+R".to_string(),
         );
         settings.save_to(&base).unwrap();
 

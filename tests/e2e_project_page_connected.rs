@@ -214,7 +214,14 @@ async fn project_page_connected_database() {
         dom::displayed(&client, Locator::XPath(&next_page_xpath)).await,
         "large result sets should show pagination controls"
     );
-    let first_page_rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
+    // Excludes the trailing `aria-hidden` spacer row that keeps the
+    // scrollbar sized for the whole (virtualized) page rather than just
+    // the rows actually mounted — a real row, not a data row.
+    let first_page_rows = dom::find_all(
+        &client,
+        Locator::Css(".output-scroll tbody tr:not([aria-hidden])"),
+    )
+    .await;
     assert_eq!(
         first_page_rows.len(),
         30,
@@ -232,9 +239,12 @@ async fn project_page_connected_database() {
         )
         .await
         .unwrap();
+    // Not `tr:first-child` — scrolling past the overscan window means the
+    // *actual* first child is now the `aria-hidden` top spacer that keeps
+    // the scrollbar sized correctly, not a data row.
     let first_virtual_row = dom::wait_for_text(
         &client,
-        Locator::Css(".output-scroll tbody tr:first-child td:first-child"),
+        Locator::Css(".output-scroll tbody tr:not([aria-hidden]) td:first-child"),
         |value| value == "6",
     )
     .await;
@@ -284,14 +294,14 @@ async fn project_page_connected_database() {
         "expected output to contain a row-count/timing summary (e.g. '3 rows · 12ms'), got: {output_text}"
     );
 
-    eprintln!("== shows a query failure message for invalid SQL ==");
+    eprintln!("== shows a classified error for a query against an undefined table ==");
     run_query(&client, "SELECT * FROM does_not_exist_table").await;
 
     let output_text =
-        dom::wait_for_text(&client, output_area, |t| t.contains("Query failed:")).await;
+        dom::wait_for_text(&client, output_area, |t| t.contains("UNDEFINED RELATION")).await;
     assert!(
-        output_text.contains("Query failed:"),
-        "expected output to contain 'Query failed:', got: {output_text}"
+        output_text.contains("UNDEFINED RELATION") && output_text.contains("does_not_exist_table"),
+        "expected a classified undefined-relation error, got: {output_text}"
     );
 
     eprintln!("== shows the \"agent mode not implemented\" message for the agent model ==");
@@ -388,11 +398,37 @@ async fn project_page_connected_database() {
         output_text.contains("1500 rows"),
         "expected stats to report every row the query returned, got: {output_text}"
     );
-    let rendered_rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
+    // Only the data-level cap (`default_row_limit`) is being checked here —
+    // not literal DOM row count, which virtualization (#100) now keeps
+    // small (~30 mounted at a time) regardless of how many rows the capped
+    // dataset actually has. Paging to the end and reading the last row's
+    // value confirms the capped dataset stops at 1000, not 1500.
+    // The "Next" button stays in the DOM on the last page too (just
+    // `disabled`, per `render_pagination`) rather than disappearing, so
+    // this can't loop on its mere existence — 1000 capped rows at 500 per
+    // page is exactly 2 pages, so one click reaches the last one.
+    let next_page_xpath = locator::aria("Next results page");
+    dom::click(&client, Locator::XPath(&next_page_xpath)).await;
+    // Still virtualized within this last page (500 rows, same as the
+    // pagination test above) — scroll to the bottom of the viewport so the
+    // page's actual last row (rather than a mid-page virtual window, or
+    // the `aria-hidden` bottom spacer) is what's mounted as `:last-child`.
+    client
+        .execute(
+            "const viewport = document.getElementById('result-rows-viewport'); viewport.scrollTop = viewport.scrollHeight; viewport.dispatchEvent(new Event('scroll'));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let last_row_value = dom::wait_for_text(
+        &client,
+        Locator::Css(".output-scroll tbody tr:last-child td:first-child"),
+        |value| value == "1000",
+    )
+    .await;
     assert_eq!(
-        rendered_rows.len(),
-        1000,
-        "expected the table to render only the default row limit"
+        last_row_value, "1000",
+        "expected the capped dataset's last row to be 1000, not 1500"
     );
 
     eprintln!("== submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter ==");
