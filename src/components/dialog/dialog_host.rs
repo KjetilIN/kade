@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use super::state::{use_dialog, DialogKind};
-use super::{CreateNewProjectDialog, OpenProjectDialog, RenameProjectDialog, SettingsDialog};
+use super::{CreateNewProjectDialog, OpenProjectDialog, RenameProjectDialog};
 
 #[component]
 pub fn DialogHost() -> Element {
@@ -22,7 +22,6 @@ pub fn DialogHost() -> Element {
         DialogKind::NewProject => rsx! { CreateNewProjectDialog { } },
         DialogKind::OpenProject => rsx! { OpenProjectDialog { } },
         DialogKind::RenameProject => rsx! { RenameProjectDialog { } },
-        DialogKind::Settings => rsx! { SettingsDialog { } },
     };
 
     rsx! {

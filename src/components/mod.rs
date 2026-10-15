@@ -13,6 +13,7 @@ pub use project::{
 mod dialog;
 pub use dialog::{
     use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, RenameTarget,
+    SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot, SettingsWindowRootProps,
 };
 
 mod toast;

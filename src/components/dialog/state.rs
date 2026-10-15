@@ -1,3 +1,4 @@
+use dioxus::desktop::DesktopContext;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -6,7 +7,6 @@ pub enum DialogKind {
     NewProject,
     OpenProject,
     RenameProject,
-    Settings,
 }
 
 /// The project the rename dialog targets: `(project id, return_to_open_list)`.
@@ -20,3 +20,17 @@ pub struct DialogState(pub Signal<DialogKind>);
 pub fn use_dialog() -> DialogState {
     use_context::<DialogState>()
 }
+
+/// Handle to the Settings window, created once (hidden) at app startup and
+/// reused for the rest of the app's life — see `main.rs`. `None` only for
+/// the brief startup window before that creation finishes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SettingsWindowHandle(pub Signal<Option<DesktopContext>>);
+
+/// Bumped each time the Settings window is shown (first creation included).
+/// The window is never recreated — just hidden/shown — so its own component
+/// tree doesn't naturally remount to pick up the latest saved values; it
+/// watches this counter instead and resyncs its in-progress edits whenever
+/// it changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SettingsShowGeneration(pub Signal<u64>);

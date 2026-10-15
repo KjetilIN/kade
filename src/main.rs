@@ -9,14 +9,15 @@ use dioxus::desktop::{
         dpi::LogicalSize,
         window::{Icon, Theme},
     },
-    Config, WindowBuilder,
+    Config, WindowBuilder, WindowCloseBehaviour,
 };
 use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use components::{
-    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, SchemaBrowserOpen, ToastHost,
-    ToastQueue, ToastState,
+    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, SchemaBrowserOpen,
+    SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot, SettingsWindowRootProps,
+    ToastHost, ToastQueue, ToastState,
 };
 use menu::{build_menu, use_menu_events};
 use state::{ProjectStateManager, SettingsState};
@@ -50,6 +51,41 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 /// Window/taskbar icon (256×256), embedded at compile time.
 const APP_ICON: &[u8] = include_bytes!("../assets/icons/128x128@2x.png");
 
+/// Matches the dark theme's `--color-bg`. Set as each window's native
+/// background so the brief gap between the webview's first paint and the
+/// stylesheets finishing load shows this instead of a white flash.
+const WINDOW_BACKGROUND: (u8, u8, u8, u8) = (0x10, 0x16, 0x13, 0xff);
+
+/// Builds (but doesn't yet reveal) the Settings window — hidden, and set to
+/// hide rather than close, so it's reused instead of destroyed. Shared by
+/// `App`'s eager startup creation and `AppLayout`'s on-demand fallback (see
+/// their call sites for why there are two).
+// Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
+// single-threaded local executor, so `Send` is never actually required here.
+#[allow(clippy::future_not_send)]
+async fn create_settings_window(
+    settings: Signal<SettingsState>,
+    show_generation: SettingsShowGeneration,
+) -> dioxus::desktop::DesktopContext {
+    let window = WindowBuilder::new()
+        .with_title("Kade Settings")
+        .with_inner_size(LogicalSize::new(1040.0, 680.0))
+        .with_theme(Some(Theme::Dark))
+        .with_visible(false);
+    let config = Config::new()
+        .with_window(window)
+        .with_background_color(WINDOW_BACKGROUND)
+        .with_close_behaviour(WindowCloseBehaviour::WindowHides);
+    let dom = VirtualDom::new_with_props(
+        SettingsWindowRoot,
+        SettingsWindowRootProps {
+            saved: settings,
+            show_generation,
+        },
+    );
+    dioxus::desktop::window().new_window(dom, config).await
+}
+
 fn main() {
     let window = WindowBuilder::new()
         .with_title("Kade")
@@ -57,7 +93,7 @@ fn main() {
         .with_theme(Some(Theme::Dark));
     let mut config = Config::new()
         .with_window(window)
-        .with_background_color((0x10, 0x16, 0x13, 0xff))
+        .with_background_color(WINDOW_BACKGROUND)
         .with_menu(build_menu());
 
     // Replace the default Dioxus logo with the kade mark (falls back silently if decoding fails).
@@ -78,7 +114,7 @@ fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
     use_context_provider(|| RenameTarget(Signal::new(None)));
     let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
-    use_context_provider(|| {
+    let settings = use_context_provider(|| {
         let (settings, load_failure) = SettingsState::load();
         // Same startup warning as project files; the corrupt file stays on disk untouched.
         if let Some(failure) = load_failure {
@@ -86,6 +122,36 @@ fn App() -> Element {
         }
         Signal::new(settings)
     });
+    let window_handle = use_context_provider(|| SettingsWindowHandle(Signal::new(None)));
+    let show_generation = use_context_provider(|| SettingsShowGeneration(Signal::new(0_u64)));
+
+    // Pre-create the Settings window hidden, right away, rather than on the
+    // user's first `CmdOrCtrl+,` — creating a *new* native webview always
+    // briefly shows the OS's own "loading" spinner before any of our HTML
+    // exists, which no amount of in-page CSS can hide (not even inlined
+    // critical CSS: that's still HTML, rendered *after* this). Doing it now
+    // means that moment happens off-screen, long before the user ever
+    // presses the shortcut — the window is just shown/hidden afterward,
+    // never recreated (`WindowCloseBehaviour::WindowHides`, see below).
+    //
+    // Debug-only skip: `dx serve`'s hot-reload hard-kills and relaunches
+    // this process on every rebuild; a second native window already open
+    // at that exact moment reliably wedges the relaunch (observed: every
+    // other rebuild gets SIGKILLed and never comes back). Release builds
+    // never go through that kill/relaunch cycle, so they keep the pre-warm;
+    // debug builds fall back to `AppLayout`'s on-demand creation instead —
+    // the native spinner is an acceptable, known trade-off during active
+    // development, a wedged dev server is not.
+    if !cfg!(debug_assertions) {
+        use_effect(move || {
+            let mut window_handle = window_handle;
+            spawn(async move {
+                let context = create_settings_window(settings, show_generation).await;
+                window_handle.0.set(Some(context));
+            });
+        });
+    }
+
     use_context_provider(|| {
         let (manager, load_failures) = ProjectStateManager::load();
         // Surface unreadable project files at startup, before any save can overwrite them.
@@ -107,14 +173,43 @@ fn App() -> Element {
 
 #[component]
 fn AppLayout() -> Element {
-    let mut dialog = use_dialog();
+    let dialog = use_dialog();
     let settings = use_context::<Signal<SettingsState>>();
+    let window_handle = use_context::<SettingsWindowHandle>();
+    let mut show_generation = use_context::<SettingsShowGeneration>().0;
     use_menu_events();
 
+    // In release builds the Settings window already exists (created once,
+    // hidden, at app startup — see `App`), so this just reveals/focuses it.
+    // Debug builds skip that eager creation (see `App`'s comment on why),
+    // so the first press here creates it instead — on demand, same as
+    // before the eager-creation change, still hidden-not-closed afterward
+    // so a second press just reveals/focuses it too.
+    //
+    // `show_generation` bumps either way so the window resyncs its
+    // in-progress edits from the latest saved values — it doesn't remount
+    // when un-hidden, so it wouldn't otherwise notice `settings` changed
+    // since it was last shown.
     let _ = use_global_shortcut("CmdOrCtrl+,", move |state| {
-        if state == HotKeyState::Pressed {
-            dialog.0.set(DialogKind::Settings);
+        if state != HotKeyState::Pressed {
+            return;
         }
+        show_generation.with_mut(|generation| *generation += 1);
+
+        if let Some(existing) = window_handle.0.read().clone() {
+            existing.set_visible(true);
+            existing.set_focus();
+            return;
+        }
+
+        let mut window_handle = window_handle;
+        spawn(async move {
+            let context =
+                create_settings_window(settings, SettingsShowGeneration(show_generation)).await;
+            context.set_visible(true);
+            context.set_focus();
+            window_handle.0.set(Some(context));
+        });
     });
 
     let dialog_open = *dialog.0.read() != DialogKind::None;
