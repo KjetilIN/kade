@@ -20,9 +20,6 @@ async fn light_theme_uses_saved_theme_and_accent_tokens() {
     .unwrap();
 
     let (_app, client) = process::launch(PORT, home.path()).await;
-    // `process::launch` only waits for the embedded WebDriver server to
-    // accept connections, not for Dioxus's first render — without this, a
-    // script querying `#app-theme-root` can run before it exists yet.
     dom::find(&client, Locator::Css("#app-theme-root")).await;
     let colors = client
         .execute(

@@ -409,21 +409,15 @@ async fn project_page_connected_database() {
         output_text.contains("1500 rows"),
         "expected stats to report every row the query returned, got: {output_text}"
     );
-    // Only the data-level cap (`default_row_limit`) is being checked here —
-    // not literal DOM row count, which virtualization (#100) now keeps
-    // small (~30 mounted at a time) regardless of how many rows the capped
-    // dataset actually has. Paging to the end and reading the last row's
-    // value confirms the capped dataset stops at 1000, not 1500.
-    // The "Next" button stays in the DOM on the last page too (just
-    // `disabled`, per `render_pagination`) rather than disappearing, so
-    // this can't loop on its mere existence — 1000 capped rows at 500 per
-    // page is exactly 2 pages, so one click reaches the last one.
+    // Checks the data-level cap, not DOM row count (virtualization keeps
+    // that small regardless) — paging to the end and reading the last row
+    // confirms the capped dataset stops at 1000, not 1500. The "Next"
+    // button stays in the DOM on the last page too (just `disabled`), so
+    // one click is enough rather than looping on its mere existence.
     let next_page_xpath = locator::aria("Next results page");
     dom::click(&client, Locator::XPath(&next_page_xpath)).await;
-    // Still virtualized within this last page (500 rows, same as the
-    // pagination test above) — scroll to the bottom of the viewport so the
-    // page's actual last row (rather than a mid-page virtual window, or
-    // the `aria-hidden` bottom spacer) is what's mounted as `:last-child`.
+    // Still virtualized on this page — scroll to the bottom so the actual
+    // last row, not a spacer or mid-page window, is `:last-child`.
     client
         .execute(
             "const viewport = document.getElementById('result-rows-viewport'); viewport.scrollTop = viewport.scrollHeight; viewport.dispatchEvent(new Event('scroll'));",

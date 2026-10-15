@@ -14,16 +14,10 @@ const KEY_ALT: char = '\u{E00A}';
 const KEY_COMMA: char = ',';
 const KEY_K: char = 'k';
 
-// The embedded driver's IPC channel pops each queued script to whichever
-// window's guest-js polls it first (an exclusive pop, not a broadcast —
-// see `wdio-dioxus-bridge`'s `embedded::poll_next`), with no per-window
-// targeting once more than one window is open (its own doc: "the IPC
-// channel is not per-window ... requires a bridge-level change outside
-// this driver"). `find`/`click` ride this out via their own retry loop —
-// a script that lands in the wrong window just reports "not found" and
-// tries again — but a raw keyboard action has no result to retry on, so
-// it's sent several times instead: harmless if it lands in a window with
-// nothing listening, and only needs to land correctly once.
+// With more than one window open, the embedded driver has no per-window
+// targeting for raw actions (unlike `find`/`click`, which just retry on
+// "not found"), so this is sent several times — harmless if it lands
+// somewhere with nothing listening, and only needs to land once.
 async fn press_shortcut(client: &Client, key: char, shift: bool, alt: bool) {
     for _ in 0..8 {
         let mut actions =
@@ -50,13 +44,7 @@ async fn press_shortcut(client: &Client, key: char, shift: bool, alt: bool) {
 }
 
 async fn open_keymap(client: &Client) {
-    // A global shortcut only reaches `#app-theme-root`'s `onkeydown` by
-    // bubbling up from whatever's focused — nothing, right after launch (or
-    // after the Settings window was last closed) — so give it focus first.
-    // A WebDriver-native click doesn't move focus here (it's a synthesized
-    // event, not a real platform click), so focus it directly instead —
-    // waiting for it to exist first, since `process::launch` only waits for
-    // the embedded WebDriver server, not Dioxus's first render.
+    // The global shortcut needs focus somewhere to bubble from first.
     dom::find(client, Locator::Css("#app-theme-root")).await;
     dom::focus(client, "#app-theme-root").await;
     press_shortcut(client, KEY_COMMA, false, false).await;
@@ -68,11 +56,8 @@ async fn record_ctrl_shift_k(client: &Client, command: &str) {
     let rebind_selector = format!("[aria-label=\"Rebind {command} shortcut\"]");
     let rebind_xpath = locator::aria(&format!("Rebind {command} shortcut"));
     dom::click(client, Locator::XPath(&rebind_xpath)).await;
-    // The click enters "recording" mode (which button sets `onclick`
-    // handles), but a WebDriver-native click doesn't move focus (it's a
-    // synthesized event, not a real platform click) — without this, the
-    // keydown below never reaches the capture handler, which only sees
-    // events that bubble up from a focused descendant.
+    // The click enters recording mode but doesn't move focus, so the
+    // keydown below needs it forced here explicitly.
     dom::focus(client, &rebind_selector).await;
     press_shortcut(client, KEY_K, true, true).await;
 }

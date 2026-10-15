@@ -80,12 +80,8 @@ async fn create_settings_window(
         .with_window(window)
         .with_background_color(WINDOW_BACKGROUND)
         .with_close_behaviour(WindowCloseBehaviour::WindowHides);
-    // `fn main()` installs the embedded WebDriver bridge on the main
-    // window's `Config`, but each native window gets its own `Config` — the
-    // bridge has to be installed again here so e2e tests can reach this
-    // window too (its `document.querySelector`/`execute` traffic routes
-    // through the same already-listening server; only the IPC/guest-js
-    // injection needs to be redone per window).
+    // Each native window gets its own `Config`, so the bridge installed on
+    // the main window doesn't cover this one — install it again here.
     #[cfg(feature = "e2e-testing")]
     {
         config = wdio_dioxus_embedded_driver::install(config);
@@ -239,13 +235,10 @@ fn AppLayout() -> Element {
             id: "app-theme-root",
             class: "min-h-screen bg-background text-foreground",
             style: "{root_style}",
-            // Global shortcuts dispatch from here, so this needs to be a
-            // valid keyboard-event target in its own right (a bare `div`
-            // never receives focus, and a keydown only reaches *this*
-            // listener by bubbling up from whatever descendant is focused —
-            // nothing, right after launch). `-1` keeps it out of the Tab
-            // order; it's only ever focused programmatically (e.g. an e2e
-            // test calling `.focus()` on it with nothing else focused yet).
+            // Global shortcuts dispatch from here, so this needs to be
+            // focusable in its own right — a bare `div` never is, and the
+            // keydown below only fires once something inside has focus.
+            // `-1` just keeps it out of the Tab order.
             tabindex: "-1",
             onkeydown: move |event| {
                 let Some(key) = hotkey_event_key(event.key()) else {

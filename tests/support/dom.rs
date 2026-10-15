@@ -150,14 +150,9 @@ pub async fn find_all(client: &Client, locator: Locator<'_>) -> Vec<Element> {
 }
 
 /// Focuses the element matching `selector` (a `document.querySelector`
-/// argument, not a `Locator` — this runs entirely in-page) so a subsequent
-/// raw keyboard action has something to bubble up from. Retries for up to
-/// 10s: with more than one window open, the embedded driver's shared IPC
-/// queue hands each script to whichever window's guest-js polls it first
-/// (see `press_shortcut`-style callers for the longer version of this) —
-/// a script that lands in a window without a matching element just reports
-/// `false` here instead of throwing, so the caller can tell "ran, found
-/// nothing" apart from "didn't run here at all".
+/// argument, not a `Locator`) so a subsequent raw keyboard action has
+/// something to bubble up from. Retries up to 10s, since with more than one
+/// window open a script can land in one without a matching element.
 pub async fn focus(client: &Client, selector: &str) {
     let script = format!(
         "var el = document.querySelector({selector:?}); if (el) {{ el.focus(); return true; }} return false;"
@@ -181,11 +176,8 @@ pub async fn focus(client: &Client, selector: &str) {
     }
 }
 
-/// `await $(locator).click()` — finds and clicks, retrying the whole
-/// find-then-click pair (not just the find) up to 10s if the element goes
-/// stale between the two. A freshly-opened native window (e.g. Settings)
-/// can still be mid-first-render when `find` locates a node, so the
-/// reference it hands back is no longer attached by the time `click` runs.
+/// `await $(locator).click()` — finds and clicks, retrying the whole pair
+/// (not just the find) up to 10s if the element goes stale in between.
 pub async fn click(client: &Client, locator: Locator<'_>) {
     let deadline = Instant::now() + TIMEOUT;
     loop {

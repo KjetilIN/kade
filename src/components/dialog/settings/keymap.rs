@@ -22,12 +22,9 @@ fn recorded_key(key: Key) -> Option<String> {
 pub(super) fn KeymapPage(mut draft: Signal<SettingsState>) -> Element {
     let mut recording = use_signal(|| None::<HotkeyCommand>);
     let mut capture_error = use_signal(|| None::<String>);
-    // A click doesn't necessarily focus the clicked element in this webview
-    // (observed via the e2e harness, but nothing suggests it's harness-only)
-    // — without focus somewhere inside this `div`, the keydown below never
-    // bubbles up to it at all. Captured once on mount so each "Rebind"
-    // button can force focus back here itself rather than relying on the
-    // click that opened recording to have done it.
+    // A click doesn't give the clicked element real focus in this webview,
+    // so the keydown below (which only fires from a focused descendant)
+    // never arrives — each "Rebind" click re-focuses this div itself.
     let mut container_handle = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let hotkeys = draft.read().hotkeys.clone();
     let conflicts = hotkeys.conflicts();
@@ -44,11 +41,8 @@ pub(super) fn KeymapPage(mut draft: Signal<SettingsState>) -> Element {
             tabindex: "-1",
             onmounted: move |event| container_handle.set(Some(event.data())),
             onclick: move |_| {
-                // Clicking anything else in this page while recording
-                // (a different row, empty space) cancels it — the "Rebind"
-                // buttons stop this same click from reaching here via
-                // `stop_propagation` so starting a recording isn't
-                // immediately cancelled by its own click.
+                // Cancels an in-progress recording; "Rebind" buttons stop
+                // their own click from reaching here via `stop_propagation`.
                 if recording().is_some() {
                     recording.set(None);
                     capture_error.set(None);

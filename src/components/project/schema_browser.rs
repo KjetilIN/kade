@@ -1,13 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
-use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use super::schema_tree::{
     filter_tree, format_row_estimate, qualified_table_identifier, quote_identifier,
     tree_from_snapshot, tree_is_empty, ColumnNode, SchemaNode, TableNode,
 };
-use crate::components::{use_toast, IconButton, IconChevron, IconRefresh};
+use crate::components::{use_toast, IconButton, IconChevron, IconRefresh, RefreshSchemaRequest};
 use crate::state::ProjectStateManager;
 
 #[derive(Clone, Copy)]
@@ -64,22 +63,24 @@ pub fn SchemaBrowser(
         }
     });
 
-    // Registered unconditionally (hooks must run in the same order every
-    // render) even though it only acts while a project is connected —
-    // matches `ProjectOptions`'s N/O shortcuts, scoped by this component's
-    // lifetime rather than a global always-on handler.
+    let refresh_schema_request = use_context::<RefreshSchemaRequest>().0;
+    let mut last_refresh_schema_request = use_signal(|| *refresh_schema_request.read());
     let shortcut_project_id = project_id.clone();
-    let _ = use_global_shortcut("CmdOrCtrl+R", move |state| {
-        if state == HotKeyState::Pressed && connected {
-            let project_id = shortcut_project_id.clone();
-            let mut toast = toast;
-            spawn(async move {
-                refreshing.set(true);
-                if let Err(error) = do_refresh(&project_id, projects).await {
-                    toast.warning(format!("Could not fetch database schema: {error}"));
-                }
-                refreshing.set(false);
-            });
+    use_effect(move || {
+        let request = refresh_schema_request();
+        if request != last_refresh_schema_request() {
+            last_refresh_schema_request.set(request);
+            if connected {
+                let project_id = shortcut_project_id.clone();
+                let mut toast = toast;
+                spawn(async move {
+                    refreshing.set(true);
+                    if let Err(error) = do_refresh(&project_id, projects).await {
+                        toast.warning(format!("Could not fetch database schema: {error}"));
+                    }
+                    refreshing.set(false);
+                });
+            }
         }
     });
 

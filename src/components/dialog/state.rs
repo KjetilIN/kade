@@ -36,8 +36,7 @@ pub struct SettingsWindowHandle(pub Signal<Option<DesktopContext>>);
 pub struct SettingsShowGeneration(pub Signal<u64>);
 
 /// Bumped by the root `onkeydown` dispatcher on `HotkeyCommand::RefreshSchema`.
-/// `SchemaBrowser` watches this (same shadow-signal idiom as the SQL editor's
-/// `run_query_request`) since the refresh action is project-page-scoped
-/// rather than a global dialog toggle like `NewProject`/`OpenProject`/`Settings`.
+/// `SchemaBrowser` watches this rather than getting a dialog toggle like
+/// `NewProject`/`OpenProject`/`Settings`, since refreshing is project-page-scoped.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct RefreshSchemaRequest(pub Signal<u64>);

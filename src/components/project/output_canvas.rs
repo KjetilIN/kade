@@ -1093,19 +1093,10 @@ pub fn OutputCanvas(
     let mut context_menu = use_signal(|| None::<CellContextMenu>);
     let mut export_menu_open = use_signal(|| false);
 
-    // `column_order`/`column_widths`/`page`/`scroll_offset` are sized/scoped
-    // for whichever result was showing the first time this component
-    // mounted — a later re-render with a *different* result (same
-    // component instance, no remount) would otherwise leave them stale.
-    // `output`/`query` are plain props, not `Signal`s, so there's nothing
-    // for a `use_effect` to subscribe to here — compared against a shadow
-    // signal of the last-seen `(query, column_count)` and corrected inline,
-    // on whichever render actually sees it change. Both halves of the pair
-    // matter: `query` alone misses the render where `output` is still the
-    // transient "Running query…" message (column_count 0) and only catches
-    // up once the real result lands a render *later* under the same,
-    // already-seen `query`; `column_count` alone misses a new query whose
-    // result happens to have the same column count as the last one.
+    // `output`/`query` are plain props, not `Signal`s, so a `use_effect`
+    // can't subscribe to them — reset inline instead, keyed off a shadow
+    // signal of the last-seen `(query, column_count)`, whenever a new
+    // result (or its column count) differs from the last one rendered.
     let mut last_result = use_signal(|| (query.clone(), column_count));
     if (&query, column_count) != (&last_result.read().0, last_result.read().1) {
         last_result.set((query.clone(), column_count));

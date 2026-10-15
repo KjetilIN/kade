@@ -11,24 +11,12 @@ const PORT: u16 = 4509;
 const KEY_CONTROL: char = '\u{E009}';
 const KEY_COMMA: char = ',';
 
-// The embedded driver's IPC channel pops each queued script to whichever
-// window's guest-js polls it first (an exclusive pop, not a broadcast —
-// see `wdio-dioxus-bridge`'s `embedded::poll_next`), with no per-window
-// targeting once more than one window is open (its own doc: "the IPC
-// channel is not per-window ... requires a bridge-level change outside
-// this driver"). `find`/`click` ride this out via their own retry loop —
-// a script that lands in the wrong window just reports "not found" and
-// tries again — but a raw keyboard action has no result to retry on, so
-// it's sent several times instead: harmless if it lands in a window with
-// nothing listening, and only needs to land correctly once.
+// With more than one window open, the embedded driver has no per-window
+// targeting for raw actions (unlike `find`/`click`, which just retry on
+// "not found"), so this is sent several times — harmless if it lands
+// somewhere with nothing listening, and only needs to land once.
 async fn open_settings(client: &Client) {
-    // A global shortcut only reaches `#app-theme-root`'s `onkeydown` by
-    // bubbling up from whatever's focused — nothing, right after launch —
-    // so give it focus first. A WebDriver-native click doesn't move focus
-    // here (it's a synthesized event, not a real platform click), so focus
-    // it directly instead — waiting for it to exist first, since
-    // `process::launch` only waits for the embedded WebDriver server, not
-    // Dioxus's first render.
+    // The global shortcut needs focus somewhere to bubble from first.
     dom::find(client, Locator::Css("#app-theme-root")).await;
     dom::focus(client, "#app-theme-root").await;
     for _ in 0..8 {
@@ -42,11 +30,8 @@ async fn open_settings(client: &Client) {
     }
 }
 
-// Returns `null` (not a thrown error) when run in a window without
-// `#app-theme-root` — with more than one window open, this script can land
-// in either one (see `open_settings`'s comment), and a thrown error would
-// otherwise fail the whole command instead of just leaving this one query
-// unanswered.
+// Returns `null` instead of throwing when run in a window without
+// `#app-theme-root`, so one bad window doesn't fail the whole command.
 async fn css_variable(client: &Client, name: &str) -> String {
     let script = format!(
         "var el = document.querySelector('#app-theme-root'); return el ? getComputedStyle(el).getPropertyValue('{name}').trim() : null;"
@@ -70,9 +55,6 @@ async fn css_variable(client: &Client, name: &str) -> String {
 async fn selecting_light_theme_saves_and_applies_without_restart() {
     let home = fixtures::seeded_home();
     let (_app, client) = process::launch(PORT, home.path()).await;
-    // `process::launch` only waits for the embedded WebDriver server to
-    // accept connections, not for Dioxus's first render — without this, a
-    // script querying `#app-theme-root` can run before it exists yet.
     dom::find(&client, Locator::Css("#app-theme-root")).await;
     assert_eq!(css_variable(&client, "--color-bg").await, "#15140F");
 
