@@ -130,6 +130,10 @@ async fn project_page_connected_database() {
         !rows.is_empty(),
         "expected at least one row in the results table"
     );
+    // CSV/JSON export live behind a single "Export results" icon button
+    // rather than being shown inline, so the menu needs opening first.
+    let export_menu_xpath = locator::aria("Export results");
+    dom::click(&client, Locator::XPath(&export_menu_xpath)).await;
     let export_csv_xpath = locator::aria("Export results to CSV");
     assert!(
         dom::displayed(&client, Locator::XPath(&export_csv_xpath)).await,
@@ -140,6 +144,13 @@ async fn project_page_connected_database() {
         dom::displayed(&client, Locator::XPath(&export_json_xpath)).await,
         "query results should expose a JSON export action"
     );
+    // Close the menu again so it doesn't shadow the resize-handle check
+    // right below (same `.output-scroll` click-away behavior the app uses).
+    dom::find(&client, Locator::Css(".output-scroll table"))
+        .await
+        .click()
+        .await
+        .unwrap();
     let resize_id_xpath = locator::aria("Resize id");
     assert!(
         dom::displayed(&client, Locator::XPath(&resize_id_xpath)).await,

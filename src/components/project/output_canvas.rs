@@ -1,5 +1,5 @@
 use crate::components::project::error_display::QueryErrorDisplay;
-use crate::components::{use_toast, HexagonMark, IconGrid, ToastState};
+use crate::components::{use_toast, HexagonMark, IconDownload, IconGrid, ToastState};
 use crate::db::query_error::ClassifiedQueryError;
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
@@ -475,6 +475,7 @@ struct TableControls {
     page: Signal<usize>,
     scroll_offset: Signal<f64>,
     context_menu: Signal<Option<CellContextMenu>>,
+    export_menu_open: Signal<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -500,23 +501,51 @@ struct PaginationControls {
     scroll_offset: Signal<f64>,
 }
 
-fn render_export_button(csv: String, json: Result<String, String>, toast: ToastState) -> Element {
+fn render_export_button(
+    csv: String,
+    json: Result<String, String>,
+    toast: ToastState,
+    mut menu_open: Signal<bool>,
+) -> Element {
     rsx! {
         div {
-            class: "flex justify-end gap-2",
+            class: "relative flex flex-none",
             button {
                 r#type: "button",
-                class: "rounded-[6px] border border-border px-3 py-1.5 text-xs text-fg transition hover:bg-bg",
-                aria_label: "Export results to CSV",
-                onclick: move |_| export_csv(csv.clone(), toast),
-                "Export CSV"
+                class: "flex h-5 w-5 flex-none items-center justify-center border-none text-fg-faint transition hover:text-fg",
+                aria_label: "Export results",
+                aria_expanded: menu_open(),
+                onclick: move |event| {
+                    event.stop_propagation();
+                    menu_open.set(!menu_open());
+                },
+                IconDownload { class: "h-3.5 w-3.5" }
             }
-            button {
-                r#type: "button",
-                class: "rounded-[6px] border border-border px-3 py-1.5 text-xs text-fg transition hover:bg-bg",
-                aria_label: "Export results to JSON",
-                onclick: move |_| export_json(json.clone(), toast),
-                "Export JSON"
+            if menu_open() {
+                div {
+                    class: "absolute right-0 top-full z-10 mt-1 flex min-w-36 flex-col rounded-[6px] border border-border bg-surface p-1 shadow-xl",
+                    onclick: move |event| event.stop_propagation(),
+                    button {
+                        r#type: "button",
+                        class: "rounded px-3 py-2 text-left text-xs text-fg hover:bg-bg",
+                        aria_label: "Export results to CSV",
+                        onclick: move |_| {
+                            menu_open.set(false);
+                            export_csv(csv.clone(), toast);
+                        },
+                        "Export CSV"
+                    }
+                    button {
+                        r#type: "button",
+                        class: "rounded px-3 py-2 text-left text-xs text-fg hover:bg-bg",
+                        aria_label: "Export results to JSON",
+                        onclick: move |_| {
+                            menu_open.set(false);
+                            export_json(json.clone(), toast);
+                        },
+                        "Export JSON"
+                    }
+                }
             }
         }
     }
@@ -920,13 +949,20 @@ fn render_pagination(
 // it out would just move the line count around rather than reduce it.
 #[allow(clippy::too_many_lines)]
 fn render_query_output(
+    query: &str,
     output: QueryOutput,
     controls: &TableControls,
     toast: ToastState,
     on_rerun: EventHandler<String>,
 ) -> Element {
+    let query_line = (!query.is_empty()).then(|| {
+        rsx! {
+            span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
+        }
+    });
     match output {
         QueryOutput::Message(message) => rsx! {
+            {query_line}
             pre {
                 class: "text-sm text-fg",
                 style: "white-space: pre-wrap; overflow-wrap: anywhere;",
@@ -934,6 +970,7 @@ fn render_query_output(
             }
         },
         QueryOutput::Error(error) => rsx! {
+            {query_line}
             QueryErrorDisplay { error, on_rerun }
         },
         QueryOutput::Table { columns, rows } => {
@@ -959,8 +996,12 @@ fn render_query_output(
             let mut scroll_offset = controls.scroll_offset;
             rsx! {
                 div {
-                    class: "flex min-h-0 flex-1 flex-col",
-                    {render_export_button(csv, json, toast)}
+                    class: "flex min-h-0 flex-1 flex-col gap-2",
+                    div {
+                        class: "flex items-center justify-between gap-2",
+                        {query_line}
+                        {render_export_button(csv, json, toast, controls.export_menu_open)}
+                    }
                     div {
                         id: "result-rows-viewport",
                         key: "{page}",
@@ -1050,6 +1091,7 @@ pub fn OutputCanvas(
     let mut page = use_signal(|| 0_usize);
     let mut scroll_offset = use_signal(|| 0.0_f64);
     let mut context_menu = use_signal(|| None::<CellContextMenu>);
+    let mut export_menu_open = use_signal(|| false);
 
     // `column_order`/`column_widths`/`page`/`scroll_offset` are sized/scoped
     // for whichever result was showing the first time this component
@@ -1084,6 +1126,7 @@ pub fn OutputCanvas(
         page,
         scroll_offset,
         context_menu,
+        export_menu_open,
     };
 
     rsx! {
@@ -1109,13 +1152,13 @@ pub fn OutputCanvas(
             }
             div {
                 class: "output-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-4",
-                onclick: move |_| context_menu.set(None),
+                onclick: move |_| {
+                    context_menu.set(None);
+                    export_menu_open.set(false);
+                },
                 {match active_view() {
                     OutputView::Query => rsx! {
-                        if !query.is_empty() {
-                            span { class: "truncate font-mono text-[10px] uppercase tracking-wide text-fg-faint", "LATEST QUERY · {query}" }
-                        }
-                        {render_query_output(output, &table_controls, toast, on_rerun)}
+                        {render_query_output(&query, output, &table_controls, toast, on_rerun)}
                         if let Some(stats) = stats {
                             p { class: "text-xs text-fg-faint",
                                 if stats.statement_count > 1 {

@@ -411,3 +411,22 @@ pub fn IconKeyboard(class: String) -> Element {
         }
     }
 }
+
+/// Arrow into a tray — the results table's export menu trigger.
+#[component]
+pub fn IconDownload(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M12 3v12" }
+            path { d: "M7 10l5 5 5-5" }
+            path { d: "M4 19h16" }
+        }
+    }
+}
