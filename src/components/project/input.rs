@@ -397,6 +397,12 @@ pub fn InputSection(
                                     style: "caret-color: var(--color-fg); {editor_style}",
                                     value: "{input_value}",
                                     placeholder: "Write a SQL query...",
+                                    // SQL isn't prose — macOS's native spelling/autocorrect
+                                    // ("did you mean...?" bubbles, auto-capitalizing the
+                                    // first letter) just gets in the way here.
+                                    spellcheck: "false",
+                                    autocorrect: "off",
+                                    autocapitalize: "off",
                                     oninput: move |event| {
                                         let value = event.value();
                                         if is_model_command(&value) {
@@ -458,14 +464,22 @@ pub fn InputSection(
                                 }
                                 if !suggestions.is_empty() {
                                     div {
-                                        class: "absolute left-0 top-full z-10 mt-1 w-56 overflow-hidden rounded-[8px] border border-border bg-surface shadow-lg",
+                                        // Anchored *above* the textarea (not `top-full`/below):
+                                        // the composer is docked to the bottom of the page, so a
+                                        // dropdown opening downward has nowhere to render and
+                                        // clips past the window's edge.
+                                        class: "absolute left-0 bottom-full z-10 mb-1 w-56 overflow-hidden rounded-[8px] border border-border bg-surface shadow-lg",
                                         for (idx , suggestion) in suggestions.iter().cloned().enumerate() {
                                             button {
                                                 r#type: "button",
-                                                class: if idx == selected_suggestion() % suggestions.len() {
-                                                    "block w-full px-3 py-1.5 text-left font-mono text-xs bg-accent/12 text-fg"
-                                                } else {
-                                                    "block w-full px-3 py-1.5 text-left font-mono text-xs text-fg-muted hover:bg-fg/5"
+                                                class: {
+                                                    let syntax_class = autocomplete::suggestion_class(&suggestion);
+                                                    let background = if idx == selected_suggestion() % suggestions.len() {
+                                                        "bg-accent/12"
+                                                    } else {
+                                                        "hover:bg-fg/5"
+                                                    };
+                                                    format!("block w-full px-3 py-1.5 text-left font-mono text-xs {syntax_class} {background}")
                                                 },
                                                 onmousedown: move |event| event.prevent_default(),
                                                 onclick: move |_| accept_suggestion(input_value, &suggestion),

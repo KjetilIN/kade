@@ -139,6 +139,19 @@ fn matches_prefix_owned(candidate: &str, partial: &str) -> bool {
         && candidate[..partial.len()].eq_ignore_ascii_case(partial)
 }
 
+/// The syntax-highlight class a suggestion would render with once accepted
+/// and lexed in the editor — keywords get the keyword color; everything
+/// else (functions, table/column names) matches how an identifier renders
+/// today, since there's no distinct function-call highlighting yet.
+#[must_use]
+pub fn suggestion_class(suggestion: &str) -> &'static str {
+    if KEYWORDS.iter().any(|k| k.eq_ignore_ascii_case(suggestion)) {
+        "text-syntax-keyword"
+    } else {
+        "text-fg"
+    }
+}
+
 /// The combined suggestion list for the text typed so far: schema-aware
 /// table/column names (when a schema is available and the context calls for
 /// them) ranked before the generic keyword/function list, which is always
@@ -199,6 +212,14 @@ mod tests {
     #[test]
     fn keyword_suggestions_include_functions() {
         assert!(keyword_and_function_suggestions("cou").contains(&"COUNT"));
+    }
+
+    #[test]
+    fn suggestion_class_colors_keywords_and_leaves_everything_else_default() {
+        assert_eq!(suggestion_class("SELECT"), "text-syntax-keyword");
+        assert_eq!(suggestion_class("select"), "text-syntax-keyword");
+        assert_eq!(suggestion_class("COUNT"), "text-fg");
+        assert_eq!(suggestion_class("customers"), "text-fg");
     }
 
     #[test]
