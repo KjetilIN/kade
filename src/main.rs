@@ -11,16 +11,15 @@ use dioxus::desktop::{
     },
     Config, WindowBuilder, WindowCloseBehaviour,
 };
-use dioxus::desktop::{use_global_shortcut, HotKeyState};
 use dioxus::prelude::*;
 
 use components::{
-    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, SchemaBrowserOpen,
-    SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot, SettingsWindowRootProps,
-    ToastHost, ToastQueue, ToastState,
+    use_dialog, DialogHost, DialogKind, DialogState, RefreshSchemaRequest, RenameTarget,
+    SchemaBrowserOpen, SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot,
+    SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
 };
 use menu::{build_menu, use_menu_events};
-use state::{ProjectStateManager, SettingsState};
+use state::{HotkeyBindings, HotkeyCommand, ProjectStateManager, SettingsState};
 use views::{Home, ProjectPage};
 
 mod components;
@@ -28,9 +27,6 @@ mod db;
 mod menu;
 mod sql;
 mod state;
-// Not called by any non-test code yet — Batch 3's #103 (theme switcher) is
-// the first consumer. Same ahead-of-consumer situation as sql::ast/parser.
-#[allow(dead_code)]
 mod theme;
 mod views;
 
@@ -50,6 +46,14 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 /// Window/taskbar icon (256×256), embedded at compile time.
 const APP_ICON: &[u8] = include_bytes!("../assets/icons/128x128@2x.png");
+
+fn hotkey_event_key(key: Key) -> Option<String> {
+    match key {
+        Key::Enter => HotkeyBindings::normalize_key("Enter"),
+        Key::Character(key) => HotkeyBindings::normalize_key(&key),
+        _ => None,
+    }
+}
 
 /// Matches the dark theme's `--color-bg`. Set as each window's native
 /// background so the brief gap between the webview's first paint and the
@@ -72,10 +76,16 @@ async fn create_settings_window(
         .with_inner_size(LogicalSize::new(1040.0, 680.0))
         .with_theme(Some(Theme::Dark))
         .with_visible(false);
-    let config = Config::new()
+    let mut config = Config::new()
         .with_window(window)
         .with_background_color(WINDOW_BACKGROUND)
         .with_close_behaviour(WindowCloseBehaviour::WindowHides);
+    // Each native window gets its own `Config`, so the bridge installed on
+    // the main window doesn't cover this one — install it again here.
+    #[cfg(feature = "e2e-testing")]
+    {
+        config = wdio_dioxus_embedded_driver::install(config);
+    }
     let dom = VirtualDom::new_with_props(
         SettingsWindowRoot,
         SettingsWindowRootProps {
@@ -113,6 +123,7 @@ fn main() {
 fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
     use_context_provider(|| RenameTarget(Signal::new(None)));
+    use_context_provider(|| RefreshSchemaRequest(Signal::new(0_u64)));
     let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
     let settings = use_context_provider(|| {
         let (settings, load_failure) = SettingsState::load();
@@ -173,11 +184,14 @@ fn App() -> Element {
 
 #[component]
 fn AppLayout() -> Element {
-    let dialog = use_dialog();
+    let mut dialog = use_dialog();
     let settings = use_context::<Signal<SettingsState>>();
     let window_handle = use_context::<SettingsWindowHandle>();
     let mut show_generation = use_context::<SettingsShowGeneration>().0;
     use_menu_events();
+    let hotkeys = settings.read().hotkeys.clone();
+    let root_style = settings.read().root_style();
+    let mut refresh_schema_request = use_context::<RefreshSchemaRequest>().0;
 
     // In release builds the Settings window already exists (created once,
     // hidden, at app startup — see `App`), so this just reveals/focuses it.
@@ -190,10 +204,7 @@ fn AppLayout() -> Element {
     // in-progress edits from the latest saved values — it doesn't remount
     // when un-hidden, so it wouldn't otherwise notice `settings` changed
     // since it was last shown.
-    let _ = use_global_shortcut("CmdOrCtrl+,", move |state| {
-        if state != HotKeyState::Pressed {
-            return;
-        }
+    let mut reveal_or_spawn_settings_window = move || {
         show_generation.with_mut(|generation| *generation += 1);
 
         if let Some(existing) = window_handle.0.read().clone() {
@@ -210,7 +221,7 @@ fn AppLayout() -> Element {
             context.set_focus();
             window_handle.0.set(Some(context));
         });
-    });
+    };
 
     let dialog_open = *dialog.0.read() != DialogKind::None;
     let backdrop_class = if dialog_open {
@@ -220,9 +231,40 @@ fn AppLayout() -> Element {
     };
 
     rsx! {
-        // `display: contents` keeps layout unchanged while the root style
-        // (font size, accent color) is inherited by everything below.
-        div { style: "display: contents; {settings.read().root_style()}",
+        div {
+            id: "app-theme-root",
+            class: "min-h-screen bg-background text-foreground",
+            style: "{root_style}",
+            // Global shortcuts dispatch from here, so this needs to be
+            // focusable in its own right — a bare `div` never is, and the
+            // keydown below only fires once something inside has focus.
+            // `-1` just keeps it out of the Tab order.
+            tabindex: "-1",
+            onkeydown: move |event| {
+                let Some(key) = hotkey_event_key(event.key()) else {
+                    return;
+                };
+                let modifiers = event.modifiers();
+                let Some(command) = hotkeys.command_for_key(
+                    &key,
+                    modifiers.meta() || modifiers.ctrl(),
+                    modifiers.shift(),
+                    modifiers.alt(),
+                ) else {
+                    return;
+                };
+                event.prevent_default();
+                match command {
+                    HotkeyCommand::NewProject => dialog.0.set(DialogKind::NewProject),
+                    HotkeyCommand::OpenProject => dialog.0.set(DialogKind::OpenProject),
+                    HotkeyCommand::Settings => reveal_or_spawn_settings_window(),
+                    HotkeyCommand::RefreshSchema => {
+                        refresh_schema_request.with_mut(|sequence| {
+                            *sequence = sequence.wrapping_add(1);
+                        });
+                    }
+                }
+            },
             div { class: "{backdrop_class}", Outlet::<Route> {} }
             DialogHost {}
             ToastHost {}

@@ -130,6 +130,169 @@ async fn project_page_connected_database() {
         !rows.is_empty(),
         "expected at least one row in the results table"
     );
+    // CSV/JSON export live behind a single "Export results" icon button
+    // rather than being shown inline, so the menu needs opening first.
+    let export_menu_xpath = locator::aria("Export results");
+    dom::click(&client, Locator::XPath(&export_menu_xpath)).await;
+    let export_csv_xpath = locator::aria("Export results to CSV");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&export_csv_xpath)).await,
+        "query results should expose a CSV export action"
+    );
+    let export_json_xpath = locator::aria("Export results to JSON");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&export_json_xpath)).await,
+        "query results should expose a JSON export action"
+    );
+    // Close the menu again so it doesn't shadow the resize-handle check
+    // right below (same `.output-scroll` click-away behavior the app uses).
+    dom::find(&client, Locator::Css(".output-scroll table"))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let resize_id_xpath = locator::aria("Resize id");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&resize_id_xpath)).await,
+        "each result column should expose a resize handle"
+    );
+    eprintln!("== opens cell copy actions from the context menu ==");
+    client
+        .execute(
+            "const cell = document.querySelector('.output-scroll tbody tr:first-child td:first-child'); const rect = cell.getBoundingClientRect(); cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left, clientY: rect.top }));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    for action in ["Copy cell", "Copy row", "Copy table"] {
+        let action_xpath = locator::aria(action);
+        assert!(
+            dom::displayed(&client, Locator::XPath(&action_xpath)).await,
+            "the result-cell context menu should include {action}"
+        );
+    }
+
+    eprintln!("== sorts result rows from the column header and clears sorting on third click ==");
+    let first_cell = Locator::Css(".output-scroll tbody tr:first-child td:first-child");
+    let initial_first_value = dom::text_of(&client, first_cell).await;
+    let sort_id_xpath = locator::aria("Sort by id");
+    let sort_id = Locator::XPath(&sort_id_xpath);
+
+    dom::find(&client, sort_id).await.click().await.unwrap();
+    dom::find(&client, sort_id).await.click().await.unwrap();
+    let descending_first_value =
+        dom::wait_for_text(&client, first_cell, |value| value != initial_first_value).await;
+    assert_ne!(
+        descending_first_value, initial_first_value,
+        "the second header click should sort id values descending"
+    );
+    dom::find(&client, sort_id).await.click().await.unwrap();
+    let restored_first_value =
+        dom::wait_for_text(&client, first_cell, |value| value == initial_first_value).await;
+    assert_eq!(
+        restored_first_value, initial_first_value,
+        "the third header click should restore the database row order"
+    );
+
+    eprintln!("== expands long result values in a detail modal ==");
+    run_query(&client, "SELECT repeat('x', 161) AS long_value").await;
+    let detail_xpath = locator::aria("View full cell value");
+    dom::find(&client, Locator::XPath(&detail_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let detail_text = dom::wait_for_text(
+        &client,
+        Locator::Css(r#"button[aria-label="Close cell value"]"#),
+        |value| value == "Close",
+    )
+    .await;
+    assert_eq!(detail_text, "Close");
+    dom::find(
+        &client,
+        Locator::Css(r#"button[aria-label="Close cell value"]"#),
+    )
+    .await
+    .click()
+    .await
+    .unwrap();
+
+    eprintln!("== paginates large result sets in 500-row pages ==");
+    run_query(&client, "SELECT generate_series(1, 501) AS id").await;
+    let next_page_xpath = locator::aria("Next results page");
+    assert!(
+        dom::displayed(&client, Locator::XPath(&next_page_xpath)).await,
+        "large result sets should show pagination controls"
+    );
+    // Excludes the trailing `aria-hidden` spacer row that keeps the
+    // scrollbar sized for the whole (virtualized) page rather than just
+    // the rows actually mounted — a real row, not a data row.
+    let first_page_rows = dom::find_all(
+        &client,
+        Locator::Css(".output-scroll tbody tr:not([aria-hidden])"),
+    )
+    .await;
+    assert_eq!(
+        first_page_rows.len(),
+        30,
+        "only the virtual render window should be mounted"
+    );
+    let page_summary = dom::wait_for_text(&client, output_area, |text| {
+        text.contains("Displaying 1-500 of 501 rows")
+    })
+    .await;
+    assert!(page_summary.contains("501 rows ·"));
+    client
+        .execute(
+            "const viewport = document.getElementById('result-rows-viewport'); viewport.scrollTop = 440; viewport.dispatchEvent(new Event('scroll'));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    // Not `tr:first-child` — scrolling past the overscan window means the
+    // *actual* first child is now the `aria-hidden` top spacer that keeps
+    // the scrollbar sized correctly, not a data row.
+    let first_virtual_row = dom::wait_for_text(
+        &client,
+        Locator::Css(".output-scroll tbody tr:not([aria-hidden]) td:first-child"),
+        |value| value == "6",
+    )
+    .await;
+    assert_eq!(
+        first_virtual_row, "6",
+        "scrolling should move the virtualized row window with five-row overscan"
+    );
+
+    dom::find(&client, Locator::XPath(&next_page_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    let last_page_first_cell = Locator::Css(".output-scroll tbody tr:first-child td:first-child");
+    assert_eq!(dom::text_of(&client, last_page_first_cell).await, "501");
+    assert_eq!(
+        dom::find_all(&client, Locator::Css(".output-scroll tbody tr"))
+            .await
+            .len(),
+        1,
+        "the last page should render only the remaining row"
+    );
+    let previous_page_xpath = locator::aria("Previous results page");
+    dom::find(&client, Locator::XPath(&previous_page_xpath))
+        .await
+        .click()
+        .await
+        .unwrap();
+    assert_eq!(
+        dom::text_of(
+            &client,
+            Locator::Css(".output-scroll tbody tr:first-child td:first-child")
+        )
+        .await,
+        "1"
+    );
+
     let output_text =
         dom::wait_for_text(&client, output_area, |t| t.contains("LATEST QUERY")).await;
     assert!(
@@ -246,11 +409,31 @@ async fn project_page_connected_database() {
         output_text.contains("1500 rows"),
         "expected stats to report every row the query returned, got: {output_text}"
     );
-    let rendered_rows = dom::find_all(&client, Locator::Css(".output-scroll tbody tr")).await;
+    // Checks the data-level cap, not DOM row count (virtualization keeps
+    // that small regardless) — paging to the end and reading the last row
+    // confirms the capped dataset stops at 1000, not 1500. The "Next"
+    // button stays in the DOM on the last page too (just `disabled`), so
+    // one click is enough rather than looping on its mere existence.
+    let next_page_xpath = locator::aria("Next results page");
+    dom::click(&client, Locator::XPath(&next_page_xpath)).await;
+    // Still virtualized on this page — scroll to the bottom so the actual
+    // last row, not a spacer or mid-page window, is `:last-child`.
+    client
+        .execute(
+            "const viewport = document.getElementById('result-rows-viewport'); viewport.scrollTop = viewport.scrollHeight; viewport.dispatchEvent(new Event('scroll'));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let last_row_value = dom::wait_for_text(
+        &client,
+        Locator::Css(".output-scroll tbody tr:last-child td:first-child"),
+        |value| value == "1000",
+    )
+    .await;
     assert_eq!(
-        rendered_rows.len(),
-        1000,
-        "expected the table to render only the default row limit"
+        last_row_value, "1000",
+        "expected the capped dataset's last row to be 1000, not 1500"
     );
 
     eprintln!("== submits the SQL editor with Cmd/Ctrl+Enter instead of plain Enter ==");

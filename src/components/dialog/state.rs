@@ -34,3 +34,9 @@ pub struct SettingsWindowHandle(pub Signal<Option<DesktopContext>>);
 /// it changes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SettingsShowGeneration(pub Signal<u64>);
+
+/// Bumped by the root `onkeydown` dispatcher on `HotkeyCommand::RefreshSchema`.
+/// `SchemaBrowser` watches this rather than getting a dialog toggle like
+/// `NewProject`/`OpenProject`/`Settings`, since refreshing is project-page-scoped.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RefreshSchemaRequest(pub Signal<u64>);

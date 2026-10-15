@@ -1,4 +1,6 @@
 use super::storage::{self, LoadFailure};
+use super::HotkeyBindings;
+use crate::theme::Theme;
 use std::path::Path;
 
 const FILENAME: &str = "settings.json";
@@ -10,6 +12,7 @@ pub const DEFAULT_FONT_SIZE: u8 = 14;
 pub const MIN_EDITOR_FONT_SIZE: u8 = 10;
 pub const MAX_EDITOR_FONT_SIZE: u8 = 24;
 pub const DEFAULT_EDITOR_FONT_SIZE: u8 = 14;
+pub const DEFAULT_EDITOR_FONT_FAMILY: &str = "Space Mono";
 
 pub const MIN_TAB_WIDTH: u8 = 1;
 pub const MAX_TAB_WIDTH: u8 = 8;
@@ -22,6 +25,13 @@ pub const DEFAULT_QUERY_TIMEOUT_SECS: u16 = 30;
 pub const MIN_DEFAULT_ROW_LIMIT: u32 = 10;
 pub const MAX_DEFAULT_ROW_LIMIT: u32 = 10_000;
 pub const DEFAULT_DEFAULT_ROW_LIMIT: u32 = 1_000;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
 
 /// Accent color presets offered on the General page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -36,6 +46,27 @@ pub enum AccentColor {
 impl AccentColor {
     pub const ALL: [Self; 4] = [Self::Amber, Self::Steel, Self::Green, Self::Rust];
 
+    const fn palette(self) -> AccentPalette {
+        match self {
+            Self::Amber => AccentPalette {
+                dark: "#E8A33D",
+                light: "#A85D00",
+            },
+            Self::Steel => AccentPalette {
+                dark: "#5B8AA6",
+                light: "#43677B",
+            },
+            Self::Green => AccentPalette {
+                dark: "#7FA876",
+                light: "#4D7045",
+            },
+            Self::Rust => AccentPalette {
+                dark: "#C9634A",
+                light: "#92351F",
+            },
+        }
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::Amber => "Amber",
@@ -45,14 +76,19 @@ impl AccentColor {
         }
     }
 
-    pub const fn hex(self) -> &'static str {
-        match self {
-            Self::Amber => "#E8A33D",
-            Self::Steel => "#5B8AA6",
-            Self::Green => "#7FA876",
-            Self::Rust => "#C9634A",
+    pub const fn hex(self, theme: ThemeMode) -> &'static str {
+        let palette = self.palette();
+        match theme {
+            ThemeMode::Dark => palette.dark,
+            ThemeMode::Light => palette.light,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AccentPalette {
+    dark: &'static str,
+    light: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -60,15 +96,18 @@ impl AccentColor {
 pub struct SettingsState {
     pub font_size: u8,
     pub accent: AccentColor,
+    pub theme: ThemeMode,
     /// Query editor font size — distinct from `font_size` (the general UI
     /// font size) so the editor can be tuned independently.
     pub editor_font_size: u8,
+    pub editor_font_family: String,
     pub tab_width: u8,
     /// Max seconds a query may run before it's cancelled.
     pub query_timeout_secs: u16,
     /// Max rows rendered for a new query result. Changing it doesn't
     /// retroactively repaginate an already-displayed result.
     pub default_row_limit: u32,
+    pub hotkeys: HotkeyBindings,
 }
 
 impl Default for SettingsState {
@@ -76,10 +115,13 @@ impl Default for SettingsState {
         Self {
             font_size: DEFAULT_FONT_SIZE,
             accent: AccentColor::default(),
+            theme: ThemeMode::default(),
             editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
+            editor_font_family: DEFAULT_EDITOR_FONT_FAMILY.to_string(),
             tab_width: DEFAULT_TAB_WIDTH,
             query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
             default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
+            hotkeys: HotkeyBindings::default(),
         }
     }
 }
@@ -116,12 +158,20 @@ impl SettingsState {
         self.accent = accent;
     }
 
+    pub const fn set_theme(&mut self, theme: ThemeMode) {
+        self.theme = theme;
+    }
+
     /// Inline style applied to the app root so the settings take effect live.
     pub fn root_style(&self) -> String {
+        let theme = match self.theme {
+            ThemeMode::Dark => Theme::dark(),
+            ThemeMode::Light => Theme::light(),
+        };
         format!(
-            "font-size: {}px; --color-accent: {};",
+            "font-size: {}px; {}",
             self.font_size,
-            self.accent.hex()
+            theme.css_variables(self.accent.hex(self.theme))
         )
     }
 
@@ -136,6 +186,10 @@ impl SettingsState {
         }
     }
 
+    pub fn set_editor_font_family(&mut self, family: &str) {
+        self.editor_font_family = family.to_string();
+    }
+
     /// Unparseable/out-of-range input is ignored, same as the font-size
     /// fields above.
     pub fn set_tab_width_from_input(&mut self, input: &str) {
@@ -147,10 +201,12 @@ impl SettingsState {
 
     /// Inline style applied to the SQL editor's textarea and its
     /// syntax-highlight overlay, which must share identical font metrics to
-    /// stay pixel-aligned. Font family isn't user-configurable — both always
-    /// inherit the app's standard `--font-mono`.
+    /// stay pixel-aligned.
     pub fn editor_style(&self) -> String {
-        format!("font-size: {}px;", self.editor_font_size)
+        format!(
+            "font-size: {}px; font-family: '{}', var(--font-mono);",
+            self.editor_font_size, self.editor_font_family
+        )
     }
 
     /// Unparseable/out-of-range input is ignored, same as the other numeric
@@ -208,17 +264,23 @@ mod tests {
         assert_eq!(settings, SettingsState::default());
         assert_eq!(settings.font_size, DEFAULT_FONT_SIZE);
         assert_eq!(settings.accent, AccentColor::Amber);
+        assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(failure, None);
     }
 
     #[test]
     fn save_then_load_round_trips() {
         let base = unique_temp_dir("roundtrip");
-        let settings = SettingsState {
+        let mut settings = SettingsState {
             font_size: 18,
             accent: AccentColor::Steel,
+            theme: ThemeMode::Light,
             ..SettingsState::default()
         };
+        settings.hotkeys.set_binding(
+            super::super::keymap::HotkeyCommand::RefreshSchema,
+            "CmdOrCtrl+Shift+R".to_string(),
+        );
         settings.save_to(&base).unwrap();
 
         let (loaded, failure) = SettingsState::load_from(&base);
@@ -268,6 +330,8 @@ mod tests {
         assert_eq!(failure, None);
         assert_eq!(settings.font_size, 16);
         assert_eq!(settings.accent, AccentColor::default());
+        assert_eq!(settings.theme, ThemeMode::Dark);
+        assert_eq!(settings.hotkeys, HotkeyBindings::default());
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -320,6 +384,13 @@ mod tests {
             settings.set_editor_font_size_from_input(bad);
             assert_eq!(settings.editor_font_size, 16, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn set_editor_font_family_updates_the_field() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_family("Fira Code");
+        assert_eq!(settings.editor_font_family, "Fira Code");
     }
 
     #[test]
@@ -393,10 +464,36 @@ mod tests {
     }
 
     #[test]
-    fn editor_style_includes_font_size() {
+    fn editor_style_includes_font_size_and_family() {
         let mut settings = SettingsState::default();
         settings.set_editor_font_size_from_input("18");
+        settings.set_editor_font_family("Fira Code");
         let style = settings.editor_style();
         assert!(style.contains("18px"));
+        assert!(style.contains("Fira Code"));
+    }
+
+    #[test]
+    fn accent_palettes_keep_dark_values_and_use_distinct_light_values() {
+        assert_eq!(AccentColor::Amber.hex(ThemeMode::Dark), "#E8A33D");
+        assert_eq!(AccentColor::Steel.hex(ThemeMode::Dark), "#5B8AA6");
+        assert_eq!(AccentColor::Green.hex(ThemeMode::Dark), "#7FA876");
+        assert_eq!(AccentColor::Rust.hex(ThemeMode::Dark), "#C9634A");
+        assert_eq!(AccentColor::Amber.hex(ThemeMode::Light), "#A85D00");
+        assert_eq!(AccentColor::Steel.hex(ThemeMode::Light), "#43677B");
+        assert_eq!(AccentColor::Green.hex(ThemeMode::Light), "#4D7045");
+        assert_eq!(AccentColor::Rust.hex(ThemeMode::Light), "#92351F");
+    }
+
+    #[test]
+    fn theme_state_updates_the_root_accent_variant() {
+        let mut settings = SettingsState::default();
+        settings.set_accent(AccentColor::Amber);
+        settings.set_theme(ThemeMode::Light);
+
+        assert_eq!(settings.theme, ThemeMode::Light);
+        assert!(settings.root_style().contains("#A85D00"));
+        assert!(settings.root_style().contains("--color-bg: #FAF7F0"));
+        assert!(settings.root_style().contains("--color-steel: #43677B"));
     }
 }

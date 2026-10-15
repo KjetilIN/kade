@@ -12,8 +12,9 @@ pub use project::{
 
 mod dialog;
 pub use dialog::{
-    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, RenameTarget,
-    SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot, SettingsWindowRootProps,
+    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, RefreshSchemaRequest,
+    RenameTarget, SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot,
+    SettingsWindowRootProps,
 };
 
 mod toast;
@@ -23,9 +24,9 @@ pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 mod icons;
 pub use icons::{
     HexagonMark, IconArrowUp, IconCheck, IconChevron, IconChevronDown, IconChevronUp,
-    IconCodeBrackets, IconDatabase, IconErrorCircle, IconEyeOff, IconEyeOpen, IconFolder, IconGrid,
-    IconKeyboard, IconList, IconPencil, IconPlug, IconPlus, IconRefresh, IconSearch, IconSliders,
-    IconSun, IconWarningTriangle,
+    IconCodeBrackets, IconDatabase, IconDownload, IconErrorCircle, IconEyeOff, IconEyeOpen,
+    IconFolder, IconGrid, IconKeyboard, IconList, IconPencil, IconPlug, IconPlus, IconRefresh,
+    IconSearch, IconSliders, IconSun, IconWarningTriangle,
 };
 
 mod ui;

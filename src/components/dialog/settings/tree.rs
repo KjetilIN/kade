@@ -23,7 +23,7 @@ impl Page {
             Self::AgentCheckpoints => "Checkpoints",
             Self::Connections => "Connections",
             Self::Editor => "Editor",
-            Self::Keymap => "Keymap",
+            Self::Keymap => "Keymap / Hotkeys",
             Self::Advanced => "Advanced",
         }
     }
@@ -85,7 +85,7 @@ pub(super) const TREE: [TreeEntry; 8] = [
         children: &[],
     },
     TreeEntry {
-        label: "Keymap",
+        label: "Keymap / Hotkeys",
         page: Some(Page::Keymap),
         children: &[],
     },

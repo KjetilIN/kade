@@ -149,6 +149,73 @@ pub async fn find_all(client: &Client, locator: Locator<'_>) -> Vec<Element> {
     client.find_all(locator).await.expect("find_all failed")
 }
 
+/// Focuses the element matching `selector` (a `document.querySelector`
+/// argument, not a `Locator`) so a subsequent raw keyboard action has
+/// something to bubble up from. Retries up to 10s, since with more than one
+/// window open a script can land in one without a matching element.
+pub async fn focus(client: &Client, selector: &str) {
+    let script = format!(
+        "var el = document.querySelector({selector:?}); if (el) {{ el.focus(); return true; }} return false;"
+    );
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let focused: bool = client
+            .execute(&script, vec![])
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if focused {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "could not focus {selector} in any window before timeout"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// `await $(locator).click()` — finds and clicks, retrying the whole pair
+/// (not just the find) up to 10s if the element goes stale in between.
+pub async fn click(client: &Client, locator: Locator<'_>) {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(el) = find_once(client, locator).await {
+            match el.click().await {
+                Ok(()) => return,
+                Err(e) if e.is_stale_element_reference() && Instant::now() < deadline => {}
+                Err(e) => panic!("click failed: {e}"),
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "element not found before timeout for locator: {locator:?}"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// `await $(locator).getAttribute(name)` — finds and reads, retrying the
+/// whole find-then-read pair (same staleness rationale as `click`).
+pub async fn attr(client: &Client, locator: Locator<'_>, name: &str) -> Option<String> {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(el) = find_once(client, locator).await {
+            match el.attr(name).await {
+                Ok(value) => return value,
+                Err(e) if e.is_stale_element_reference() && Instant::now() < deadline => {}
+                Err(e) => panic!("attr failed: {e}"),
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "element not found before timeout for locator: {locator:?}"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
 /// `await $(locator).setValue(text)` — clears then types, matching
 /// `WebdriverIO`'s `setValue` (fantoccini's own `send_keys` only appends).
 pub async fn set_value(client: &Client, locator: Locator<'_>, text: &str) {

@@ -1,126 +1,140 @@
 use dioxus::prelude::*;
 
-use crate::components::modifier_label;
+use crate::components::LABEL_CLASS;
+use crate::state::{HotkeyBindings, HotkeyCommand, SettingsState};
 
-struct Shortcut {
-    action: &'static str,
-    context: &'static str,
-    /// Shown after the per-OS modifier label when `needs_modifier` is true
-    /// (e.g. "N" -> "⌘N"/"CtrlN"); shown verbatim otherwise, for a shortcut
-    /// that isn't modifier-based (plain "Enter", or a literal combo like
-    /// "Shift+Enter").
-    key: &'static str,
-    needs_modifier: bool,
+fn recorded_key(key: Key) -> Option<String> {
+    match key {
+        Key::Enter => Some("Enter".to_string()),
+        Key::Character(value)
+            if value.len() == 1
+                && value.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, ',' | '.')
+                }) =>
+        {
+            Some(value.to_ascii_uppercase())
+        }
+        _ => None,
+    }
 }
 
-/// Every currently-implemented shortcut. Read-only reference for now
-/// (rebinding is a separate follow-up issue, #109) — there's no central
-/// shortcut registry yet, so this list is kept in sync with the actual
-/// `use_global_shortcut`/`onkeydown` call sites by hand.
-const SHORTCUTS: &[Shortcut] = &[
-    Shortcut {
-        action: "New project",
-        context: "Anywhere",
-        key: "N",
-        needs_modifier: true,
-    },
-    Shortcut {
-        action: "Open project",
-        context: "Anywhere",
-        key: "O",
-        needs_modifier: true,
-    },
-    Shortcut {
-        action: "Settings",
-        context: "Anywhere",
-        key: ",",
-        needs_modifier: true,
-    },
-    Shortcut {
-        action: "Run query",
-        context: "Query input focused",
-        key: "Enter",
-        needs_modifier: false,
-    },
-    Shortcut {
-        action: "Insert newline",
-        context: "Query input focused",
-        key: "Shift+Enter",
-        needs_modifier: false,
-    },
-    Shortcut {
-        action: "Expand/minimize input",
-        context: "Query input focused",
-        key: "E",
-        needs_modifier: true,
-    },
-    Shortcut {
-        action: "Refresh schema",
-        context: "Project open",
-        key: "R",
-        needs_modifier: true,
-    },
-];
-
 #[component]
-pub(super) fn KeymapPage() -> Element {
-    let modifier = modifier_label(cfg!(target_os = "macos"));
+pub(super) fn KeymapPage(mut draft: Signal<SettingsState>) -> Element {
+    let mut recording = use_signal(|| None::<HotkeyCommand>);
+    let mut capture_error = use_signal(|| None::<String>);
+    // A click doesn't give the clicked element real focus in this webview,
+    // so the keydown below (which only fires from a focused descendant)
+    // never arrives — each "Rebind" click re-focuses this div itself.
+    let mut container_handle = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let hotkeys = draft.read().hotkeys.clone();
+    let conflicts = hotkeys.conflicts();
+    let rows = HotkeyCommand::ALL.map(|command| {
+        let binding = hotkeys.binding(command).to_string();
+        let display = HotkeyBindings::display_binding(&binding, cfg!(target_os = "macos"));
+        (command, display)
+    });
 
     rsx! {
-        div { class: "flex max-w-[600px] flex-col gap-3",
-            table { class: "w-full border-collapse text-left text-[13px]",
-                thead {
-                    tr {
-                        th { class: "border-b border-border pb-2 pr-4 font-medium text-fg-muted", "Action" }
-                        th { class: "border-b border-border pb-2 pr-4 font-medium text-fg-muted", "Context" }
-                        th { class: "border-b border-border pb-2 font-medium text-fg-muted", "Shortcut" }
-                    }
+        div {
+            class: "flex max-w-[600px] flex-col gap-4",
+            aria_label: "Key bindings",
+            tabindex: "-1",
+            onmounted: move |event| container_handle.set(Some(event.data())),
+            onclick: move |_| {
+                // Cancels an in-progress recording; "Rebind" buttons stop
+                // their own click from reaching here via `stop_propagation`.
+                if recording().is_some() {
+                    recording.set(None);
+                    capture_error.set(None);
                 }
-                tbody {
-                    for shortcut in SHORTCUTS {
-                        tr { key: "{shortcut.action}",
-                            td { class: "border-b border-border/50 py-2 pr-4 text-fg", "{shortcut.action}" }
-                            td { class: "border-b border-border/50 py-2 pr-4 text-fg-faint", "{shortcut.context}" }
-                            td { class: "border-b border-border/50 py-2",
-                                span {
-                                    class: "rounded-[4px] border border-border bg-bg px-1.5 py-0.5 font-mono text-[11px] text-fg-faint",
-                                    if shortcut.needs_modifier {
-                                        "{modifier}{shortcut.key}"
-                                    } else {
-                                        "{shortcut.key}"
-                                    }
-                                }
+            },
+            onkeydown: move |event| {
+                let Some(command) = recording() else {
+                    return;
+                };
+                event.stop_propagation();
+                event.prevent_default();
+
+                if event.key() == Key::Escape {
+                    recording.set(None);
+                    capture_error.set(None);
+                    return;
+                }
+
+                let modifiers = event.modifiers();
+                if !(modifiers.meta() || modifiers.ctrl()) {
+                    capture_error.set(Some("Hold Command or Control while pressing the shortcut.".to_string()));
+                    return;
+                }
+                let Some(key) = recorded_key(event.key()) else {
+                    capture_error.set(Some("Use a letter, number, comma, period, or Enter. Escape cancels.".to_string()));
+                    return;
+                };
+                let binding = HotkeyBindings::binding_for_key(&key, modifiers.shift(), modifiers.alt());
+                draft.with_mut(|settings| settings.hotkeys.set_binding(command, binding));
+                recording.set(None);
+                capture_error.set(None);
+            },
+            span { class: LABEL_CLASS, "Keyboard shortcuts" }
+            for (command, display) in rows {
+                div {
+                    key: "{command.label()}",
+                    class: "flex items-center justify-between gap-4 rounded-[6px] border border-border px-3 py-2",
+                    span { class: "text-[13px] text-fg", "{command.label()}" }
+                    button {
+                        r#type: "button",
+                        aria_label: "Rebind {command.label()} shortcut",
+                        aria_pressed: recording() == Some(command),
+                        class: if recording() == Some(command) {
+                            "min-w-[104px] rounded-[6px] border border-accent-border bg-accent/12 px-3 py-1.5 font-mono text-xs text-fg"
+                        } else {
+                            "min-w-[104px] rounded-[6px] border border-border px-3 py-1.5 font-mono text-xs text-fg-muted transition hover:bg-fg/5"
+                        },
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            recording.set(Some(command));
+                            capture_error.set(None);
+                            if let Some(handle) = container_handle() {
+                                spawn(async move {
+                                    let _ = handle.set_focus(true).await;
+                                });
                             }
+                        },
+                        if recording() == Some(command) {
+                            span { class: "text-accent", "Press a shortcut…" }
+                        } else {
+                            "{display}"
                         }
                     }
                 }
             }
+            if let Some(error) = capture_error() {
+                p { role: "alert", class: "text-xs text-error", "{error}" }
+            }
+            if !conflicts.is_empty() {
+                div {
+                    role: "alert",
+                    aria_label: "Conflicting shortcuts",
+                    class: "flex flex-col gap-1 rounded-[6px] border border-error-border bg-error/10 p-3 text-xs text-error",
+                    for conflict in conflicts {
+                        p {
+                            "{conflict.first.label()} and {conflict.second.label()} both use {HotkeyBindings::display_binding(&conflict.binding, cfg!(target_os = \"macos\"))}."
+                        }
+                    }
+                    p { "Resolve each duplicate before saving." }
+                }
+            }
+            button {
+                r#type: "button",
+                aria_label: "Reset shortcuts to defaults",
+                class: "self-start rounded-[6px] border border-border px-3 py-2 text-xs text-fg-muted transition hover:bg-fg/5",
+                onclick: move |_| {
+                    draft.with_mut(|settings| settings.hotkeys = HotkeyBindings::default());
+                    recording.set(None);
+                    capture_error.set(None);
+                },
+                "Reset to defaults"
+            }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_shortcut_has_a_non_empty_action_context_and_key() {
-        assert!(!SHORTCUTS.is_empty());
-        for shortcut in SHORTCUTS {
-            assert!(!shortcut.action.is_empty());
-            assert!(!shortcut.context.is_empty());
-            assert!(!shortcut.key.is_empty());
-        }
-    }
-
-    #[test]
-    fn shortcut_actions_are_unique() {
-        let mut actions: Vec<&str> = SHORTCUTS.iter().map(|s| s.action).collect();
-        let unique_count = {
-            actions.sort_unstable();
-            actions.dedup();
-            actions.len()
-        };
-        assert_eq!(unique_count, SHORTCUTS.len());
     }
 }

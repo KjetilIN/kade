@@ -18,7 +18,8 @@ pub use settings::{SettingsWindowRoot, SettingsWindowRootProps};
 
 mod state;
 pub use state::{
-    use_dialog, DialogKind, DialogState, RenameTarget, SettingsShowGeneration, SettingsWindowHandle,
+    use_dialog, DialogKind, DialogState, RefreshSchemaRequest, RenameTarget,
+    SettingsShowGeneration, SettingsWindowHandle,
 };
 
 mod dialog_host;
