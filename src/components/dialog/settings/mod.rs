@@ -52,10 +52,17 @@ pub fn SettingsWindowRoot(
         style {
             "
             html, body {{ background-color: #101613; color: #dde6df; margin: 0; }}
+            // No `border` reset here: Tailwind's own Preflight already
+            // zeroes every element's border-width via a universal `*`
+            // selector, and a `button, input {{ border: none; }}` rule
+            // sits *above* that in specificity (a type selector beats the
+            // universal one) — it'd permanently pin border-style to
+            // `none`, so later `border`/`border-{{color}}` utility classes
+            // (which only set width/color, not style) could set a width
+            // and color but the border would still never actually render.
             button, input {{
                 appearance: none;
                 background-color: transparent;
-                border: none;
                 color: inherit;
                 font: inherit;
             }}
