@@ -27,11 +27,12 @@ Tailwind CSS v4. Source: `tailwind.css` (repo root) — theme tokens live in its
 `assets/tailwind.css`, loaded via `asset!()` in `src/main.rs`.
 
 `assets/tailwind.css` is **gitignored build output, not checked in** — don't
-commit it. `dx serve`/`dx build` regenerate it automatically on every run
-(Dioxus auto-detects the root `tailwind.css` and recompiles it with its own
-bundled Tailwind CLI), so local dev needs no extra step. CI regenerates it
-too, via an explicit `npm run build:css` step in every job that compiles the
-Rust binary without going through `dx build` (`clippy`, `test`, `e2e`).
+commit it. `build.rs` regenerates it on every cargo build (so `dx serve`,
+`dx build`, `dx bundle`, `cargo test` and CI all get fresh CSS) using the
+project's own Tailwind CLI from `node_modules`. The only setup is running
+`npm install` once; the build fails with a clear message if it's missing.
+During `dx serve`, rsx-only edits hot-reload without a cargo rebuild — dx's
+own Tailwind watcher picks up new classes there.
 
 If you want to check the compiled output yourself without starting the app:
 
