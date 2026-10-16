@@ -12,9 +12,9 @@ pub use project::{
 
 mod dialog;
 pub use dialog::{
-    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, RefreshSchemaRequest,
-    RenameTarget, SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot,
-    SettingsWindowRootProps,
+    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, ModelPickerRequest,
+    RefreshSchemaRequest, RenameTarget, SettingsShowGeneration, SettingsWindowHandle,
+    SettingsWindowRoot, SettingsWindowRootProps,
 };
 
 mod toast;

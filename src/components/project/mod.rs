@@ -1,4 +1,5 @@
 mod input;
+mod model_picker;
 pub use input::{InputModel, InputSection, InputSubmission};
 
 mod error_display;

@@ -40,3 +40,9 @@ pub struct SettingsShowGeneration(pub Signal<u64>);
 /// `NewProject`/`OpenProject`/`Settings`, since refreshing is project-page-scoped.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct RefreshSchemaRequest(pub Signal<u64>);
+
+/// Bumped by the root `onkeydown` dispatcher on `HotkeyCommand::SwitchModel`.
+/// The composer watches this (same pattern as `RefreshSchemaRequest`) and
+/// opens its model picker, since the picker lives with the composer's text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ModelPickerRequest(pub Signal<u64>);

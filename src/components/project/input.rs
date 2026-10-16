@@ -5,6 +5,9 @@ use crate::components::{
 };
 use std::time::Duration;
 
+use super::model_picker::{focus_input_at_end, ModelPicker, SlashCommandText, AGENT_INPUT_ID};
+use crate::agent::commands::{self, is_command, parse_slash_command, CommandOutcome, SlashCommand};
+use crate::components::{use_toast, ModelPickerRequest};
 use crate::db::schema::SchemaSnapshot;
 use crate::sql::autocomplete;
 use crate::sql::highlight::{apply_error_marker, highlighted_spans};
@@ -22,8 +25,6 @@ const PARSE_DEBOUNCE: Duration = Duration::from_millis(400);
 // actual DOM measurement (same class of best-effort approximation as e.g.
 // the agent-run.yml screenshot step's fixed `sleep 6`).
 const MINIMIZED_WRAP_THRESHOLD: usize = 60;
-
-const DEFAULT_MODEL_LABEL: &str = "sonnet-4.5";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputModel {
@@ -72,16 +73,6 @@ fn would_overflow_minimized_pill(text: &str) -> bool {
     text.chars().count() > MINIMIZED_WRAP_THRESHOLD
 }
 
-fn is_model_command(text: &str) -> bool {
-    text.trim() == "/model"
-}
-
-/// The Model Picker overlay isn't specced yet (tracked as a separate future
-/// issue) — clicking the model chip or typing `/model` is wired up to this
-/// intentional no-op placeholder so the composer's affordances exist ahead
-/// of the overlay itself.
-const fn open_model_picker() {}
-
 fn submit_current_input(
     mut input_value: Signal<String>,
     mut is_expanded: Signal<bool>,
@@ -117,7 +108,7 @@ fn accept_suggestion(mut input_value: Signal<String>, suggestion: &str) {
     });
 }
 
-const fn next_suggestion_index(current: usize, len: usize) -> usize {
+pub(super) const fn next_suggestion_index(current: usize, len: usize) -> usize {
     if len == 0 {
         0
     } else {
@@ -125,7 +116,7 @@ const fn next_suggestion_index(current: usize, len: usize) -> usize {
     }
 }
 
-const fn prev_suggestion_index(current: usize, len: usize) -> usize {
+pub(super) const fn prev_suggestion_index(current: usize, len: usize) -> usize {
     if len == 0 {
         0
     } else {
@@ -163,7 +154,59 @@ pub fn InputSection(
     let mut suggestions_dismissed = use_signal(|| false);
     let error_marker = use_signal(|| None::<(Span, String)>);
     let parse_generation = use_signal(|| 0_u64);
-    let settings = use_context::<Signal<SettingsState>>();
+    let mut settings = use_context::<Signal<SettingsState>>();
+    let mut toast = use_toast();
+    let mut picker_open = use_signal(|| false);
+
+    // Agent mode only: SQL text never starts a slash command.
+    let mut open_model_picker = move || {
+        if *model.peek() != InputModel::Agent {
+            return;
+        }
+        if !is_command(&input_value.peek(), SlashCommand::Model) {
+            input_value.set(format!("/{} ", SlashCommand::Model.name()));
+        }
+        is_expanded.set(true);
+        picker_open.set(true);
+    };
+
+    // Runs kade's (stubbed) slash-command handling for agent text as it's typed.
+    let mut run_slash_command = move |text: &str| {
+        if let Some(parsed) = parse_slash_command(text) {
+            match commands::handle(parsed.command) {
+                CommandOutcome::OpenModelPicker => open_model_picker(),
+            }
+        }
+    };
+
+    let close_model_picker = move |()| {
+        picker_open.set(false);
+        focus_input_at_end(AGENT_INPUT_ID);
+    };
+
+    let select_model = move |id: String| {
+        // `set_selected_model` refuses models of unconfigured providers.
+        if !settings.with_mut(|settings| settings.set_selected_model(&id)) {
+            return;
+        }
+        if let Err(error) = settings.read().save() {
+            toast.warning(format!("Could not save settings: {error}"));
+        }
+        input_value.set(String::new());
+        picker_open.set(false);
+        focus_input_at_end(AGENT_INPUT_ID);
+    };
+
+    // The `SwitchModel` hotkey bumps this from the app root's dispatcher.
+    let model_picker_request = use_context::<ModelPickerRequest>().0;
+    let mut last_model_picker_request = use_signal(|| *model_picker_request.peek());
+    use_effect(move || {
+        let request = model_picker_request();
+        if request != *last_model_picker_request.peek() {
+            last_model_picker_request.set(request);
+            open_model_picker();
+        }
+    });
 
     // Clicking a table/column in the schema browser (#85) requests an
     // insert via this signal rather than a direct caret-position splice —
@@ -202,6 +245,8 @@ pub fn InputSection(
     let has_text = !input_value().trim().is_empty();
     let editor_style = settings.read().editor_style();
     let tab_spaces = " ".repeat(usize::from(settings.read().tab_width));
+    let selected_model = settings.read().selected_model.clone();
+    let has_command = parse_slash_command(&input_value()).is_some();
     let suggestions = if suggestions_dismissed() {
         Vec::new()
     } else {
@@ -209,6 +254,14 @@ pub fn InputSection(
     };
 
     rsx! {
+        if picker_open() {
+            ModelPicker {
+                query: input_value,
+                selected_model: selected_model.clone(),
+                on_select: select_model,
+                on_close: close_model_picker,
+            }
+        }
         form {
             class: "flex flex-shrink-0 flex-col border-t border-border bg-surface p-3",
             onsubmit: move |event| {
@@ -250,7 +303,7 @@ pub fn InputSection(
                             class: "flex items-center gap-1.5 font-mono text-[10.5px] text-fg-faint",
                             onclick: move |_| open_model_picker(),
                             span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
-                            "{DEFAULT_MODEL_LABEL}"
+                            "{selected_model}"
                         }
                     }
                     if model() == InputModel::Sql {
@@ -291,9 +344,6 @@ pub fn InputSection(
                                     autocapitalize: "off",
                                     oninput: move |event| {
                                         let value = event.value();
-                                        if is_model_command(&value) {
-                                            open_model_picker();
-                                        }
                                         input_value.set(value.clone());
                                         selected_suggestion.set(0);
                                         suggestions_dismissed.set(false);
@@ -378,18 +428,28 @@ pub fn InputSection(
                         }
                     } else {
                         div {
-                            class: "relative",
+                            class: "relative font-sans text-sm",
+                            if has_command {
+                                div {
+                                    class: "pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre pr-9",
+                                    SlashCommandText { text: input_value() }
+                                }
+                            }
                             input {
+                                id: AGENT_INPUT_ID,
                                 r#type: "text",
                                 value: input_value(),
                                 placeholder: "Ask a follow-up…",
-                                class: "w-full bg-transparent pr-9 font-sans text-sm text-fg outline-none placeholder:text-fg-faint",
+                                class: if has_command {
+                                    "w-full bg-transparent pr-9 text-transparent outline-none placeholder:text-fg-faint"
+                                } else {
+                                    "w-full bg-transparent pr-9 text-fg outline-none placeholder:text-fg-faint"
+                                },
+                                style: "caret-color: var(--color-fg);",
                                 oninput: move |event| {
                                     let value = event.value();
-                                    if is_model_command(&value) {
-                                        open_model_picker();
-                                    }
-                                    input_value.set(value);
+                                    input_value.set(value.clone());
+                                    run_slash_command(&value);
                                 },
                                 onkeydown: move |event| {
                                     let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
@@ -434,8 +494,8 @@ pub fn InputSection(
                     }
                     button {
                         r#type: "button",
-                        title: "{DEFAULT_MODEL_LABEL}",
-                        aria_label: "Model: {DEFAULT_MODEL_LABEL}",
+                        title: "{selected_model}",
+                        aria_label: "Model: {selected_model}",
                         class: "flex h-[22px] w-[22px] flex-shrink-0 items-center justify-center",
                         onclick: move |_| open_model_picker(),
                         span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
@@ -461,13 +521,9 @@ pub fn InputSection(
                                 onclick: move |_| is_expanded.set(true),
                                 oninput: move |event| {
                                     let value = event.value();
-                                    let model_command = is_model_command(&value);
                                     let overflow = would_overflow_minimized_pill(&value);
                                     input_value.set(value);
-                                    if model_command {
-                                        open_model_picker();
-                                    }
-                                    if model_command || overflow {
+                                    if overflow {
                                         is_expanded.set(true);
                                     }
                                 },
@@ -485,35 +541,46 @@ pub fn InputSection(
                             }
                         }
                     } else {
-                        input {
-                            r#type: "text",
-                            value: input_value(),
-                            placeholder: "Ask kade or write SQL…",
-                            class: "min-w-0 flex-1 cursor-text overflow-hidden text-ellipsis whitespace-nowrap bg-transparent font-mono text-xs text-fg outline-none placeholder:text-fg-faint",
-                            onclick: move |_| is_expanded.set(true),
-                            oninput: move |event| {
-                                let value = event.value();
-                                let model_command = is_model_command(&value);
-                                let overflow = would_overflow_minimized_pill(&value);
-                                input_value.set(value);
-                                if model_command {
-                                    open_model_picker();
+                        div {
+                            class: "relative min-w-0 flex-1 font-mono text-xs",
+                            if has_command {
+                                div {
+                                    class: "pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre",
+                                    SlashCommandText { text: input_value() }
                                 }
-                                if model_command || overflow {
-                                    is_expanded.set(true);
-                                }
-                            },
-                            onkeydown: move |event| {
-                                let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
-                                let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
-                                if event.key() == Key::Enter && modifier_held {
-                                    event.prevent_default();
-                                    submit_current_input(input_value, is_expanded, model(), on_submit);
-                                } else if modifier_held && is_e {
-                                    event.prevent_default();
-                                    is_expanded.set(!is_expanded());
-                                }
-                            },
+                            }
+                            input {
+                                r#type: "text",
+                                value: input_value(),
+                                placeholder: "Ask kade or write SQL…",
+                                class: if has_command {
+                                    "w-full cursor-text overflow-hidden text-ellipsis whitespace-nowrap bg-transparent text-transparent outline-none placeholder:text-fg-faint"
+                                } else {
+                                    "w-full cursor-text overflow-hidden text-ellipsis whitespace-nowrap bg-transparent text-fg outline-none placeholder:text-fg-faint"
+                                },
+                                style: "caret-color: var(--color-fg);",
+                                onclick: move |_| is_expanded.set(true),
+                                oninput: move |event| {
+                                    let value = event.value();
+                                    let overflow = would_overflow_minimized_pill(&value);
+                                    input_value.set(value.clone());
+                                    run_slash_command(&value);
+                                    if overflow {
+                                        is_expanded.set(true);
+                                    }
+                                },
+                                onkeydown: move |event| {
+                                    let modifier_held = event.modifiers().meta() || event.modifiers().ctrl();
+                                    let is_e = matches!(event.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("e"));
+                                    if event.key() == Key::Enter && modifier_held {
+                                        event.prevent_default();
+                                        submit_current_input(input_value, is_expanded, model(), on_submit);
+                                    } else if modifier_held && is_e {
+                                        event.prevent_default();
+                                        is_expanded.set(!is_expanded());
+                                    }
+                                },
+                            }
                         }
                     }
                     if has_text {
@@ -556,19 +623,6 @@ mod tests {
     fn overflow_threshold_trips_one_past_the_limit() {
         let text = "a".repeat(MINIMIZED_WRAP_THRESHOLD + 1);
         assert!(would_overflow_minimized_pill(&text));
-    }
-
-    #[test]
-    fn model_command_matches_trimmed_exact_text() {
-        assert!(is_model_command("/model"));
-        assert!(is_model_command("  /model  "));
-    }
-
-    #[test]
-    fn model_command_rejects_other_text() {
-        assert!(!is_model_command("/models"));
-        assert!(!is_model_command("SELECT /model"));
-        assert!(!is_model_command(""));
     }
 
     #[test]

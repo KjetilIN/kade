@@ -14,14 +14,15 @@ use dioxus::desktop::{
 use dioxus::prelude::*;
 
 use components::{
-    use_dialog, DialogHost, DialogKind, DialogState, RefreshSchemaRequest, RenameTarget,
-    SchemaBrowserOpen, SettingsShowGeneration, SettingsWindowHandle, SettingsWindowRoot,
-    SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
+    use_dialog, DialogHost, DialogKind, DialogState, ModelPickerRequest, RefreshSchemaRequest,
+    RenameTarget, SchemaBrowserOpen, SettingsShowGeneration, SettingsWindowHandle,
+    SettingsWindowRoot, SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
 };
 use menu::{build_menu, use_menu_events};
 use state::{HotkeyBindings, HotkeyCommand, ProjectStateManager, SettingsState};
 use views::{Home, ProjectPage};
 
+mod agent;
 mod components;
 mod db;
 mod menu;
@@ -124,6 +125,7 @@ fn App() -> Element {
     use_context_provider(|| DialogState(Signal::new(DialogKind::None)));
     use_context_provider(|| RenameTarget(Signal::new(None)));
     use_context_provider(|| RefreshSchemaRequest(Signal::new(0_u64)));
+    use_context_provider(|| ModelPickerRequest(Signal::new(0_u64)));
     let mut toast = use_context_provider(|| ToastState(Signal::new(ToastQueue::default())));
     let settings = use_context_provider(|| {
         let (settings, load_failure) = SettingsState::load();
@@ -192,6 +194,7 @@ fn AppLayout() -> Element {
     let hotkeys = settings.read().hotkeys.clone();
     let root_style = settings.read().root_style();
     let mut refresh_schema_request = use_context::<RefreshSchemaRequest>().0;
+    let mut model_picker_request = use_context::<ModelPickerRequest>().0;
 
     // In release builds the Settings window already exists (created once,
     // hidden, at app startup — see `App`), so this just reveals/focuses it.
@@ -260,6 +263,11 @@ fn AppLayout() -> Element {
                     HotkeyCommand::Settings => reveal_or_spawn_settings_window(),
                     HotkeyCommand::RefreshSchema => {
                         refresh_schema_request.with_mut(|sequence| {
+                            *sequence = sequence.wrapping_add(1);
+                        });
+                    }
+                    HotkeyCommand::SwitchModel => {
+                        model_picker_request.with_mut(|sequence| {
                             *sequence = sequence.wrapping_add(1);
                         });
                     }

@@ -4,14 +4,16 @@ pub enum HotkeyCommand {
     OpenProject,
     Settings,
     RefreshSchema,
+    SwitchModel,
 }
 
 impl HotkeyCommand {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::NewProject,
         Self::OpenProject,
         Self::Settings,
         Self::RefreshSchema,
+        Self::SwitchModel,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -20,6 +22,7 @@ impl HotkeyCommand {
             Self::OpenProject => "Open project",
             Self::Settings => "Settings",
             Self::RefreshSchema => "Refresh schema",
+            Self::SwitchModel => "Switch model",
         }
     }
 }
@@ -31,6 +34,7 @@ pub struct HotkeyBindings {
     open_project: String,
     settings: String,
     refresh_schema: String,
+    switch_model: String,
 }
 
 impl Default for HotkeyBindings {
@@ -40,6 +44,7 @@ impl Default for HotkeyBindings {
             open_project: "CmdOrCtrl+O".to_string(),
             settings: "CmdOrCtrl+,".to_string(),
             refresh_schema: "CmdOrCtrl+R".to_string(),
+            switch_model: "CmdOrCtrl+M".to_string(),
         }
     }
 }
@@ -51,6 +56,7 @@ impl HotkeyBindings {
             HotkeyCommand::OpenProject => &self.open_project,
             HotkeyCommand::Settings => &self.settings,
             HotkeyCommand::RefreshSchema => &self.refresh_schema,
+            HotkeyCommand::SwitchModel => &self.switch_model,
         }
     }
 
@@ -60,6 +66,7 @@ impl HotkeyBindings {
             HotkeyCommand::OpenProject => self.open_project = binding,
             HotkeyCommand::Settings => self.settings = binding,
             HotkeyCommand::RefreshSchema => self.refresh_schema = binding,
+            HotkeyCommand::SwitchModel => self.switch_model = binding,
         }
     }
 
@@ -174,6 +181,8 @@ mod tests {
             bindings.binding(HotkeyCommand::RefreshSchema),
             "CmdOrCtrl+R"
         );
+        assert_eq!(bindings.binding(HotkeyCommand::SwitchModel), "CmdOrCtrl+M");
+        assert!(bindings.conflicts().is_empty());
     }
 
     #[test]
