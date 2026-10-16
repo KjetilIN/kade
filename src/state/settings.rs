@@ -1,5 +1,6 @@
 use super::storage::{self, LoadFailure};
 use super::HotkeyBindings;
+use crate::agent::providers::{is_selectable, DEFAULT_MODEL_ID};
 use crate::theme::Theme;
 use std::path::Path;
 
@@ -108,6 +109,9 @@ pub struct SettingsState {
     /// retroactively repaginate an already-displayed result.
     pub default_row_limit: u32,
     pub hotkeys: HotkeyBindings,
+    /// Id of the agent model picked via `/model`. Only ever a model of a
+    /// configured provider — see `set_selected_model`.
+    pub selected_model: String,
 }
 
 impl Default for SettingsState {
@@ -122,6 +126,7 @@ impl Default for SettingsState {
             query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
             default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
             hotkeys: HotkeyBindings::default(),
+            selected_model: DEFAULT_MODEL_ID.to_string(),
         }
     }
 }
@@ -138,7 +143,13 @@ impl SettingsState {
     }
 
     fn load_from(base: &Path) -> (Self, Option<LoadFailure>) {
-        storage::load_from(&base.join(FILENAME))
+        let (mut settings, failure): (Self, _) = storage::load_from(&base.join(FILENAME));
+        // A saved model that's no longer selectable (unknown id, or its
+        // provider isn't configured) falls back to the default.
+        if !is_selectable(&settings.selected_model) {
+            settings.selected_model = DEFAULT_MODEL_ID.to_string();
+        }
+        (settings, failure)
     }
 
     fn save_to(&self, base: &Path) -> std::io::Result<()> {
@@ -156,6 +167,16 @@ impl SettingsState {
 
     pub const fn set_accent(&mut self, accent: AccentColor) {
         self.accent = accent;
+    }
+
+    /// Refuses (returns `false`) any id that isn't a model of a configured
+    /// provider, so an unconfigured provider can never become selected.
+    pub fn set_selected_model(&mut self, id: &str) -> bool {
+        if !is_selectable(id) {
+            return false;
+        }
+        self.selected_model = id.to_string();
+        true
     }
 
     pub const fn set_theme(&mut self, theme: ThemeMode) {
@@ -281,6 +302,7 @@ mod tests {
             super::super::keymap::HotkeyCommand::RefreshSchema,
             "CmdOrCtrl+Shift+R".to_string(),
         );
+        assert!(settings.set_selected_model("claude-opus-4-5"));
         settings.save_to(&base).unwrap();
 
         let (loaded, failure) = SettingsState::load_from(&base);
@@ -332,7 +354,30 @@ mod tests {
         assert_eq!(settings.accent, AccentColor::default());
         assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(settings.hotkeys, HotkeyBindings::default());
+        assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn unselectable_saved_model_falls_back_to_default() {
+        let base = unique_temp_dir("stale-model");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join(FILENAME), r#"{"selected_model":"gpt-5"}"#).unwrap();
+
+        let (settings, failure) = SettingsState::load_from(&base);
+
+        assert_eq!(failure, None);
+        assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn set_selected_model_refuses_unselectable_ids() {
+        let mut settings = SettingsState::default();
+        assert!(!settings.set_selected_model("gpt-5"));
+        assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
+        assert!(settings.set_selected_model("claude-haiku-4-5"));
+        assert_eq!(settings.selected_model, "claude-haiku-4-5");
     }
 
     #[test]

@@ -253,7 +253,11 @@ fn SettingsPanel(
                     button_type: "button".to_string(),
                     disabled: has_hotkey_conflicts,
                     onclick: move |_| {
-                        let next = draft.read().clone();
+                        let mut next = draft.read().clone();
+                        // Picked from the composer's `/model` picker, not
+                        // edited here — keep whatever's current rather than
+                        // the possibly stale copy in `draft`.
+                        next.selected_model.clone_from(&saved.read().selected_model);
                         if let Err(error) = next.save() {
                             save_error.set(Some(format!("Could not save settings: {error}")));
                             return;
