@@ -39,8 +39,6 @@ jobs:
           cache: npm
       - name: Install npm dependencies
         run: npm ci
-      - name: Build Tailwind CSS
-        run: npm run build:css
       - name: Check formatting
         run: cargo fmt --check
       - name: Clippy
@@ -108,8 +106,6 @@ jobs:
           done
       - name: Install npm dependencies
         run: npm ci
-      - name: Build Tailwind CSS
-        run: npm run build:css
       - name: Build desktop app with the E2E testing bridge
         run: cargo build --features e2e-testing
       - name: Run E2E tests
