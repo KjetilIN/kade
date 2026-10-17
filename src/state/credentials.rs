@@ -23,12 +23,24 @@
 use keyring::Entry;
 
 /// Credential-store "service" name grouping every entry this app creates.
-#[cfg(not(test))]
 const SERVICE: &str = "kade";
+
+/// Overrides [`SERVICE`] — the e2e suite sets it so its runs never read or
+/// write the entries of a real install on the same machine.
+#[cfg_attr(test, allow(dead_code))]
+const SERVICE_ENV_VAR: &str = "KADE_CREDENTIAL_SERVICE";
+
+/// The service name to use, given the override variable's value.
+fn resolve_service(override_value: Option<String>) -> String {
+    override_value
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| SERVICE.to_string())
+}
 
 #[cfg(not(test))]
 fn entry(credential_id: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, credential_id)
+    let service = resolve_service(std::env::var(SERVICE_ENV_VAR).ok());
+    Entry::new(&service, credential_id)
         .map_err(|e| format!("could not access the system credential store: {e}"))
 }
 
@@ -65,14 +77,12 @@ pub fn load_credential(credential_id: &str) -> Result<String, String> {
 /// entry is not treated as an error: either way there is nothing left for
 /// this id in the credential store afterward.
 ///
-/// Not yet called anywhere: once project deletion (#9) lands, its delete
-/// flow should call this with the deleted project's `credential_id` so a
-/// removed project doesn't leave an orphaned credential behind.
+/// Project deletion (#9) doesn't call this yet; once it does, a removed
+/// project won't leave an orphaned credential behind.
 // In a cfg(test) build this function's body is the trivial fake-store arm,
 // which always returns Ok — clippy sees only that arm and (correctly, for
 // that one config) calls the Result wrapper unnecessary. The real
 // (non-test) arm can fail, so the shared `Result` signature is deliberate.
-#[allow(dead_code)]
 #[cfg_attr(test, allow(clippy::unnecessary_wraps))]
 pub fn delete_credential(credential_id: &str) -> Result<(), String> {
     #[cfg(test)]
@@ -145,6 +155,17 @@ mod tests {
 
         // Deleting again is a no-op, not an error.
         delete_credential(id).expect("deleting a missing entry is not an error");
+    }
+
+    #[test]
+    fn service_name_defaults_to_kade() {
+        assert_eq!(resolve_service(None), "kade");
+        assert_eq!(resolve_service(Some(String::new())), "kade");
+    }
+
+    #[test]
+    fn service_name_can_be_overridden() {
+        assert_eq!(resolve_service(Some("kade-e2e".into())), "kade-e2e");
     }
 
     // Touches the real OS credential store directly (bypassing the fake

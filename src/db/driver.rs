@@ -206,6 +206,24 @@ impl SqlDriver {
         Ok(driver)
     }
 
+    /// A driver that has never connected, for unit tests of code that holds
+    /// a driver but must not reach a database.
+    #[cfg(test)]
+    pub(crate) fn disconnected() -> Self {
+        Self {
+            connection_pool: None,
+            driver_type: DatabaseDriverType::Postgres,
+            connection_info: ConnectionInfo {
+                host: "localhost".to_string(),
+                port: 5432,
+                username: "test".to_string(),
+                password: String::new(),
+                credential_id: String::new(),
+                database: "test".to_string(),
+            },
+        }
+    }
+
     pub fn is_connected(&self) -> bool {
         self.connection_pool
             .as_ref()
@@ -239,14 +257,8 @@ impl SqlDriver {
         Ok(())
     }
 
-    /// Executes `statement` exactly as the user typed it. This is the one
-    /// deliberate exception to parameter binding in this codebase: running
-    /// arbitrary user-authored SQL *is* the product, so there's no fixed
-    /// query shape to bind values into — `AssertSqlSafe` is sqlx's explicit
-    /// opt-out for that case. Any SQL the *app itself* constructs (e.g.
-    /// `schema::fetch_schema`'s `information_schema` query) must still use
-    /// sqlx's bound-parameter APIs for any value it splices in, rather than
-    /// formatting/concatenating a query string — see #89.
+    /// Executes `statement` exactly as the user typed it (see
+    /// [`user_statement`]).
     pub async fn query(
         &mut self,
         statement: &str,
@@ -259,10 +271,35 @@ impl SqlDriver {
             .ok_or(sqlx::Error::PoolClosed)
             .map_err(QueryError::Sql)?;
 
-        with_timeout(
-            timeout,
-            sqlx::query(sqlx::AssertSqlSafe(statement.to_owned())).fetch_all(pool),
-        )
+        with_timeout(timeout, user_statement(statement).fetch_all(pool)).await
+    }
+
+    /// Like [`Self::query`], but inside a `READ ONLY` transaction that is
+    /// always rolled back, so Postgres itself rejects any write — the agent's
+    /// read-only guarantee doesn't rest on classifying the SQL correctly.
+    pub async fn query_read_only(
+        &mut self,
+        statement: &str,
+        timeout: Duration,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, QueryError> {
+        self.connect().await.map_err(QueryError::Sql)?;
+        let pool = self
+            .connection_pool
+            .as_ref()
+            .ok_or(sqlx::Error::PoolClosed)
+            .map_err(QueryError::Sql)?;
+
+        with_timeout(timeout, async {
+            let mut transaction = pool.begin().await?;
+            sqlx::query("SET TRANSACTION READ ONLY")
+                .execute(&mut *transaction)
+                .await?;
+            let rows = user_statement(statement)
+                .fetch_all(&mut *transaction)
+                .await?;
+            transaction.rollback().await?;
+            Ok(rows)
+        })
         .await
     }
 
@@ -274,6 +311,20 @@ impl SqlDriver {
             .ok_or(sqlx::Error::PoolClosed)?;
         super::schema::fetch_schema(pool).await
     }
+}
+
+/// Wraps user-authored SQL for execution. This is the one deliberate
+/// exception to parameter binding in this codebase: running arbitrary
+/// user-authored SQL *is* the product, so there's no fixed query shape to
+/// bind values into — `AssertSqlSafe` is sqlx's explicit opt-out for that
+/// case. Any SQL the *app itself* constructs (e.g.
+/// `schema::fetch_schema`'s `information_schema` query) must still use
+/// sqlx's bound-parameter APIs for any value it splices in, rather than
+/// formatting/concatenating a query string — see #89.
+fn user_statement(
+    statement: &str,
+) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
+    sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
 }
 
 /// Counts occurrences of `needle` across every `.rs` file under `src/`.

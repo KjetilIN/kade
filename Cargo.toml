@@ -34,6 +34,7 @@ wdio-dioxus-embedded-driver = { version = "1", optional = true }
 # Linux Secret Service) for database passwords; default features select the
 # right backend per platform.
 keyring = "4.2.0"
+rig = "0.44.0"
 
 [dev-dependencies]
 # WebDriver client for the Rust e2e suite (tests/e2e_*.rs) — speaks directly
@@ -45,6 +46,9 @@ tempfile = "3"
 # Adds the runtime/macro features #[tokio::test] needs; unified with the
 # [dependencies] tokio entry above for the test build (same dependency).
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+# Exposes rig's scripted MockCompletionModel for the agent-loop unit tests;
+# unified with the [dependencies] rig entry above for the test build.
+rig = { version = "0.44.0", features = ["test-utils"] }
 
 [features]
 default = ["desktop"]

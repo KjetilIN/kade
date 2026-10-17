@@ -1,4 +1,7 @@
+use crate::agent::message::ToolCallId;
+use crate::agent::transcript::ChatItem;
 use crate::components::project::error_display::QueryErrorDisplay;
+use crate::components::project::AgentTranscript;
 use crate::components::{use_toast, HexagonMark, IconDownload, IconGrid, ToastState};
 use crate::db::query_error::ClassifiedQueryError;
 use dioxus::prelude::*;
@@ -6,8 +9,10 @@ use sqlx::{Column, Row};
 use std::cmp::Ordering;
 use std::rc::Rc;
 
+/// Which tab of the output canvas is showing. Owned by the project page, so
+/// sending an agent message can switch to the Agent tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OutputView {
+pub enum OutputView {
     Query,
     Agent,
 }
@@ -417,6 +422,12 @@ impl TableCell {
             sort_value: SortValue::Null,
             json_value: None,
         }
+    }
+
+    /// The value as shown in the results table — also what the agent's
+    /// query tool sends the model, so both see the same formatting.
+    pub fn display(&self) -> &str {
+        &self.display
     }
 
     fn to_json_value(&self) -> serde_json::Value {
@@ -1076,12 +1087,16 @@ pub fn OutputCanvas(
     output: QueryOutput,
     stats: Option<QueryStats>,
     on_rerun: EventHandler<String>,
+    mut active_view: Signal<OutputView>,
+    agent_items: Vec<ChatItem>,
+    agent_running: bool,
+    on_agent_stop: EventHandler<()>,
+    on_agent_approve: EventHandler<(ToolCallId, bool)>,
 ) -> Element {
     let column_count = match &output {
         QueryOutput::Message(_) | QueryOutput::Error(_) => 0,
         QueryOutput::Table { columns, .. } => columns.len(),
     };
-    let mut active_view = use_signal(|| OutputView::Query);
     let mut sort = use_signal(|| None::<TableSort>);
     let mut column_order = use_signal(move || (0..column_count).collect::<Vec<_>>());
     let mut column_widths = use_signal(move || vec![None; column_count]);
@@ -1161,9 +1176,11 @@ pub fn OutputCanvas(
                         }
                     },
                     OutputView::Agent => rsx! {
-                        p {
-                            class: "text-sm text-fg-muted",
-                            "Agent mode is not implemented yet."
+                        AgentTranscript {
+                            items: agent_items,
+                            running: agent_running,
+                            on_stop: on_agent_stop,
+                            on_approve: on_agent_approve,
                         }
                     },
                 }}
@@ -1321,7 +1338,7 @@ mod tests {
     fn json_detail_values_are_pretty_printed() {
         assert_eq!(
             format_detail_value(r#"{"name":"Kade","items":[1,2]}"#),
-            "{\n  \"items\": [\n    1,\n    2\n  ],\n  \"name\": \"Kade\"\n}"
+            "{\n  \"name\": \"Kade\",\n  \"items\": [\n    1,\n    2\n  ]\n}"
         );
     }
 

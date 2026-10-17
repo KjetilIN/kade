@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::agent::core::{ApiKeySource, KadeAgentProvider};
 use crate::components::dialog::SettingsShowGeneration;
 use crate::components::{
     Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
@@ -7,12 +8,14 @@ use crate::components::{
 };
 use crate::state::SettingsState;
 
+mod anthropic;
 mod appearance;
 mod editor;
 mod general;
 mod keymap;
 mod tree;
 
+use anthropic::AnthropicPage;
 use appearance::AppearancePage;
 use editor::EditorPage;
 use general::GeneralPage;
@@ -93,6 +96,15 @@ fn tree_icon(label: &str) -> Element {
     }
 }
 
+/// A provider's sidebar dot: filled once it has a key, an outline otherwise.
+const fn provider_dot_class(configured: bool) -> &'static str {
+    if configured {
+        "h-2 w-2 flex-none rounded-full bg-accent"
+    } else {
+        "h-2 w-2 flex-none rounded-full border border-fg-faint"
+    }
+}
+
 #[component]
 fn SettingsPanel(
     mut saved: Signal<SettingsState>,
@@ -111,10 +123,12 @@ fn SettingsPanel(
     let mut row_limit_text = use_signal(|| saved.read().default_row_limit.to_string());
     let mut editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
     let mut tab_width_text = use_signal(|| saved.read().tab_width.to_string());
+    let mut anthropic_key = use_signal(|| KadeAgentProvider::Anthropic.api_key_source());
 
     use_effect(move || {
         show_generation.0.read();
         save_error.set(None);
+        anthropic_key.set(KadeAgentProvider::Anthropic.api_key_source());
         let current = saved.read().clone();
         font_text.set(current.font_size.to_string());
         query_timeout_text.set(current.query_timeout_secs.to_string());
@@ -195,8 +209,12 @@ fn SettingsPanel(
                                                 class: "{row_class(page == child)} pl-[23px]",
                                                 onclick: move |_| selected.set(child),
                                                 if is_providers {
-                                                    // Not-configured outline dot; verify/auth is a follow-up.
-                                                    span { class: "h-2 w-2 flex-none rounded-full border border-fg-faint" }
+                                                    span {
+                                                        class: provider_dot_class(
+                                                            child == Page::ProviderAnthropic
+                                                                && anthropic_key() != ApiKeySource::Missing,
+                                                        ),
+                                                    }
                                                 } else {
                                                     IconSliders { class: "h-4 w-4 flex-none" }
                                                 }
@@ -224,6 +242,8 @@ fn SettingsPanel(
                         EditorPage { draft, editor_font_size_text, tab_width_text }
                     } else if page == Page::Keymap {
                         KeymapPage { draft }
+                    } else if page == Page::ProviderAnthropic {
+                        AnthropicPage { key_source: anthropic_key }
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }

@@ -4,8 +4,11 @@ pub use input::{InputModel, InputSection, InputSubmission};
 
 mod error_display;
 
+mod agent_transcript;
+use agent_transcript::AgentTranscript;
+
 mod output_canvas;
-pub use output_canvas::{OutputCanvas, QueryOutput, QueryStats};
+pub use output_canvas::{OutputCanvas, OutputView, QueryOutput, QueryStats};
 
 mod schema_tree;
 

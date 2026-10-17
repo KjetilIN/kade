@@ -6,8 +6,8 @@ pub use nav::Nav;
 
 mod project;
 pub use project::{
-    ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission, OutputCanvas, QueryOutput,
-    QueryStats, SchemaBrowser, SchemaBrowserOpen,
+    ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission, OutputCanvas, OutputView,
+    QueryOutput, QueryStats, SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;

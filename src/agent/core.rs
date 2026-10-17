@@ -1,0 +1,1029 @@
+//! `KadeAgent`: one agent whose loop Kade owns. rig is used only for the
+//! provider call (`DynModel<Completion>`), not for its built-in agent loop.
+//!
+//! A turn runs as: record the user message → ask the model → record its
+//! text and tool calls → run the calls the permission mode allows → repeat
+//! until the model answers without calling a tool. A call that needs the
+//! user's approval pauses the turn; `resolve_approval` resumes it.
+
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use rig::completion::{CompletionRequest, CompletionResponse};
+use rig::driver::DynModel;
+use rig::operation::Completion;
+use rig::providers::anthropic::Anthropic;
+
+use crate::agent::history::KadeAgentHistoryManager;
+use crate::agent::message::{KadeAgentMessage, ToolCallId};
+use crate::agent::providers::MOCK_PROVIDERS;
+use crate::agent::tools::effect::{decide, PermissionDecision, PermissionMode};
+use crate::agent::tools::executor::ToolExecutor;
+use crate::agent::tools::output::ToolOutput;
+use crate::agent::tools::tool_types::ToolType;
+use crate::state::{delete_credential, load_credential, save_credential};
+
+const DEFAULT_SYSTEM_PROMPT: &str = "You are Kade's database assistant, connected to the \
+user's Postgres database. Use read_schema to learn the tables before querying them, and \
+select_query to answer questions with real data. Prefer small, targeted queries (LIMIT, \
+aggregates). When you show SQL to the user, make it correct for Postgres. Be concise.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KadeAgentProvider {
+    Anthropic,
+}
+
+impl KadeAgentProvider {
+    /// Maps a provider name from the catalog in `providers.rs`.
+    pub fn from_catalog_name(name: &str) -> Option<Self> {
+        match name {
+            "Anthropic" => Some(Self::Anthropic),
+            _ => None,
+        }
+    }
+
+    /// Environment variable checked before the OS credential store.
+    const fn api_key_env_var(self) -> &'static str {
+        match self {
+            Self::Anthropic => "ANTHROPIC_API_KEY",
+        }
+    }
+
+    /// Credential-store id the API key is saved under.
+    pub(crate) const fn credential_id(self) -> &'static str {
+        match self {
+            Self::Anthropic => "agent-provider:anthropic",
+        }
+    }
+
+    /// The API key from the environment, else the OS credential store.
+    pub fn load_api_key(self) -> Option<String> {
+        std::env::var(self.api_key_env_var())
+            .ok()
+            .filter(|key| !key.is_empty())
+            .or_else(|| load_credential(self.credential_id()).ok())
+    }
+
+    pub fn save_api_key(self, api_key: &str) -> Result<(), String> {
+        save_credential(self.credential_id(), api_key)
+    }
+
+    pub fn delete_api_key(self) -> Result<(), String> {
+        delete_credential(self.credential_id())
+    }
+
+    /// Whether a key is saved in the OS credential store (ignoring the
+    /// environment).
+    pub fn has_stored_api_key(self) -> bool {
+        load_credential(self.credential_id()).is_ok()
+    }
+
+    /// Where the key `load_api_key` would use comes from.
+    pub fn api_key_source(self) -> ApiKeySource {
+        let env_key = std::env::var(self.api_key_env_var()).ok();
+        ApiKeySource::resolve(env_key.as_deref(), self.has_stored_api_key())
+    }
+
+    fn build_model(self, model_id: &str, api_key: String) -> DynModel<Completion> {
+        match self {
+            Self::Anthropic => Anthropic::new(api_key).completion(model_id).erase(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApiKeySource {
+    /// The provider's environment variable, which wins over a saved key.
+    Environment,
+    Keychain,
+    Missing,
+}
+
+impl ApiKeySource {
+    /// Mirrors `load_api_key`'s precedence: a non-empty environment
+    /// variable, then a saved key.
+    pub fn resolve(env_key: Option<&str>, stored: bool) -> Self {
+        if env_key.is_some_and(|key| !key.is_empty()) {
+            Self::Environment
+        } else if stored {
+            Self::Keychain
+        } else {
+            Self::Missing
+        }
+    }
+}
+
+/// Cleans up a pasted API key: surrounding whitespace is dropped, an empty
+/// key or one with whitespace inside is rejected.
+pub fn validate_api_key(input: &str) -> Result<String, &'static str> {
+    let key = input.trim();
+    if key.is_empty() {
+        Err("Paste an API key first.")
+    } else if key.contains(char::is_whitespace) {
+        Err("An API key can't contain spaces or line breaks.")
+    } else {
+        Ok(key.to_string())
+    }
+}
+
+/// Provider and model always change together, so they're one value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelSelection {
+    pub provider: KadeAgentProvider,
+    pub model_id: String,
+}
+
+impl ModelSelection {
+    /// The selection for a model id from the catalog in `providers.rs`;
+    /// `None` for an unknown id or one whose provider isn't configured.
+    pub fn for_model_id(model_id: &str) -> Option<Self> {
+        let provider = MOCK_PROVIDERS.iter().find(|provider| {
+            provider.configured && provider.models.iter().any(|model| model.id == model_id)
+        })?;
+        Some(Self {
+            provider: KadeAgentProvider::from_catalog_name(provider.name)?,
+            model_id: model_id.to_string(),
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentConfig {
+    /// Max model calls per user turn, so a looping model can't run forever.
+    pub max_iterations: usize,
+    pub system_prompt: String,
+    pub permission_mode: PermissionMode,
+    /// Budget passed to the history manager.
+    pub max_context_chars: usize,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        Self {
+            max_iterations: 10,
+            system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
+            permission_mode: PermissionMode::ReadOnly,
+            max_context_chars: 200_000,
+        }
+    }
+}
+
+/// What the loop reports to the UI while a turn runs.
+#[derive(Debug, Clone)]
+pub enum AgentEvent {
+    /// The model's full text for one step (not streamed yet).
+    AssistantText(String),
+    ToolCallStarted {
+        call_id: ToolCallId,
+        name: String,
+        args: serde_json::Value,
+    },
+    ToolCallFinished {
+        call_id: ToolCallId,
+        output: ToolOutput,
+    },
+    /// The turn is paused until `resolve_approval` is called for this call.
+    ApprovalRequired {
+        call_id: ToolCallId,
+        name: String,
+        args: serde_json::Value,
+    },
+    TurnFinished,
+    Failed(String),
+}
+
+#[derive(Debug)]
+pub enum AgentError {
+    /// No model is set up yet (no API key).
+    NoModel,
+    Provider(Box<rig::ProviderError>),
+    /// The provider reported the turn failed (e.g. a refusal).
+    Refused(String),
+    Cancelled,
+    IterationLimit(usize),
+    /// A new message was sent while tool calls still await approval.
+    AwaitingApproval,
+    UnknownApproval(ToolCallId),
+}
+
+impl fmt::Display for AgentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoModel => write!(
+                f,
+                "No Anthropic API key — add one in Settings → Providers → Anthropic."
+            ),
+            Self::Provider(error) => write!(f, "{error}"),
+            Self::Refused(message) => write!(f, "the model ended the turn: {message}"),
+            Self::Cancelled => write!(f, "cancelled"),
+            Self::IterationLimit(limit) => {
+                write!(f, "stopped after {limit} steps without a final answer")
+            }
+            Self::AwaitingApproval => write!(f, "approve or deny the pending tool calls first"),
+            Self::UnknownApproval(id) => write!(f, "no pending tool call with id {}", id.0),
+        }
+    }
+}
+
+impl std::error::Error for AgentError {}
+
+/// A tool call the model made, as the loop passes it around.
+#[derive(Debug, Clone)]
+struct PendingCall {
+    id: ToolCallId,
+    name: String,
+    args: serde_json::Value,
+}
+
+pub struct KadeAgent {
+    selection: ModelSelection,
+    api_key: Option<String>,
+    /// `None` until the selected provider has an API key.
+    model: Option<DynModel<Completion>>,
+    config: AgentConfig,
+    history: KadeAgentHistoryManager,
+    tools: ToolExecutor,
+    /// Calls paused on `AgentEvent::ApprovalRequired`.
+    awaiting_approval: Vec<PendingCall>,
+    /// Set by `cancel`; the loop checks it between steps.
+    cancelled: Arc<AtomicBool>,
+}
+
+impl KadeAgent {
+    /// Loads the provider's API key itself (see
+    /// [`KadeAgentProvider::load_api_key`]); without one, `send` fails with
+    /// `AgentError::NoModel` until `set_api_key` is called.
+    pub fn new(selection: ModelSelection, config: AgentConfig, tools: ToolExecutor) -> Self {
+        let api_key = selection.provider.load_api_key();
+        let model = api_key
+            .clone()
+            .map(|key| selection.provider.build_model(&selection.model_id, key));
+        Self {
+            selection,
+            api_key,
+            model,
+            history: KadeAgentHistoryManager::new(config.max_context_chars),
+            config,
+            tools,
+            awaiting_approval: Vec::new(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Switches provider/model — a no-op when nothing changed, so it's cheap
+    /// to call before every turn.
+    pub fn set_model(&mut self, selection: ModelSelection) {
+        if selection == self.selection {
+            return;
+        }
+        if selection.provider != self.selection.provider {
+            self.api_key = selection.provider.load_api_key();
+        }
+        self.selection = selection;
+        self.rebuild_model();
+    }
+
+    // Keys come from `refresh_api_key` in the app; kept for callers that
+    // hold a key directly (and the tests).
+    #[allow(dead_code)]
+    pub fn set_api_key(&mut self, api_key: String) {
+        self.api_key = Some(api_key);
+        self.rebuild_model();
+    }
+
+    /// Re-reads the provider's key, so one saved in Settings since the agent
+    /// was created applies to the next message.
+    pub fn refresh_api_key(&mut self) {
+        let api_key = self.selection.provider.load_api_key();
+        self.apply_api_key(api_key);
+    }
+
+    /// Uses `api_key`, rebuilding the model only when it changed. Returns
+    /// whether it did.
+    fn apply_api_key(&mut self, api_key: Option<String>) -> bool {
+        if api_key == self.api_key {
+            return false;
+        }
+        self.api_key = api_key;
+        self.rebuild_model();
+        true
+    }
+
+    /// Applies the current query timeout and row limit settings.
+    pub const fn set_tool_limits(&mut self, query_timeout: std::time::Duration, max_rows: usize) {
+        self.tools.set_limits(query_timeout, max_rows);
+    }
+
+    // No setting exposes write mode yet.
+    #[allow(dead_code)]
+    pub const fn set_permission_mode(&mut self, mode: PermissionMode) {
+        self.config.permission_mode = mode;
+    }
+
+    #[allow(dead_code)]
+    pub const fn selection(&self) -> &ModelSelection {
+        &self.selection
+    }
+
+    pub const fn history(&self) -> &KadeAgentHistoryManager {
+        &self.history
+    }
+
+    /// Stops the running turn at its next step. A model request already in
+    /// flight still finishes; its result is discarded. The app cancels
+    /// through `cancel_handle`, since a running turn holds `&mut self`.
+    #[allow(dead_code)]
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    /// A handle the UI can keep to cancel while `send` holds `&mut self`.
+    pub fn cancel_handle(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancelled)
+    }
+
+    /// Entry point for one user turn: records the message, then runs the loop.
+    pub async fn send(
+        &mut self,
+        user_text: String,
+        mut events: impl FnMut(AgentEvent),
+    ) -> Result<(), AgentError> {
+        if !self.awaiting_approval.is_empty() {
+            return Err(AgentError::AwaitingApproval);
+        }
+        if self.model.is_none() {
+            return Err(AgentError::NoModel);
+        }
+        self.cancelled.store(false, Ordering::Relaxed);
+        self.history
+            .push(KadeAgentMessage::User { text: user_text });
+        self.finish_turn(&mut events).await
+    }
+
+    /// The user's answer to an `AgentEvent::ApprovalRequired`. Runs (or
+    /// declines) the call, and resumes the turn once no calls are waiting.
+    pub async fn resolve_approval(
+        &mut self,
+        call_id: &ToolCallId,
+        approved: bool,
+        mut events: impl FnMut(AgentEvent),
+    ) -> Result<(), AgentError> {
+        let index = self
+            .awaiting_approval
+            .iter()
+            .position(|call| &call.id == call_id)
+            .ok_or_else(|| AgentError::UnknownApproval(call_id.clone()))?;
+        let call = self.awaiting_approval.remove(index);
+        self.cancelled.store(false, Ordering::Relaxed);
+
+        let output = if approved {
+            self.execute(&call, &mut events).await
+        } else {
+            ToolOutput::error("The user declined this tool call.")
+        };
+        self.record_result(call, output, &mut events);
+
+        if self.awaiting_approval.is_empty() {
+            self.finish_turn(&mut events).await
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Runs the loop and reports how the turn ended.
+    async fn finish_turn(&mut self, events: &mut impl FnMut(AgentEvent)) -> Result<(), AgentError> {
+        let result = self.run_loop(events).await;
+        if let Err(error) = &result {
+            // Every call needs a result before the next request, or the
+            // provider rejects the whole history.
+            self.close_pending_calls(&error.to_string());
+            self.history.push(KadeAgentMessage::Error {
+                message: error.to_string(),
+            });
+            events(AgentEvent::Failed(error.to_string()));
+        }
+        result
+    }
+
+    /// Calls the model, runs any requested tools, and repeats until the model
+    /// answers without tool calls or `max_iterations` is reached.
+    async fn run_loop(&mut self, events: &mut impl FnMut(AgentEvent)) -> Result<(), AgentError> {
+        for _ in 0..self.config.max_iterations {
+            self.check_cancelled()?;
+            let request = self.build_request();
+            let response = self.call_model(request).await?;
+            self.check_cancelled()?;
+
+            let calls = self.handle_response(&response, events)?;
+            if calls.is_empty() {
+                events(AgentEvent::TurnFinished);
+                return Ok(());
+            }
+
+            for call in calls {
+                self.check_cancelled()?;
+                self.dispatch_tool(call, events).await;
+            }
+            if !self.awaiting_approval.is_empty() {
+                return Ok(());
+            }
+        }
+        Err(AgentError::IterationLimit(self.config.max_iterations))
+    }
+
+    /// System prompt, model-visible history and tool definitions. History
+    /// always ends with a user message here (the prompt or tool results).
+    fn build_request(&self) -> CompletionRequest {
+        let mut history = self.history.to_request_history();
+        let prompt = history
+            .pop()
+            .unwrap_or_else(|| rig::message::Message::user(""));
+        CompletionRequest::new(prompt)
+            .messages(history)
+            .preamble(&self.config.system_prompt)
+            .tools(ToolType::ALL.map(ToolType::definition).to_vec())
+    }
+
+    async fn call_model(
+        &self,
+        request: CompletionRequest,
+    ) -> Result<CompletionResponse, AgentError> {
+        let model = self.model.as_ref().ok_or(AgentError::NoModel)?;
+        model
+            .call(request)
+            .await
+            .map_err(|error| AgentError::Provider(Box::new(error)))
+    }
+
+    /// Records the response's text and tool calls in history and returns the
+    /// tool calls to run.
+    fn handle_response(
+        &mut self,
+        response: &CompletionResponse,
+        events: &mut impl FnMut(AgentEvent),
+    ) -> Result<Vec<PendingCall>, AgentError> {
+        if let Some(message) = &response.error {
+            return Err(AgentError::Refused(message.clone()));
+        }
+
+        let text = response.text();
+        if !text.trim().is_empty() {
+            self.history
+                .push(KadeAgentMessage::AssistantText { text: text.clone() });
+            events(AgentEvent::AssistantText(text));
+        }
+
+        let calls: Vec<_> = response
+            .tool_calls()
+            .map(|call| PendingCall {
+                id: ToolCallId(call.id.wire().into_owned()),
+                name: call.function.name.to_string(),
+                args: serde_json::Value::Object(call.function.arguments.clone()),
+            })
+            .collect();
+        for call in &calls {
+            self.history.push(KadeAgentMessage::ToolCall {
+                id: call.id.clone(),
+                name: call.name.clone(),
+                args: call.args.clone(),
+            });
+        }
+        Ok(calls)
+    }
+
+    /// Checks permission for the call, then runs it, denies it, or parks it
+    /// until the user approves.
+    async fn dispatch_tool(&mut self, call: PendingCall, events: &mut impl FnMut(AgentEvent)) {
+        let Some(tool) = ToolType::from_name(&call.name) else {
+            let output = ToolOutput::error(format!("Unknown tool `{}`.", call.name));
+            self.record_result(call, output, events);
+            return;
+        };
+
+        match decide(tool.effect(), self.config.permission_mode) {
+            PermissionDecision::Allow => {
+                let output = self.execute(&call, events).await;
+                self.record_result(call, output, events);
+            }
+            PermissionDecision::Deny => {
+                let output = ToolOutput::error(
+                    "This tool can change data, which isn't allowed in read-only mode.",
+                );
+                self.record_result(call, output, events);
+            }
+            PermissionDecision::Ask => {
+                events(AgentEvent::ApprovalRequired {
+                    call_id: call.id.clone(),
+                    name: call.name.clone(),
+                    args: call.args.clone(),
+                });
+                self.awaiting_approval.push(call);
+            }
+        }
+    }
+
+    async fn execute(
+        &mut self,
+        call: &PendingCall,
+        events: &mut impl FnMut(AgentEvent),
+    ) -> ToolOutput {
+        events(AgentEvent::ToolCallStarted {
+            call_id: call.id.clone(),
+            name: call.name.clone(),
+            args: call.args.clone(),
+        });
+        match ToolType::from_name(&call.name) {
+            Some(tool) => self.tools.execute(tool, &call.args).await,
+            None => ToolOutput::error(format!("Unknown tool `{}`.", call.name)),
+        }
+    }
+
+    fn record_result(
+        &mut self,
+        call: PendingCall,
+        output: ToolOutput,
+        events: &mut impl FnMut(AgentEvent),
+    ) {
+        events(AgentEvent::ToolCallFinished {
+            call_id: call.id.clone(),
+            output: output.clone(),
+        });
+        self.history.push(KadeAgentMessage::ToolResult {
+            call_id: call.id,
+            name: call.name,
+            output,
+        });
+    }
+
+    /// Answers every call still without a result with an error saying why.
+    fn close_pending_calls(&mut self, reason: &str) {
+        let pending: Vec<_> = self
+            .history
+            .pending_tool_calls()
+            .into_iter()
+            .map(|(id, name)| (id.clone(), name.to_string()))
+            .collect();
+        for (call_id, name) in pending {
+            self.history.push(KadeAgentMessage::ToolResult {
+                call_id,
+                name,
+                output: ToolOutput::error(format!("Not run: {reason}.")),
+            });
+        }
+        self.awaiting_approval.clear();
+    }
+
+    fn check_cancelled(&self) -> Result<(), AgentError> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            Err(AgentError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn rebuild_model(&mut self) {
+        self.model = self.api_key.clone().map(|key| {
+            self.selection
+                .provider
+                .build_model(&self.selection.model_id, key)
+        });
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::time::Duration;
+
+    use rig::message::{AssistantContent, Message, ToolName, UserContent};
+    use rig::test_utils::{MockCompletionModel, MockTurn};
+    use serde_json::json;
+
+    use super::*;
+    use crate::agent::providers::MOCK_PROVIDERS;
+    use crate::db::driver::SqlDriver;
+
+    /// An agent on a scripted model. Its tools hold a driver that never
+    /// connected, so these tests only script calls that fail before the
+    /// database would be reached.
+    fn agent(model: &MockCompletionModel, config: AgentConfig) -> KadeAgent {
+        KadeAgent {
+            selection: ModelSelection {
+                provider: KadeAgentProvider::Anthropic,
+                model_id: "test-model".into(),
+            },
+            api_key: None,
+            model: Some(model.clone().erase()),
+            history: KadeAgentHistoryManager::new(config.max_context_chars),
+            config,
+            tools: ToolExecutor::new(SqlDriver::disconnected(), Duration::from_secs(1), 50),
+            awaiting_approval: Vec::new(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    async fn send(agent: &mut KadeAgent, text: &str) -> (Result<(), AgentError>, Vec<AgentEvent>) {
+        let mut events = Vec::new();
+        let result = agent.send(text.into(), |event| events.push(event)).await;
+        (result, events)
+    }
+
+    fn tool_call(id: &str, name: &str, args: serde_json::Value) -> AssistantContent {
+        AssistantContent::tool_call(id, ToolName::new(name).unwrap(), args)
+    }
+
+    /// The tool results in the last message of `request`.
+    fn last_tool_results(request: &CompletionRequest) -> Vec<&rig::message::ToolResult> {
+        let Some(Message::User { content }) = request.chat_history.last() else {
+            panic!("expected the request to end with a user turn");
+        };
+        content
+            .iter()
+            .filter_map(|part| match part {
+                UserContent::ToolResult(result) => Some(result),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_text_answer_finishes_the_turn() {
+        let model = MockCompletionModel::text("There are 3 tables.");
+        let mut agent = agent(&model, AgentConfig::default());
+
+        let (result, events) = send(&mut agent, "how many tables?").await;
+
+        assert!(result.is_ok());
+        assert!(
+            matches!(&events[..], [AgentEvent::AssistantText(text), AgentEvent::TurnFinished]
+            if text == "There are 3 tables.")
+        );
+        assert!(matches!(
+            agent.history().messages(),
+            [
+                KadeAgentMessage::User { .. },
+                KadeAgentMessage::AssistantText { .. }
+            ]
+        ));
+        assert_eq!(model.request_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_request_carries_the_system_prompt_and_tools() {
+        let model = MockCompletionModel::text("hi");
+        let mut agent = agent(&model, AgentConfig::default());
+
+        send(&mut agent, "hello").await.0.unwrap();
+
+        let request = &model.requests()[0];
+        assert_eq!(request.system_instructions(), Some(DEFAULT_SYSTEM_PROMPT));
+        assert_eq!(request.tools.len(), ToolType::ALL.len());
+        assert!(matches!(
+            request.chat_history.last(),
+            Some(Message::User { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_failed_tool_call_is_sent_back_and_the_loop_continues() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::tool_call("a", "drop_everything", json!({})),
+            MockTurn::text("That tool doesn't exist."),
+        ]);
+        let mut agent = agent(&model, AgentConfig::default());
+
+        let (result, events) = send(&mut agent, "clean up").await;
+
+        assert!(result.is_ok());
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ToolCallFinished { output, .. } if output.is_error)));
+        assert!(matches!(events.last(), Some(AgentEvent::TurnFinished)));
+
+        let requests = model.requests();
+        assert_eq!(requests.len(), 2);
+        let results = last_tool_results(&requests[1]);
+        assert_eq!(results.len(), 1);
+        assert!(results[0].is_error);
+    }
+
+    #[tokio::test]
+    async fn non_read_sql_is_refused_without_reaching_the_database() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::tool_call("a", "select_query", json!({ "sql": "DROP TABLE users" })),
+            MockTurn::text("I can't do that."),
+        ]);
+        let mut agent = agent(&model, AgentConfig::default());
+
+        let (result, events) = send(&mut agent, "drop users").await;
+
+        assert!(result.is_ok());
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ToolCallStarted { name, .. } if name == "select_query")));
+        let requests = model.requests();
+        let results = last_tool_results(&requests[1]);
+        assert!(results[0].is_error);
+    }
+
+    #[tokio::test]
+    async fn every_call_in_one_response_gets_a_result() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::from_contents([
+                tool_call("a", "unknown_one", json!({})),
+                tool_call("b", "unknown_two", json!({})),
+            ]),
+            MockTurn::text("done"),
+        ]);
+        let mut agent = agent(&model, AgentConfig::default());
+
+        send(&mut agent, "go").await.0.unwrap();
+
+        assert_eq!(last_tool_results(&model.requests()[1]).len(), 2);
+        assert!(agent.history().pending_tool_calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_iteration_limit_fails_the_turn() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::tool_call("a", "unknown", json!({})),
+            MockTurn::tool_call("b", "unknown", json!({})),
+            MockTurn::text("never reached"),
+        ]);
+        let config = AgentConfig {
+            max_iterations: 2,
+            ..AgentConfig::default()
+        };
+        let mut agent = agent(&model, config);
+
+        let (result, events) = send(&mut agent, "loop").await;
+
+        assert!(matches!(result, Err(AgentError::IterationLimit(2))));
+        assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+        assert_eq!(model.request_count(), 2);
+        assert!(agent.history().pending_tool_calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_provider_error_fails_the_turn() {
+        let model = MockCompletionModel::from_turns([MockTurn::error("overloaded")]);
+        let mut agent = agent(&model, AgentConfig::default());
+
+        let (result, events) = send(&mut agent, "hi").await;
+
+        assert!(matches!(result, Err(AgentError::Provider(_))));
+        assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
+        assert!(matches!(
+            agent.history().messages().last(),
+            Some(KadeAgentMessage::Error { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn cancelling_mid_turn_answers_the_calls_that_never_ran() {
+        let model = MockCompletionModel::from_turns([MockTurn::from_contents([
+            tool_call("a", "unknown", json!({})),
+            tool_call("b", "unknown", json!({})),
+        ])]);
+        let mut agent = agent(&model, AgentConfig::default());
+        let cancel = agent.cancel_handle();
+
+        let result = agent
+            .send("go".into(), |event| {
+                if matches!(event, AgentEvent::ToolCallFinished { .. }) {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            })
+            .await;
+
+        assert!(matches!(result, Err(AgentError::Cancelled)));
+        assert!(agent.history().pending_tool_calls().is_empty());
+        assert!(agent
+            .history()
+            .messages()
+            .iter()
+            .any(|message| matches!(message,
+            KadeAgentMessage::ToolResult { call_id, output, .. }
+                if call_id.0 == "b" && output.content.contains("cancelled"))));
+    }
+
+    #[tokio::test]
+    async fn a_new_turn_clears_an_earlier_cancel() {
+        let model = MockCompletionModel::text("hi");
+        let mut agent = agent(&model, AgentConfig::default());
+        agent.cancel();
+
+        assert!(send(&mut agent, "hello").await.0.is_ok());
+    }
+
+    #[tokio::test]
+    async fn sending_without_a_model_fails_and_records_nothing() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        agent.model = None;
+
+        let (result, _) = send(&mut agent, "hi").await;
+
+        assert!(matches!(result, Err(AgentError::NoModel)));
+        assert!(agent.history().messages().is_empty());
+    }
+
+    /// Parks one `select_query` call as if the permission check had asked
+    /// for approval — no current tool writes, so the loop can't get here
+    /// on its own yet.
+    fn park_call(agent: &mut KadeAgent) -> ToolCallId {
+        let call = PendingCall {
+            id: ToolCallId("a".into()),
+            name: "select_query".into(),
+            args: json!({ "sql": "SELECT 1" }),
+        };
+        agent
+            .history
+            .push(KadeAgentMessage::User { text: "go".into() });
+        agent.history.push(KadeAgentMessage::ToolCall {
+            id: call.id.clone(),
+            name: call.name.clone(),
+            args: call.args.clone(),
+        });
+        agent.awaiting_approval.push(call);
+        ToolCallId("a".into())
+    }
+
+    #[tokio::test]
+    async fn sending_is_blocked_while_a_call_awaits_approval() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        park_call(&mut agent);
+
+        let (result, _) = send(&mut agent, "next").await;
+
+        assert!(matches!(result, Err(AgentError::AwaitingApproval)));
+        assert_eq!(model.request_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn declining_a_call_records_it_and_resumes_the_turn() {
+        let model = MockCompletionModel::text("Okay, I won't run it.");
+        let mut agent = agent(&model, AgentConfig::default());
+        let call_id = park_call(&mut agent);
+
+        let mut events = Vec::new();
+        let result = agent
+            .resolve_approval(&call_id, false, |event| events.push(event))
+            .await;
+
+        assert!(result.is_ok());
+        assert!(agent.awaiting_approval.is_empty());
+        let requests = model.requests();
+        let results = last_tool_results(&requests[0]);
+        assert!(results[0].is_error);
+        assert!(matches!(events.last(), Some(AgentEvent::TurnFinished)));
+    }
+
+    #[tokio::test]
+    async fn resolving_an_unknown_call_fails() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+
+        let result = agent
+            .resolve_approval(&ToolCallId("missing".into()), true, |_| {})
+            .await;
+
+        assert!(matches!(result, Err(AgentError::UnknownApproval(_))));
+    }
+
+    #[test]
+    fn setting_an_api_key_builds_the_model() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        agent.model = None;
+
+        agent.set_api_key("sk-test".into());
+
+        assert!(agent.model.is_some());
+    }
+
+    #[test]
+    fn switching_model_on_the_same_provider_keeps_the_key() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        agent.set_api_key("sk-test".into());
+
+        agent.set_model(ModelSelection {
+            provider: KadeAgentProvider::Anthropic,
+            model_id: "claude-opus-5-5".into(),
+        });
+
+        assert_eq!(agent.selection().model_id, "claude-opus-5-5");
+        assert_eq!(agent.api_key.as_deref(), Some("sk-test"));
+        assert!(agent.model.is_some());
+    }
+
+    #[test]
+    fn every_configured_catalog_provider_maps_to_a_provider() {
+        for provider in MOCK_PROVIDERS.iter().filter(|provider| provider.configured) {
+            assert!(
+                KadeAgentProvider::from_catalog_name(provider.name).is_some(),
+                "{}",
+                provider.name
+            );
+        }
+        assert_eq!(KadeAgentProvider::from_catalog_name("Nope"), None);
+    }
+
+    #[test]
+    fn the_default_config_is_read_only() {
+        assert_eq!(
+            AgentConfig::default().permission_mode,
+            PermissionMode::ReadOnly
+        );
+    }
+
+    #[test]
+    fn catalog_model_ids_map_to_their_provider() {
+        let selection = ModelSelection::for_model_id(crate::agent::providers::DEFAULT_MODEL_ID);
+        assert_eq!(
+            selection,
+            Some(ModelSelection {
+                provider: KadeAgentProvider::Anthropic,
+                model_id: crate::agent::providers::DEFAULT_MODEL_ID.into(),
+            })
+        );
+    }
+
+    #[test]
+    fn unknown_or_unconfigured_model_ids_have_no_selection() {
+        assert_eq!(ModelSelection::for_model_id("gpt-5"), None);
+        assert_eq!(ModelSelection::for_model_id("OpenAI"), None);
+        assert_eq!(ModelSelection::for_model_id(""), None);
+    }
+
+    #[test]
+    fn api_keys_are_trimmed_and_checked() {
+        assert_eq!(
+            validate_api_key("  sk-ant-123\n"),
+            Ok("sk-ant-123".to_string())
+        );
+        assert!(validate_api_key("").is_err());
+        assert!(validate_api_key("   ").is_err());
+        assert!(validate_api_key("sk-ant 123").is_err());
+    }
+
+    #[test]
+    fn the_environment_wins_over_a_saved_key() {
+        assert_eq!(
+            ApiKeySource::resolve(Some("sk"), true),
+            ApiKeySource::Environment
+        );
+        assert_eq!(
+            ApiKeySource::resolve(Some("sk"), false),
+            ApiKeySource::Environment
+        );
+        assert_eq!(
+            ApiKeySource::resolve(Some(""), true),
+            ApiKeySource::Keychain
+        );
+        assert_eq!(ApiKeySource::resolve(None, true), ApiKeySource::Keychain);
+        assert_eq!(ApiKeySource::resolve(None, false), ApiKeySource::Missing);
+    }
+
+    // The only test that touches this provider's credential id, so it can't
+    // race another test over the shared fake keychain.
+    #[test]
+    fn saved_keys_round_trip_through_the_keychain() {
+        let provider = KadeAgentProvider::Anthropic;
+        provider.save_api_key("sk-ant-test").unwrap();
+        assert!(provider.has_stored_api_key());
+
+        provider.delete_api_key().unwrap();
+        assert!(!provider.has_stored_api_key());
+    }
+
+    #[test]
+    fn a_changed_key_rebuilds_the_model() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+
+        assert!(agent.apply_api_key(Some("sk-one".into())));
+        assert!(agent.model.is_some());
+        assert!(!agent.apply_api_key(Some("sk-one".into())));
+
+        assert!(agent.apply_api_key(None));
+        assert!(agent.model.is_none());
+    }
+
+    #[test]
+    fn setting_the_same_model_keeps_the_current_one() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        let before = agent.model.as_ref().unwrap().name().to_string();
+
+        agent.set_model(agent.selection().clone());
+
+        assert_eq!(agent.model.as_ref().unwrap().name(), before);
+    }
+
+    #[test]
+    fn the_missing_key_error_says_where_to_add_one() {
+        assert!(AgentError::NoModel.to_string().contains("Settings"));
+    }
+}

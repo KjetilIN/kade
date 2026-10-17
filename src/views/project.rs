@@ -2,9 +2,11 @@ use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 
+use super::agent_session::{use_agent_session, TurnSettings};
+use crate::agent::commands::parse_slash_command;
 use crate::components::{
     use_toast, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel, InputSection,
-    InputSubmission, Nav, OutputCanvas, QueryOutput, QueryStats, SchemaBrowser,
+    InputSubmission, Nav, OutputCanvas, OutputView, QueryOutput, QueryStats, SchemaBrowser,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
@@ -34,18 +36,12 @@ struct PendingExecution {
 fn handle_input(
     projects: Signal<ProjectStateManager>,
     project_id: String,
-    mut output: Signal<QueryOutput>,
-    mut stats: Signal<Option<QueryStats>>,
+    output: Signal<QueryOutput>,
+    stats: Signal<Option<QueryStats>>,
     mut pending_execution: Signal<Option<PendingExecution>>,
     input: &InputSubmission,
     settings: ExecutionSettings,
 ) {
-    if input.model == InputModel::Agent {
-        output.set(QueryOutput::message("Agent mode is not implemented yet."));
-        stats.set(None);
-        return;
-    }
-
     let statements = split_statements(&input.value);
     let flagged = statements_needing_confirmation(&statements);
     if flagged.is_empty() {
@@ -185,6 +181,8 @@ pub fn ProjectPage(id: String) -> Element {
     let schema_error = use_signal(|| None::<String>);
     let mut insert_request = use_signal(|| None::<String>);
     let mut pending_execution = use_signal(|| None::<PendingExecution>);
+    let mut output_view = use_signal(|| OutputView::Query);
+    let agent = use_agent_session();
 
     use_effect(move || {
         let project_id = project_id.clone();
@@ -299,6 +297,11 @@ pub fn ProjectPage(id: String) -> Element {
                         query: query(),
                         output: output(),
                         stats: stats(),
+                        active_view: output_view,
+                        agent_items: (agent.items)(),
+                        agent_running: (agent.running)(),
+                        on_agent_stop: move |()| agent.stop(),
+                        on_agent_approve: move |(call_id, approved)| agent.approve(call_id, approved),
                         on_rerun: move |corrected: String| {
                             query.set(corrected.clone());
                             handle_input(
@@ -323,9 +326,27 @@ pub fn ProjectPage(id: String) -> Element {
                     insert_request,
                     schema,
                     on_submit: move |input: InputSubmission| {
-                        if input.model == InputModel::Sql {
-                            query.set(input.value.clone());
+                        if input.model == InputModel::Agent {
+                            // Slash commands (e.g. `/model`) are handled by the
+                            // composer itself, never sent to the agent.
+                            if parse_slash_command(&input.value).is_none() {
+                                output_view.set(OutputView::Agent);
+                                let settings = settings.read();
+                                agent.send(
+                                    projects,
+                                    &project_id_for_input,
+                                    input.value,
+                                    &TurnSettings {
+                                        model_id: settings.selected_model.clone(),
+                                        query_timeout: settings.query_timeout(),
+                                        max_rows: settings.default_row_limit as usize,
+                                    },
+                                );
+                            }
+                            return;
                         }
+                        query.set(input.value.clone());
+                        output_view.set(OutputView::Query);
                         handle_input(
                             projects,
                             project_id_for_input.clone(),

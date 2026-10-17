@@ -25,6 +25,10 @@ pub async fn launch(port: u16, home: &Path) -> (AppProcess, Client) {
     let child = Command::new(&bin)
         .env("HOME", home)
         .env("WDIO_EMBEDDED_PORT", port.to_string())
+        // Keep runs away from a developer's real setup: no agent API key from
+        // the shell, and credentials in a keychain service of their own.
+        .env_remove("ANTHROPIC_API_KEY")
+        .env("KADE_CREDENTIAL_SERVICE", "kade-e2e")
         .spawn()
         .unwrap_or_else(|e| panic!("failed to launch {bin}: {e}"));
 

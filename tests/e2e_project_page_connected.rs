@@ -315,7 +315,7 @@ async fn project_page_connected_database() {
         "expected a classified undefined-relation error, got: {output_text}"
     );
 
-    eprintln!("== shows the \"agent mode not implemented\" message for the agent model ==");
+    eprintln!("== sends an agent message and asks for an API key when none is set ==");
     ensure_expanded(&client).await;
     dom::find(&client, Locator::Css(r#"button[aria-label="Agent mode"]"#))
         .await
@@ -336,13 +336,18 @@ async fn project_page_connected_database() {
         .await
         .unwrap();
 
-    let output_text = dom::wait_for_text(&client, output_area, |t| {
-        t.contains("Agent mode is not implemented yet.")
-    })
-    .await;
+    // The launcher strips ANTHROPIC_API_KEY and isolates the keychain, so the
+    // turn stops before reaching a model.
+    let transcript = Locator::Css("#agent-transcript");
+    let transcript_text =
+        dom::wait_for_text(&client, transcript, |t| t.contains("No Anthropic API key")).await;
     assert!(
-        output_text.contains("Agent mode is not implemented yet."),
-        "expected agent-mode-not-implemented message, got: {output_text}"
+        transcript_text.contains("does this work?"),
+        "expected the user's message in the transcript, got: {transcript_text}"
+    );
+    assert!(
+        transcript_text.contains("Settings → Providers → Anthropic"),
+        "expected the missing-key message to point at Settings, got: {transcript_text}"
     );
 
     // Agent mode clears its text and collapses on submit; restore SQL mode
