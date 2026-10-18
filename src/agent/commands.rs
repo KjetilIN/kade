@@ -1,25 +1,28 @@
-//! Slash commands typed into the agent composer (e.g. `/model`).
+//! Slash commands typed into the agent composer (e.g. `/model`, `/clear`).
 
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlashCommand {
     Model,
+    Clear,
 }
 
 impl SlashCommand {
-    pub const ALL: [Self; 1] = [Self::Model];
+    pub const ALL: [Self; 2] = [Self::Model, Self::Clear];
 
     /// The name typed after the `/`.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Model => "model",
+            Self::Clear => "clear",
         }
     }
 
     pub const fn description(self) -> &'static str {
         match self {
             Self::Model => "Switch model",
+            Self::Clear => "Clear the conversation",
         }
     }
 }
@@ -27,16 +30,18 @@ impl SlashCommand {
 /// What the composer should do in response to a recognized slash command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandOutcome {
+    /// Opens as soon as the command is typed, so typing continues it.
     OpenModelPicker,
+    /// Runs when the command is sent: empties the transcript and the
+    /// agent's history, so the next message starts with no context.
+    ClearConversation,
 }
 
-/// Kade's handling for slash commands. A stub for now: every command is
-/// purely UI-driven (handled by the composer), so this only maps a command
-/// to the UI action it triggers. Once the agent runtime exists, commands
-/// that need it get dispatched from here.
+/// Maps a command to the action it triggers.
 pub const fn handle(command: SlashCommand) -> CommandOutcome {
     match command {
         SlashCommand::Model => CommandOutcome::OpenModelPicker,
+        SlashCommand::Clear => CommandOutcome::ClearConversation,
     }
 }
 
@@ -106,6 +111,14 @@ mod tests {
         ] {
             assert_eq!(parse_slash_command(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn clear_command_clears_the_conversation() {
+        let parsed = parse_slash_command("/clear").expect("expected a command");
+        assert_eq!(parsed.command, SlashCommand::Clear);
+        assert_eq!(handle(parsed.command), CommandOutcome::ClearConversation);
+        assert_eq!(parse_slash_command("/clearall"), None);
     }
 
     #[test]

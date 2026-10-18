@@ -7,6 +7,8 @@ pub struct SurfaceTokens {
     pub surface: String,
     pub border: String,
     pub backdrop: String,
+    /// The user's message bubble in the agent conversation.
+    pub user_bubble: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +17,9 @@ pub struct ForegroundTokens {
     pub fg: String,
     pub fg_muted: String,
     pub fg_faint: String,
+    /// Inline `code` inside agent replies — a lighter tint than the
+    /// accent so it reads on the code pill.
+    pub code_inline: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +28,9 @@ pub struct StatusTokens {
     pub success_border: String,
     pub error: String,
     pub error_border: String,
+    /// Error-colored text, readable on the background (the fill `error`
+    /// is tuned for dots and icons).
+    pub error_text: String,
 }
 
 /// Mirrors the `--color-syntax-*` tokens added for SQL syntax highlighting
@@ -84,18 +92,21 @@ impl Theme {
                     surface: "#1E1C16".to_string(),
                     border: "#332F24".to_string(),
                     backdrop: "#0A0906".to_string(),
+                    user_bubble: "#2B2821".to_string(),
                 },
                 foreground: ForegroundTokens {
                     foreground: "#dde6df".to_string(),
                     fg: "#EDE8DD".to_string(),
                     fg_muted: "#B3AC9B".to_string(),
                     fg_faint: "#726C5C".to_string(),
+                    code_inline: "#F2D9A8".to_string(),
                 },
                 status: StatusTokens {
                     success: "#7FA876".to_string(),
                     success_border: "#3B4E35".to_string(),
                     error: "#C9634A".to_string(),
                     error_border: "#6B3A2C".to_string(),
+                    error_text: "#D98268".to_string(),
                 },
                 syntax: SyntaxTokens {
                     keyword: "#E8A33D".to_string(),
@@ -128,18 +139,21 @@ impl Theme {
                     surface: "#FFFEFA".to_string(),
                     border: "#928A7B".to_string(),
                     backdrop: "#201D16".to_string(),
+                    user_bubble: "#EDE8DC".to_string(),
                 },
                 foreground: ForegroundTokens {
                     foreground: "#28261F".to_string(),
                     fg: "#28261F".to_string(),
                     fg_muted: "#625D52".to_string(),
                     fg_faint: "#6D675B".to_string(),
+                    code_inline: "#7A4A0C".to_string(),
                 },
                 status: StatusTokens {
                     success: "#3F6B39".to_string(),
                     success_border: "#71886A".to_string(),
                     error: "#A33E2C".to_string(),
                     error_border: "#A67568".to_string(),
+                    error_text: "#9A3B2A".to_string(),
                 },
                 syntax: SyntaxTokens {
                     keyword: "#A85D00".to_string(),
@@ -170,8 +184,9 @@ impl Theme {
              --color-fg: {}; --color-fg-muted: {}; --color-fg-faint: {}; \
              --color-accent: {accent}; --color-accent-border: {}; \
              --color-success: {}; --color-success-border: {}; \
-             --color-error: {}; --color-error-border: {}; --color-steel: {}; \
-             --color-backdrop: {}; --color-syntax-keyword: {}; \
+             --color-error: {}; --color-error-border: {}; --color-error-text: {}; \
+             --color-steel: {}; --color-backdrop: {}; --color-user-bubble: {}; \
+             --color-code-inline: {}; --color-syntax-keyword: {}; \
              --color-syntax-identifier: {}; --color-syntax-string: {}; \
              --color-syntax-number: {}; --color-syntax-operator: {}; \
              --color-syntax-comment: {};",
@@ -188,8 +203,11 @@ impl Theme {
             tokens.status.success_border,
             tokens.status.error,
             tokens.status.error_border,
+            tokens.status.error_text,
             tokens.steel,
             tokens.surface.backdrop,
+            tokens.surface.user_bubble,
+            tokens.foreground.code_inline,
             tokens.syntax.keyword,
             tokens.syntax.identifier,
             tokens.syntax.string,
@@ -225,14 +243,17 @@ mod tests {
             &tokens.surface.surface,
             &tokens.surface.border,
             &tokens.surface.backdrop,
+            &tokens.surface.user_bubble,
             &tokens.foreground.foreground,
             &tokens.foreground.fg,
             &tokens.foreground.fg_muted,
             &tokens.foreground.fg_faint,
+            &tokens.foreground.code_inline,
             &tokens.status.success,
             &tokens.status.success_border,
             &tokens.status.error,
             &tokens.status.error_border,
+            &tokens.status.error_text,
             &tokens.syntax.keyword,
             &tokens.syntax.identifier,
             &tokens.syntax.string,
@@ -274,6 +295,9 @@ mod tests {
         assert_eq!(theme.tokens.font.mono, "Space Mono");
         assert_eq!(theme.tokens.accent.border, "#4A4432");
         assert_eq!(theme.tokens.steel, "#5B8AA6");
+        assert_eq!(theme.tokens.status.error_text, "#D98268");
+        assert_eq!(theme.tokens.surface.user_bubble, "#2B2821");
+        assert_eq!(theme.tokens.foreground.code_inline, "#F2D9A8");
     }
 
     #[test]
@@ -310,6 +334,8 @@ mod tests {
             theme.tokens.foreground.fg_faint.as_str(),
             theme.tokens.status.success.as_str(),
             theme.tokens.status.error.as_str(),
+            theme.tokens.status.error_text.as_str(),
+            theme.tokens.foreground.code_inline.as_str(),
             theme.tokens.syntax.keyword.as_str(),
             theme.tokens.syntax.identifier.as_str(),
             theme.tokens.syntax.string.as_str(),

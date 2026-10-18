@@ -1,6 +1,11 @@
-//! Agent-side building blocks. There's no agent runtime or real provider
-//! integration yet — this holds the slash-command parsing and the mock
-//! provider/model catalog the composer's UI is built against ahead of them.
+//! Agent-side building blocks: slash-command parsing, the provider/model
+//! catalog, the agent runtime built on rig, and the transcript the agent
+//! panel renders.
 
 pub mod commands;
+pub mod core;
+pub mod history;
+pub mod message;
 pub mod providers;
+pub mod tools;
+pub mod transcript;

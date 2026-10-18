@@ -1,18 +1,23 @@
 use dioxus::prelude::*;
 
-use crate::components::dialog::SettingsShowGeneration;
+use crate::agent::core::{ApiKeySource, KadeAgentProvider};
+use crate::components::dialog::{
+    AnthropicKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
+};
 use crate::components::{
     Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
     IconKeyboard, IconList, IconPlug, IconSearch, IconSliders, IconSun,
 };
 use crate::state::SettingsState;
 
+mod anthropic;
 mod appearance;
 mod editor;
 mod general;
 mod keymap;
 mod tree;
 
+use anthropic::AnthropicPage;
 use appearance::AppearancePage;
 use editor::EditorPage;
 use general::GeneralPage;
@@ -37,6 +42,8 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 pub fn SettingsWindowRoot(
     saved: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
+    anthropic_key: AnthropicKeyStatus,
+    target: SettingsTargetRequest,
 ) -> Element {
     rsx! {
         // The real theme comes from `main.css`/`tailwind.css` below, but
@@ -72,7 +79,7 @@ pub fn SettingsWindowRoot(
         document::Link { rel: "stylesheet", href: TAILWIND_CSS }
         div {
             style: "display: contents; {saved.read().root_style()}",
-            SettingsPanel { saved, show_generation }
+            SettingsPanel { saved, show_generation, anthropic_key, target }
         }
     }
 }
@@ -93,11 +100,24 @@ fn tree_icon(label: &str) -> Element {
     }
 }
 
+/// A provider's sidebar dot: filled once it has a key, an outline otherwise.
+const fn provider_dot_class(configured: bool) -> &'static str {
+    if configured {
+        "h-2 w-2 flex-none rounded-full bg-accent"
+    } else {
+        "h-2 w-2 flex-none rounded-full border border-fg-faint"
+    }
+}
+
 #[component]
 fn SettingsPanel(
     mut saved: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
+    anthropic_key: AnthropicKeyStatus,
+    target: SettingsTargetRequest,
 ) -> Element {
+    let mut anthropic_key = anthropic_key.0;
+    let mut target = target.0;
     let mut save_error = use_signal(|| None::<String>);
 
     // In-memory edits; only written to `saved` and disk on Save. The window
@@ -111,10 +131,26 @@ fn SettingsPanel(
     let mut row_limit_text = use_signal(|| saved.read().default_row_limit.to_string());
     let mut editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
     let mut tab_width_text = use_signal(|| saved.read().tab_width.to_string());
+    let mut selected = use_signal(|| Page::General);
+    let mut providers_open = use_signal(|| true);
+    let mut agent_open = use_signal(|| false);
 
     use_effect(move || {
         show_generation.0.read();
         save_error.set(None);
+        anthropic_key.set(KadeAgentProvider::Anthropic.api_key_source());
+        // `peek`: only a reopen should apply a target, not setting one.
+        let requested = *target.peek();
+        if requested == Some(SettingsTarget::AnthropicKey) {
+            target.set(None);
+            selected.set(Page::ProviderAnthropic);
+            providers_open.set(true);
+            // After the page has rendered its input.
+            spawn(async {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                document::eval("document.getElementById('anthropic-api-key')?.focus()");
+            });
+        }
         let current = saved.read().clone();
         font_text.set(current.font_size.to_string());
         query_timeout_text.set(current.query_timeout_secs.to_string());
@@ -123,10 +159,6 @@ fn SettingsPanel(
         tab_width_text.set(current.tab_width.to_string());
         draft.set(current);
     });
-
-    let mut selected = use_signal(|| Page::General);
-    let mut providers_open = use_signal(|| true);
-    let mut agent_open = use_signal(|| false);
 
     let page = selected();
     let has_hotkey_conflicts = !draft.read().hotkeys.conflicts().is_empty();
@@ -195,8 +227,12 @@ fn SettingsPanel(
                                                 class: "{row_class(page == child)} pl-[23px]",
                                                 onclick: move |_| selected.set(child),
                                                 if is_providers {
-                                                    // Not-configured outline dot; verify/auth is a follow-up.
-                                                    span { class: "h-2 w-2 flex-none rounded-full border border-fg-faint" }
+                                                    span {
+                                                        class: provider_dot_class(
+                                                            child == Page::ProviderAnthropic
+                                                                && anthropic_key() != ApiKeySource::Missing,
+                                                        ),
+                                                    }
                                                 } else {
                                                     IconSliders { class: "h-4 w-4 flex-none" }
                                                 }
@@ -224,6 +260,8 @@ fn SettingsPanel(
                         EditorPage { draft, editor_font_size_text, tab_width_text }
                     } else if page == Page::Keymap {
                         KeymapPage { draft }
+                    } else if page == Page::ProviderAnthropic {
+                        AnthropicPage { key_source: anthropic_key }
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }

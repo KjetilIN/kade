@@ -1,12 +1,16 @@
 use dioxus::prelude::*;
 
 use crate::components::{
-    modifier_label, HexagonMark, IconArrowUp, IconChevronDown, IconChevronUp, IconCodeBrackets,
+    modifier_label, Button, ButtonVariant, HexagonMark, IconArrowUp, IconChevronDown,
+    IconChevronUp, IconCodeBrackets, IconStop, Spinner,
 };
 use std::time::Duration;
 
 use super::model_picker::{focus_input_at_end, ModelPicker, SlashCommandText, AGENT_INPUT_ID};
+use super::notice_banner::notice_icon;
 use crate::agent::commands::{self, is_command, parse_slash_command, CommandOutcome, SlashCommand};
+use crate::agent::message::NoticeTier;
+use crate::agent::transcript::TurnState;
 use crate::components::{use_toast, ModelPickerRequest};
 use crate::db::schema::SchemaSnapshot;
 use crate::sql::autocomplete;
@@ -31,6 +35,104 @@ pub enum InputModel {
     Sql,
     Agent,
 }
+
+/// Why the agent input can't take a message right now. SQL mode is never
+/// locked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AgentLock {
+    #[default]
+    Open,
+    /// A turn is running; `action` is what it's doing.
+    Working {
+        action: String,
+    },
+    AwaitingApproval,
+    /// There's no API key, so a message could only fail.
+    MissingKey,
+}
+
+impl AgentLock {
+    pub fn new(state: &TurnState, key_missing: bool) -> Self {
+        match state {
+            TurnState::Running { action } => Self::Working {
+                action: action.clone(),
+            },
+            TurnState::AwaitingApproval => Self::AwaitingApproval,
+            TurnState::Idle | TurnState::Failed if key_missing => Self::MissingKey,
+            TurnState::Idle | TurnState::Failed => Self::Open,
+        }
+    }
+}
+
+const MISSING_KEY_MESSAGE: &str = "No Anthropic API key yet — add one to use Agent mode.";
+
+const fn lock_message(lock: &AgentLock) -> &'static str {
+    match lock {
+        AgentLock::Working { .. } => {
+            "Agent is working — new messages are disabled until it finishes"
+        }
+        AgentLock::AwaitingApproval => "Waiting on your approval above",
+        AgentLock::MissingKey => MISSING_KEY_MESSAGE,
+        AgentLock::Open => "",
+    }
+}
+
+/// What replaces the agent input while it's locked. `compact` is the
+/// minimized pill's one-line version.
+fn render_agent_lock(
+    lock: &AgentLock,
+    compact: bool,
+    on_open_settings: EventHandler<()>,
+) -> Element {
+    let message = lock_message(lock);
+    match lock {
+        AgentLock::Open => rsx! {},
+        AgentLock::MissingKey => rsx! {
+            div {
+                id: "agent-missing-key",
+                role: "alert",
+                class: if compact { "flex min-w-0 flex-1 items-center gap-2 text-xs text-fg" } else { "flex items-center gap-2.5 rounded-lg border border-error-border px-3 py-2 text-[13px] text-fg" },
+                {notice_icon(NoticeTier::Alert)}
+                span { class: "min-w-0 flex-1 truncate", "{message}" }
+                Button {
+                    variant: ButtonVariant::Primary,
+                    button_type: "button",
+                    disabled: false,
+                    small: true,
+                    onclick: move |_| on_open_settings.call(()),
+                    "Open Settings"
+                }
+            }
+        },
+        AgentLock::Working { action } => rsx! {
+            div {
+                id: "agent-working",
+                role: "status",
+                class: if compact { "flex min-w-0 flex-1 items-center gap-2 text-xs" } else { "flex items-center gap-2.5 pr-9" },
+                Spinner { class: "h-3.5 w-3.5" }
+                if compact {
+                    span { class: "animate-shimmer truncate", "{action}" }
+                } else {
+                    div { class: "flex min-w-0 flex-col",
+                        span { class: "animate-shimmer w-fit text-[13px]", "{action}" }
+                        span { class: "truncate text-xs text-fg-faint", "{message}" }
+                    }
+                }
+            }
+        },
+        AgentLock::AwaitingApproval => rsx! {
+            div {
+                id: "agent-awaiting-approval",
+                role: "status",
+                class: if compact { "flex min-w-0 flex-1 items-center gap-2 text-xs text-fg-muted" } else { "flex items-center gap-2.5 py-1 text-[13px] text-fg-muted" },
+                span { class: "h-2 w-2 flex-none rounded-full bg-accent" }
+                span { class: "truncate", "{message}" }
+            }
+        },
+    }
+}
+
+const STOP_BUTTON_CLASS: &str = "flex items-center justify-center rounded-[6px] border border-accent-border text-error-text transition hover:bg-fg/5";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSubmission {
@@ -145,7 +247,14 @@ pub fn InputSection(
     on_submit: Option<EventHandler<InputSubmission>>,
     insert_request: Signal<Option<String>>,
     schema: Option<SchemaSnapshot>,
+    /// Applies in Agent mode only.
+    #[props(default)]
+    agent_lock: AgentLock,
+    on_agent_stop: Option<EventHandler<()>>,
+    on_open_settings: Option<EventHandler<()>>,
 ) -> Element {
+    let on_agent_stop = on_agent_stop.unwrap_or_default();
+    let on_open_settings = on_open_settings.unwrap_or_default();
     let mut input_value = use_signal(String::new);
     let mut model = use_signal(|| InputModel::Sql);
     let mut scroll_top = use_signal(|| 0.0_f64);
@@ -175,6 +284,8 @@ pub fn InputSection(
         if let Some(parsed) = parse_slash_command(text) {
             match commands::handle(parsed.command) {
                 CommandOutcome::OpenModelPicker => open_model_picker(),
+                // Runs on submit instead (see the project page), not while typing.
+                CommandOutcome::ClearConversation => {}
             }
         }
     };
@@ -247,6 +358,8 @@ pub fn InputSection(
     let tab_spaces = " ".repeat(usize::from(settings.read().tab_width));
     let selected_model = settings.read().selected_model.clone();
     let has_command = parse_slash_command(&input_value()).is_some();
+    let locked = model() == InputModel::Agent && agent_lock != AgentLock::Open;
+    let working = model() == InputModel::Agent && matches!(agent_lock, AgentLock::Working { .. });
     let suggestions = if suggestions_dismissed() {
         Vec::new()
     } else {
@@ -266,7 +379,10 @@ pub fn InputSection(
             class: "flex flex-shrink-0 flex-col border-t border-border bg-surface p-3",
             onsubmit: move |event| {
                 event.prevent_default();
-                submit_current_input(input_value, is_expanded, model(), on_submit);
+                // Blocked, not queued: nothing is sent while the agent is locked.
+                if !locked {
+                    submit_current_input(input_value, is_expanded, model(), on_submit);
+                }
             },
             if is_expanded() {
                 div {
@@ -426,6 +542,8 @@ pub fn InputSection(
                                 }
                             }
                         }
+                    } else if locked {
+                        {render_agent_lock(&agent_lock, false, on_open_settings)}
                     } else {
                         div {
                             class: "relative font-sans text-sm",
@@ -465,11 +583,21 @@ pub fn InputSection(
                             }
                         }
                     }
-                    button {
-                        r#type: "submit",
-                        aria_label: "Run query",
-                        class: "absolute bottom-[11px] right-[11px] flex h-7 w-7 items-center justify-center rounded-full bg-accent text-bg transition hover:opacity-90",
-                        IconArrowUp { class: "h-3.5 w-3.5" }
+                    if working {
+                        button {
+                            r#type: "button",
+                            aria_label: "Stop agent",
+                            class: "absolute bottom-[11px] right-[11px] h-7 w-7 {STOP_BUTTON_CLASS}",
+                            onclick: move |_| on_agent_stop.call(()),
+                            IconStop { class: "h-3 w-3" }
+                        }
+                    } else if !locked {
+                        button {
+                            r#type: "submit",
+                            aria_label: "Run query",
+                            class: "absolute bottom-[11px] right-[11px] flex h-7 w-7 items-center justify-center rounded-full bg-accent text-bg transition hover:opacity-90",
+                            IconArrowUp { class: "h-3.5 w-3.5" }
+                        }
                     }
                 }
             } else {
@@ -540,6 +668,8 @@ pub fn InputSection(
                                 },
                             }
                         }
+                    } else if locked {
+                        {render_agent_lock(&agent_lock, true, on_open_settings)}
                     } else {
                         div {
                             class: "relative min-w-0 flex-1 font-mono text-xs",
@@ -583,14 +713,22 @@ pub fn InputSection(
                             }
                         }
                     }
-                    if has_text {
+                    if working {
+                        button {
+                            r#type: "button",
+                            aria_label: "Stop agent",
+                            class: "h-[26px] w-[26px] flex-shrink-0 {STOP_BUTTON_CLASS}",
+                            onclick: move |_| on_agent_stop.call(()),
+                            IconStop { class: "h-3 w-3" }
+                        }
+                    } else if has_text && !locked {
                         button {
                             r#type: "submit",
                             aria_label: "Run query",
                             class: "flex h-[26px] w-[26px] flex-shrink-0 items-center justify-center rounded-full bg-accent text-bg transition hover:opacity-90",
                             IconArrowUp { class: "h-3 w-3" }
                         }
-                    } else {
+                    } else if !locked {
                         span {
                             class: "flex-shrink-0 rounded-[4px] border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-fg-faint",
                             "{modifier}E"
@@ -612,6 +750,33 @@ pub fn InputSection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_lock_follows_the_turn_and_the_key() {
+        let running = TurnState::Running {
+            action: "Running read_schema…".into(),
+        };
+        assert_eq!(
+            AgentLock::new(&running, true),
+            AgentLock::Working {
+                action: "Running read_schema…".into()
+            }
+        );
+        assert_eq!(
+            AgentLock::new(&TurnState::AwaitingApproval, false),
+            AgentLock::AwaitingApproval
+        );
+        assert_eq!(
+            AgentLock::new(&TurnState::Idle, true),
+            AgentLock::MissingKey
+        );
+        assert_eq!(
+            AgentLock::new(&TurnState::Failed, true),
+            AgentLock::MissingKey
+        );
+        assert_eq!(AgentLock::new(&TurnState::Idle, false), AgentLock::Open);
+        assert_eq!(AgentLock::new(&TurnState::Failed, false), AgentLock::Open);
+    }
 
     #[test]
     fn overflow_threshold_allows_exactly_the_limit() {

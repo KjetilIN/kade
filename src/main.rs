@@ -13,10 +13,12 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 
+use agent::core::KadeAgentProvider;
 use components::{
-    use_dialog, DialogHost, DialogKind, DialogState, ModelPickerRequest, RefreshSchemaRequest,
-    RenameTarget, SchemaBrowserOpen, SettingsShowGeneration, SettingsWindowHandle,
-    SettingsWindowRoot, SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
+    use_dialog, AnthropicKeyStatus, DialogHost, DialogKind, DialogState, ModelPickerRequest,
+    OpenSettingsRequest, RefreshSchemaRequest, RenameTarget, SchemaBrowserOpen,
+    SettingsShowGeneration, SettingsTargetRequest, SettingsWindowHandle, SettingsWindowRoot,
+    SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
 };
 use menu::{build_menu, use_menu_events};
 use state::{HotkeyBindings, HotkeyCommand, ProjectStateManager, SettingsState};
@@ -71,6 +73,8 @@ const WINDOW_BACKGROUND: (u8, u8, u8, u8) = (0x10, 0x16, 0x13, 0xff);
 async fn create_settings_window(
     settings: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
+    anthropic_key: AnthropicKeyStatus,
+    target: SettingsTargetRequest,
 ) -> dioxus::desktop::DesktopContext {
     let window = WindowBuilder::new()
         .with_title("Kade Settings")
@@ -92,6 +96,8 @@ async fn create_settings_window(
         SettingsWindowRootProps {
             saved: settings,
             show_generation,
+            anthropic_key,
+            target,
         },
     );
     dioxus::desktop::window().new_window(dom, config).await
@@ -137,6 +143,11 @@ fn App() -> Element {
     });
     let window_handle = use_context_provider(|| SettingsWindowHandle(Signal::new(None)));
     let show_generation = use_context_provider(|| SettingsShowGeneration(Signal::new(0_u64)));
+    let anthropic_key = use_context_provider(|| {
+        AnthropicKeyStatus(Signal::new(KadeAgentProvider::Anthropic.api_key_source()))
+    });
+    let settings_target = use_context_provider(|| SettingsTargetRequest(Signal::new(None)));
+    use_context_provider(|| OpenSettingsRequest(Signal::new(0_u64)));
 
     // Pre-create the Settings window hidden, right away, rather than on the
     // user's first `CmdOrCtrl+,` — creating a *new* native webview always
@@ -159,7 +170,13 @@ fn App() -> Element {
         use_effect(move || {
             let mut window_handle = window_handle;
             spawn(async move {
-                let context = create_settings_window(settings, show_generation).await;
+                let context = create_settings_window(
+                    settings,
+                    show_generation,
+                    anthropic_key,
+                    settings_target,
+                )
+                .await;
                 window_handle.0.set(Some(context));
             });
         });
@@ -195,6 +212,9 @@ fn AppLayout() -> Element {
     let root_style = settings.read().root_style();
     let mut refresh_schema_request = use_context::<RefreshSchemaRequest>().0;
     let mut model_picker_request = use_context::<ModelPickerRequest>().0;
+    let anthropic_key = use_context::<AnthropicKeyStatus>();
+    let settings_target = use_context::<SettingsTargetRequest>();
+    let open_settings_request = use_context::<OpenSettingsRequest>().0;
 
     // In release builds the Settings window already exists (created once,
     // hidden, at app startup — see `App`), so this just reveals/focuses it.
@@ -218,13 +238,28 @@ fn AppLayout() -> Element {
 
         let mut window_handle = window_handle;
         spawn(async move {
-            let context =
-                create_settings_window(settings, SettingsShowGeneration(show_generation)).await;
+            let context = create_settings_window(
+                settings,
+                SettingsShowGeneration(show_generation),
+                anthropic_key,
+                settings_target,
+            )
+            .await;
             context.set_visible(true);
             context.set_focus();
             window_handle.0.set(Some(context));
         });
     };
+
+    // "Open Settings" buttons elsewhere bump this (after setting a target).
+    let mut last_open_settings_request = use_signal(|| *open_settings_request.peek());
+    use_effect(move || {
+        let request = open_settings_request();
+        if request != *last_open_settings_request.peek() {
+            last_open_settings_request.set(request);
+            reveal_or_spawn_settings_window();
+        }
+    });
 
     let dialog_open = *dialog.0.read() != DialogKind::None;
     let backdrop_class = if dialog_open {

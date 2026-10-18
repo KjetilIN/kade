@@ -1,13 +1,19 @@
+use crate::agent::message::{NoticeAction, ToolCallId};
+use crate::agent::transcript::{ChatItem, TurnState};
 use crate::components::project::error_display::QueryErrorDisplay;
-use crate::components::{use_toast, HexagonMark, IconDownload, IconGrid, ToastState};
+use crate::components::project::AgentTranscript;
+use crate::components::{use_toast, HexagonMark, IconDownload, IconGrid, Spinner, ToastState};
 use crate::db::query_error::ClassifiedQueryError;
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::rc::Rc;
 
+/// Which tab of the output canvas is showing. Owned by the project page, so
+/// sending an agent message can switch to the Agent tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OutputView {
+pub enum OutputView {
     Query,
     Agent,
 }
@@ -419,6 +425,12 @@ impl TableCell {
         }
     }
 
+    /// The value as shown in the results table — also what the agent's
+    /// query tool sends the model, so both see the same formatting.
+    pub fn display(&self) -> &str {
+        &self.display
+    }
+
     fn to_json_value(&self) -> serde_json::Value {
         if let Some(value) = &self.json_value {
             return value.clone();
@@ -733,6 +745,42 @@ const fn sort_value_label(value: &SortValue) -> &str {
         SortValue::Integer(_) | SortValue::Float(_) => "number",
         SortValue::Boolean(_) => "boolean",
         SortValue::Text(_) => "text",
+    }
+}
+
+/// The marker on the Agent tab while the Query tab is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentTabMarker {
+    Error,
+    NeedsApproval,
+    Running,
+    Unread,
+}
+
+/// `unseen` is set when a turn ends while the Query tab is showing. The
+/// turn states are exclusive, so at most one marker shows.
+const fn agent_tab_marker(state: &TurnState, unseen: bool) -> Option<AgentTabMarker> {
+    match state {
+        TurnState::Running { .. } => Some(AgentTabMarker::Running),
+        TurnState::AwaitingApproval => Some(AgentTabMarker::NeedsApproval),
+        TurnState::Failed if unseen => Some(AgentTabMarker::Error),
+        TurnState::Idle if unseen => Some(AgentTabMarker::Unread),
+        TurnState::Failed | TurnState::Idle => None,
+    }
+}
+
+fn render_agent_tab_marker(marker: Option<AgentTabMarker>) -> Element {
+    match marker {
+        Some(AgentTabMarker::Running) => rsx! {
+            Spinner { class: "h-[11px] w-[11px]" }
+        },
+        Some(AgentTabMarker::NeedsApproval | AgentTabMarker::Unread) => rsx! {
+            span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
+        },
+        Some(AgentTabMarker::Error) => rsx! {
+            span { class: "h-1.5 w-1.5 rounded-full bg-error" }
+        },
+        None => rsx! {},
     }
 }
 
@@ -1076,12 +1124,28 @@ pub fn OutputCanvas(
     output: QueryOutput,
     stats: Option<QueryStats>,
     on_rerun: EventHandler<String>,
+    mut active_view: Signal<OutputView>,
+    agent_items: Vec<ChatItem>,
+    agent_running: bool,
+    agent_state: TurnState,
+    /// A turn ended while the Query tab was showing.
+    agent_unseen: bool,
+    agent_open_runs: Signal<HashSet<String>>,
+    on_agent_approve: EventHandler<(ToolCallId, bool)>,
+    on_agent_notice_action: EventHandler<NoticeAction>,
+    /// Shows the Agent tab and scrolls to the call waiting for approval.
+    on_show_approval: EventHandler<()>,
 ) -> Element {
+    let marker = if active_view() == OutputView::Query {
+        agent_tab_marker(&agent_state, agent_unseen)
+    } else {
+        None
+    };
+    let awaiting_approval = agent_state == TurnState::AwaitingApproval;
     let column_count = match &output {
         QueryOutput::Message(_) | QueryOutput::Error(_) => 0,
         QueryOutput::Table { columns, .. } => columns.len(),
     };
-    let mut active_view = use_signal(|| OutputView::Query);
     let mut sort = use_signal(|| None::<TableSort>);
     let mut column_order = use_signal(move || (0..column_count).collect::<Vec<_>>());
     let mut column_widths = use_signal(move || vec![None; column_count]);
@@ -1139,6 +1203,22 @@ pub fn OutputCanvas(
                     onclick: move |_| active_view.set(OutputView::Agent),
                     HexagonMark { class: "h-3.5 w-3.5" }
                     "Agent"
+                    {render_agent_tab_marker(marker)}
+                }
+            }
+            if awaiting_approval {
+                div {
+                    id: "agent-approval-bar",
+                    role: "status",
+                    class: "flex flex-shrink-0 items-center gap-2 border-b border-accent-border bg-surface px-4 py-1.5 text-xs text-fg",
+                    span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
+                    span { class: "flex-1", "Agent is waiting for your approval" }
+                    button {
+                        r#type: "button",
+                        class: "text-accent transition hover:underline",
+                        onclick: move |_| on_show_approval.call(()),
+                        "Show"
+                    }
                 }
             }
             div {
@@ -1161,9 +1241,12 @@ pub fn OutputCanvas(
                         }
                     },
                     OutputView::Agent => rsx! {
-                        p {
-                            class: "text-sm text-fg-muted",
-                            "Agent mode is not implemented yet."
+                        AgentTranscript {
+                            items: agent_items,
+                            running: agent_running,
+                            open_runs: agent_open_runs,
+                            on_approve: on_agent_approve,
+                            on_notice_action: on_agent_notice_action,
                         }
                     },
                 }}
@@ -1177,6 +1260,31 @@ pub fn OutputCanvas(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_tab_marker_follows_the_turn() {
+        let running = TurnState::Running {
+            action: "Thinking…".into(),
+        };
+        assert_eq!(
+            agent_tab_marker(&running, false),
+            Some(AgentTabMarker::Running)
+        );
+        assert_eq!(
+            agent_tab_marker(&TurnState::AwaitingApproval, false),
+            Some(AgentTabMarker::NeedsApproval)
+        );
+        assert_eq!(
+            agent_tab_marker(&TurnState::Failed, true),
+            Some(AgentTabMarker::Error)
+        );
+        assert_eq!(
+            agent_tab_marker(&TurnState::Idle, true),
+            Some(AgentTabMarker::Unread)
+        );
+        assert_eq!(agent_tab_marker(&TurnState::Idle, false), None);
+        assert_eq!(agent_tab_marker(&TurnState::Failed, false), None);
+    }
 
     #[test]
     fn format_optional_none_is_null() {
@@ -1321,7 +1429,7 @@ mod tests {
     fn json_detail_values_are_pretty_printed() {
         assert_eq!(
             format_detail_value(r#"{"name":"Kade","items":[1,2]}"#),
-            "{\n  \"items\": [\n    1,\n    2\n  ],\n  \"name\": \"Kade\"\n}"
+            "{\n  \"name\": \"Kade\",\n  \"items\": [\n    1,\n    2\n  ]\n}"
         );
     }
 

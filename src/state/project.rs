@@ -50,6 +50,13 @@ impl ProjectState {
         self.driver.username()
     }
 
+    /// The project's database driver — cheap to clone, and a clone taken
+    /// after connecting shares the connection pool (the agent's tools use
+    /// one).
+    pub const fn driver(&self) -> &SqlDriver {
+        &self.driver
+    }
+
     /// See `db::driver::ConnectionInfo::ensure_credential_stored`. Called
     /// before every save so a password that's still only in memory (new,
     /// or whose earlier credential-store save failed) gets another chance
@@ -257,6 +264,14 @@ mod tests {
 
     fn project(id: &str, name: &str) -> ProjectState {
         serde_json::from_str(&project_json(id, name)).unwrap()
+    }
+
+    #[test]
+    fn driver_is_the_projects_own_connection() {
+        let project = project("a", "Alpha");
+        assert_eq!(project.driver().database_name(), "db");
+        assert_eq!(project.driver().username(), "u");
+        assert!(!project.driver().is_connected());
     }
 
     #[test]

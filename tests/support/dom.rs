@@ -218,19 +218,37 @@ pub async fn attr(client: &Client, locator: Locator<'_>, name: &str) -> Option<S
 
 /// `await $(locator).setValue(text)` — clears then types, matching
 /// `WebdriverIO`'s `setValue` (fantoccini's own `send_keys` only appends).
+/// Retries the whole find-clear-type sequence if the element goes stale
+/// (same rationale as `click`).
 pub async fn set_value(client: &Client, locator: Locator<'_>, text: &str) {
-    let el = find(client, locator).await;
-    el.clear().await.expect("failed to clear element");
-    el.send_keys(text).await.expect("failed to send keys");
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let el = find(client, locator).await;
+        let result = match el.clear().await {
+            Ok(()) => el.send_keys(text).await,
+            Err(e) => Err(e),
+        };
+        match result {
+            Ok(()) => return,
+            Err(e) if e.is_stale_element_reference() && Instant::now() < deadline => {}
+            Err(e) => panic!("set_value failed: {e}"),
+        }
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 /// Waits for the element, then reads its text — the `toHaveText` base case.
+/// Retries if the element goes stale in between.
 pub async fn text_of(client: &Client, locator: Locator<'_>) -> String {
-    find(client, locator)
-        .await
-        .text()
-        .await
-        .expect("failed to read element text")
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        match find(client, locator).await.text().await {
+            Ok(text) => return text,
+            Err(e) if e.is_stale_element_reference() && Instant::now() < deadline => {}
+            Err(e) => panic!("failed to read element text: {e}"),
+        }
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 /// Polls up to 10s for `pred` to hold on the element's text — `WebdriverIO`'s

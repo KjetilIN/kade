@@ -1,95 +1,101 @@
+<div align="center">
+
+<img src="assets/icons/128x128@2x.png" alt="kade logo" width="96" />
+
 # kade
 
-`kade` is a Rust-based SQL client that is meant to be customizable and include AI-powered features.
+**A minimal, AI-assisted SQL client for Postgres — written in Rust.**
 
-## Setup
+Ask questions about your data in plain language, or write SQL yourself, in one fast desktop app.
 
-1. Install Rust (stable): https://rustup.rs/
-2. Install Dioxus CLI:
-   ```bash
-   cargo install dioxus-cli
-   ```
+[![CI](https://github.com/KjetilIN/kade/actions/workflows/ci.yml/badge.svg)](https://github.com/KjetilIN/kade/actions/workflows/ci.yml)
+![Rust](https://img.shields.io/badge/Rust-stable-orange?logo=rust)
+![Dioxus](https://img.shields.io/badge/Dioxus-0.7-blue)
+![Postgres](https://img.shields.io/badge/Postgres-supported-336791?logo=postgresql&logoColor=white)
 
-## Run locally
+</div>
 
-From the project root:
+<p align="center">
+  <img src="docs/screenshots/agent-tool-run.png" alt="The agent reading the schema and querying the database to find the most bought product" width="49%" />
+  &nbsp;
+  <img src="docs/screenshots/agent-analysis.png" alt="The agent's answer: a Markdown analysis with sales and review tables" width="49%" />
+</p>
 
-```bash
-dx serve --platform desktop
-```
+<p align="center"><sub>Left: the agent reads the schema and runs read-only queries, step by step. Right: its answer, with tables, once the steps collapse.</sub></p>
 
-## Build
+## 🎬 Demo
 
-```bash
-cargo build
-```
+<!-- GitHub never autoplays video, so the demo is a GIF of the MP4 at 1.5x speed. -->
 
-## Test
+<p align="center">
+  <a href="docs/demos/demo-advanced-query.mp4">
+    <img src="docs/demos/demo-advanced-query.gif" alt="Demo: the agent working through a cohort retention analysis, one tool call at a time" width="85%" />
+  </a>
+</p>
 
-```bash
-cargo test
-```
+<p align="center"><sub>The agent working through a multi-step cohort retention analysis (1.5× speed). <a href="docs/demos/demo-advanced-query.mp4">Watch the full-quality video (55 s)</a>.</sub></p>
 
-## Data storage
+## ✨ Key features
 
-Each project's non-sensitive metadata (name, host, port, username, database)
-is stored at `~/.kade/projects/<id>/project.json`. Database passwords are
-stored separately, in the OS-native credential store — macOS Keychain,
-Windows Credential Manager, or the Linux Secret Service — under the service
-name `kade`, keyed by the project's id. `project.json` holds only a
-`credential_id` referencing that entry, never the password itself.
+### 🤖 Database agent
+- **Ask in plain language.** The agent reads your schema, writes SQL, runs it, and answers with real data.
+- **Read-only by design.** Queries run in a Postgres `READ ONLY` transaction that is always rolled back, and only read statements are allowed.
+- **See every step.** Each tool call shows its SQL and output. When the turn ends, the steps collapse to `N steps` above the answer.
+- **Rich answers.** Replies render as Markdown, with tables and SQL highlighted like the editor.
+- **Stay in control.** Stop a turn at any time, switch models with `/model`, and start over with `/clear`.
+- **Clear errors.** Rate limits, overload, network problems and invalid keys get plain explanations, with a shortcut to Settings where it helps.
 
-If no credential store is available on a machine (e.g. a headless Linux
-environment with no Secret Service running), `kade` falls back to keeping
-the password in `project.json` rather than losing it, and logs a warning to
-stderr; it retries moving the password to the credential store on every
-subsequent save.
+### 🧑‍💻 SQL editor
+- Syntax highlighting, autocomplete for tables and columns, and inline parse errors as you type.
+- Asks for confirmation before running statements that change or drop data.
+- Errors are classified (e.g. *undefined relation*) and shown next to the failing statement.
 
-Deleting a project should also delete its credential-store entry (tracked
-alongside the delete-project feature, #9); until that lands, deleting a
-project's folder can leave an orphaned credential behind under its old id.
+### 📊 Results & schema
+- A results table with sorting, resizable and reorderable columns, paging, and cell details.
+- Export to CSV or JSON, or copy cells, rows and whole tables.
+- A schema browser with tables, columns and approximate row counts. Click a name to insert it.
 
-## Local database
+### 🎨 Made to fit you
+- Dark and light themes, with a choice of accent colours.
+- Editor font size, tab width, query timeout and row limit are all configurable.
+- A rebindable keymap: `⌘N` new project, `⌘O` open project, `⌘R` refresh schema, `⌘M` switch model, `⌘,` Settings.
 
-A disposable local Postgres instance, seeded with a realistic fake e-commerce
-dataset, is available for testing SQL queries against.
+### 🔒 Secure by default
+- Database passwords and API keys live in the OS credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service), never in plain config files.
 
-### How it works
+## 🚀 Getting started
 
-- `docker/docker-compose.yml` runs a single `postgres:16-alpine` container
-  with a named volume for its data.
-- `docker/init/*.sql` are standard Postgres init scripts, mounted into
-  `/docker-entrypoint-initdb.d`. Postgres runs them in alphabetical order,
-  but **only the first time the container starts against an empty volume.**
-  In order: `01_schema.sql` creates the ~10-table e-commerce schema
-  (customers, addresses, categories, products, suppliers, orders,
-  order_items, payments, shipments, product_reviews); `02_generator_pools.sql`
-  loads reusable sample-value pools (names, streets, cities, price ranges,
-  review phrases, tracking prefixes) into a temporary `_gen` schema;
-  `03`-`10` seed the business tables in FK-dependency order using pure SQL
-  (arrays + `random()`, no external generator tooling) with tens of
-  thousands of rows on the larger tables; `99_cleanup.sql` drops the `_gen`
-  schema so only the clean business schema remains.
+1. Install [Rust](https://rustup.rs/) and the Dioxus CLI: `cargo install dioxus-cli`.
+2. Clone the repo and run `dx serve --platform desktop`.
+3. *(Optional)* Start the sample database: `docker compose -f docker/docker-compose.yml up -d` (see [Local database](docs/local-database.md)).
+4. Add an Anthropic API key in **Settings → Providers → Anthropic**, or set `ANTHROPIC_API_KEY`.
+5. Create a project, switch the composer to **Agent** mode, and ask a question.
 
-### Run it
+## 🛠️ Development
 
-```bash
-docker compose -f docker/docker-compose.yml up -d
-```
+| Task | Command |
+| --- | --- |
+| Run the app | `dx serve --platform desktop` |
+| Build | `cargo build` |
+| Unit tests | `cargo test` |
+| Lint | `cargo clippy --all-targets --all-features -- -D warnings` |
+| Format | `cargo fmt` |
+| End-to-end tests | `./scripts/run-e2e.sh` |
 
-Connect with host `localhost`, port `5432`, user `kade`, password
-`kade_dev_password`, database `kade` (e.g. `psql -h localhost -U kade -d kade`).
-If port `5432` is already in use locally, override it: `POSTGRES_PORT=5433 docker compose -f docker/docker-compose.yml up -d`.
+Unit tests never need a model or an API key; some e2e tests need the [sample database](docs/local-database.md) running.
 
-To wipe and reseed from scratch (e.g. after editing an init script):
+**Built with:** [Dioxus](https://dioxuslabs.com/) (desktop UI), [sqlx](https://github.com/launchbadge/sqlx) (Postgres), [rig](https://github.com/0xPlaygrounds/rig) (LLM providers), [Tailwind CSS](https://tailwindcss.com/) and [keyring](https://github.com/hwchen/keyring-rs) (credential storage).
 
-```bash
-docker compose -f docker/docker-compose.yml down -v
-docker compose -f docker/docker-compose.yml up -d
-```
+## 📚 Documentation
 
-To stop it without deleting the data:
+- [Local database](docs/local-database.md): the bundled sample Postgres and how to reset it.
+- [Data storage](docs/data-storage.md): where projects, settings and credentials are kept.
+- [Contributing guide](CONTRIBUTING.md): how to propose changes.
 
-```bash
-docker compose -f docker/docker-compose.yml down
-```
+## 🤝 Contributing
+
+Issues and pull requests are welcome. Run `cargo fmt`, `cargo clippy` and `cargo test` before opening a PR, and see [CONTRIBUTING.md](CONTRIBUTING.md) for the details.
+
+## 📄 License
+
+MIT — see [LICENSE](LICENSE).

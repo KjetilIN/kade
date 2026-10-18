@@ -315,7 +315,7 @@ async fn project_page_connected_database() {
         "expected a classified undefined-relation error, got: {output_text}"
     );
 
-    eprintln!("== shows the \"agent mode not implemented\" message for the agent model ==");
+    eprintln!("== agent mode without an API key offers Settings instead of an input ==");
     ensure_expanded(&client).await;
     dom::find(&client, Locator::Css(r#"button[aria-label="Agent mode"]"#))
         .await
@@ -323,30 +323,22 @@ async fn project_page_connected_database() {
         .await
         .unwrap();
 
-    dom::set_value(
-        &client,
-        Locator::Css(r#"input[placeholder="Ask a follow-up…"]"#),
-        "does this work?",
-    )
-    .await;
-    let run_xpath = locator::aria("Run query");
-    dom::find(&client, Locator::XPath(&run_xpath))
-        .await
-        .click()
-        .await
-        .unwrap();
-
-    let output_text = dom::wait_for_text(&client, output_area, |t| {
-        t.contains("Agent mode is not implemented yet.")
-    })
-    .await;
+    // The launcher strips ANTHROPIC_API_KEY and isolates the keychain, so
+    // there's no key: the composer shows why instead of an input that
+    // could only fail.
+    let missing_key = Locator::Css("#agent-missing-key");
+    let missing_key_text =
+        dom::wait_for_text(&client, missing_key, |t| t.contains("No Anthropic API key")).await;
     assert!(
-        output_text.contains("Agent mode is not implemented yet."),
-        "expected agent-mode-not-implemented message, got: {output_text}"
+        missing_key_text.contains("Open Settings"),
+        "expected an Open Settings button, got: {missing_key_text}"
+    );
+    assert!(
+        dom::not_exists(&client, Locator::Css("#agent-input")).await,
+        "the agent input should be replaced while there's no key"
     );
 
-    // Agent mode clears its text and collapses on submit; restore SQL mode
-    // so later steps see the editor (not the Agent input) once re-expanded.
+    // Restore SQL mode so later steps see the editor once re-expanded.
     dom::find(&client, Locator::Css(r#"button[aria-label="SQL mode"]"#))
         .await
         .click()

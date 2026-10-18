@@ -2,9 +2,15 @@ use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 
+use super::agent_session::{use_agent_session, TurnSettings};
+use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
+use crate::agent::core::ApiKeySource;
+use crate::agent::message::NoticeAction;
 use crate::components::{
-    use_toast, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel, InputSection,
-    InputSubmission, Nav, OutputCanvas, QueryOutput, QueryStats, SchemaBrowser,
+    tool_row_id, use_toast, AgentLock, AnthropicKeyStatus, ConfirmUnsafeQueryDialog,
+    DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
+    OutputCanvas, OutputView, QueryOutput, QueryStats, SchemaBrowser, SettingsTarget,
+    SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
@@ -34,18 +40,12 @@ struct PendingExecution {
 fn handle_input(
     projects: Signal<ProjectStateManager>,
     project_id: String,
-    mut output: Signal<QueryOutput>,
-    mut stats: Signal<Option<QueryStats>>,
+    output: Signal<QueryOutput>,
+    stats: Signal<Option<QueryStats>>,
     mut pending_execution: Signal<Option<PendingExecution>>,
     input: &InputSubmission,
     settings: ExecutionSettings,
 ) {
-    if input.model == InputModel::Agent {
-        output.set(QueryOutput::message("Agent mode is not implemented yet."));
-        stats.set(None);
-        return;
-    }
-
     let statements = split_statements(&input.value);
     let flagged = statements_needing_confirmation(&statements);
     if flagged.is_empty() {
@@ -185,6 +185,39 @@ pub fn ProjectPage(id: String) -> Element {
     let schema_error = use_signal(|| None::<String>);
     let mut insert_request = use_signal(|| None::<String>);
     let mut pending_execution = use_signal(|| None::<PendingExecution>);
+    let mut output_view = use_signal(|| OutputView::Query);
+    let agent = use_agent_session();
+    let anthropic_key = use_context::<AnthropicKeyStatus>().0;
+    let mut settings_target = use_context::<SettingsTargetRequest>().0;
+    let mut open_settings_request = use_context::<OpenSettingsRequest>().0;
+
+    // Looking at the Agent tab counts as having seen the latest turn.
+    use_effect(move || {
+        let mut unseen = agent.unseen;
+        if output_view() == OutputView::Agent && unseen() {
+            unseen.set(false);
+        }
+    });
+
+    let mut open_anthropic_settings = move || {
+        settings_target.set(Some(SettingsTarget::AnthropicKey));
+        open_settings_request.with_mut(|request| *request = request.wrapping_add(1));
+    };
+    let mut show_approval = move || {
+        output_view.set(OutputView::Agent);
+        if let Some(call_id) = agent.awaiting_approval() {
+            let id = tool_row_id(&call_id);
+            spawn(async move {
+                // After the Agent tab has rendered the row.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                document::eval(&format!(
+                    "document.getElementById({id:?})?.scrollIntoView({{block:'center'}})"
+                ));
+            });
+        }
+    };
+    let agent_state = agent.turn_state();
+    let agent_lock = AgentLock::new(&agent_state, anthropic_key() == ApiKeySource::Missing);
 
     use_effect(move || {
         let project_id = project_id.clone();
@@ -299,6 +332,17 @@ pub fn ProjectPage(id: String) -> Element {
                         query: query(),
                         output: output(),
                         stats: stats(),
+                        active_view: output_view,
+                        agent_items: (agent.items)(),
+                        agent_running: (agent.running)(),
+                        agent_state,
+                        agent_unseen: (agent.unseen)(),
+                        agent_open_runs: agent.open_runs,
+                        on_agent_approve: move |(call_id, approved)| agent.approve(call_id, approved),
+                        on_agent_notice_action: move |action| match action {
+                            NoticeAction::OpenAnthropicSettings => open_anthropic_settings(),
+                        },
+                        on_show_approval: move |()| show_approval(),
                         on_rerun: move |corrected: String| {
                             query.set(corrected.clone());
                             handle_input(
@@ -322,10 +366,38 @@ pub fn ProjectPage(id: String) -> Element {
                 InputSection {
                     insert_request,
                     schema,
+                    agent_lock,
+                    on_agent_stop: move |()| agent.stop(),
+                    on_open_settings: move |()| open_anthropic_settings(),
                     on_submit: move |input: InputSubmission| {
-                        if input.model == InputModel::Sql {
-                            query.set(input.value.clone());
+                        if input.model == InputModel::Agent {
+                            // Slash commands are never sent to the agent: `/model`
+                            // is handled by the composer as it's typed, `/clear` here.
+                            if let Some(parsed) = parse_slash_command(&input.value) {
+                                if commands::handle(parsed.command)
+                                    == CommandOutcome::ClearConversation
+                                {
+                                    output_view.set(OutputView::Agent);
+                                    agent.clear();
+                                }
+                            } else {
+                                output_view.set(OutputView::Agent);
+                                let settings = settings.read();
+                                agent.send(
+                                    projects,
+                                    &project_id_for_input,
+                                    input.value,
+                                    &TurnSettings {
+                                        model_id: settings.selected_model.clone(),
+                                        query_timeout: settings.query_timeout(),
+                                        max_rows: settings.default_row_limit as usize,
+                                    },
+                                );
+                            }
+                            return;
                         }
+                        query.set(input.value.clone());
+                        output_view.set(OutputView::Query);
                         handle_input(
                             projects,
                             project_id_for_input.clone(),
