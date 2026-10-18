@@ -21,7 +21,10 @@
     --color-success-border: #3B4E35;
     --color-error: #C9634A;
     --color-error-border: #6B3A2C;
+    --color-error-text: #D98268;
     --color-steel: #5B8AA6;
+    --color-user-bubble: #2B2821; /* agent conversation: the user's bubble */
+    --color-code-inline: #F2D9A8; /* agent replies: inline `code` text */
     --color-backdrop: #0A0906; /* rgb(10,9,6) — modal overlay base, used as bg-backdrop/72 */
 
     /* SQL syntax highlighting (query input, #41) — dedicated tokens rather
@@ -67,5 +70,44 @@
     }
     .animate-toast-out {
         animation: toast-out 200ms var(--default-transition-timing-function) both;
+    }
+
+    /* Agent status line: a highlight sweeping across muted text. */
+    @keyframes shimmer {
+        from {
+            background-position: 100% 0;
+        }
+        to {
+            background-position: -100% 0;
+        }
+    }
+    .animate-shimmer {
+        background-image: linear-gradient(
+            90deg,
+            var(--color-fg-faint) 0%,
+            var(--color-fg-faint) 40%,
+            var(--color-fg) 50%,
+            var(--color-fg-faint) 60%,
+            var(--color-fg-faint) 100%
+        );
+        background-size: 200% 100%;
+        background-clip: text;
+        -webkit-background-clip: text;
+        color: transparent;
+        animation: shimmer 2.1s linear infinite;
+    }
+
+    /* Settings feedback: stays readable, then fades over its last second. */
+    @keyframes fade-out {
+        0%,
+        70% {
+            opacity: 1;
+        }
+        100% {
+            opacity: 0;
+        }
+    }
+    .animate-fade-out {
+        animation: fade-out 3s linear both;
     }
 }

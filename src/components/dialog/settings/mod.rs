@@ -1,7 +1,9 @@
 use dioxus::prelude::*;
 
 use crate::agent::core::{ApiKeySource, KadeAgentProvider};
-use crate::components::dialog::SettingsShowGeneration;
+use crate::components::dialog::{
+    AnthropicKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
+};
 use crate::components::{
     Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
     IconKeyboard, IconList, IconPlug, IconSearch, IconSliders, IconSun,
@@ -40,6 +42,8 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 pub fn SettingsWindowRoot(
     saved: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
+    anthropic_key: AnthropicKeyStatus,
+    target: SettingsTargetRequest,
 ) -> Element {
     rsx! {
         // The real theme comes from `main.css`/`tailwind.css` below, but
@@ -75,7 +79,7 @@ pub fn SettingsWindowRoot(
         document::Link { rel: "stylesheet", href: TAILWIND_CSS }
         div {
             style: "display: contents; {saved.read().root_style()}",
-            SettingsPanel { saved, show_generation }
+            SettingsPanel { saved, show_generation, anthropic_key, target }
         }
     }
 }
@@ -109,7 +113,11 @@ const fn provider_dot_class(configured: bool) -> &'static str {
 fn SettingsPanel(
     mut saved: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
+    anthropic_key: AnthropicKeyStatus,
+    target: SettingsTargetRequest,
 ) -> Element {
+    let mut anthropic_key = anthropic_key.0;
+    let mut target = target.0;
     let mut save_error = use_signal(|| None::<String>);
 
     // In-memory edits; only written to `saved` and disk on Save. The window
@@ -123,12 +131,26 @@ fn SettingsPanel(
     let mut row_limit_text = use_signal(|| saved.read().default_row_limit.to_string());
     let mut editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
     let mut tab_width_text = use_signal(|| saved.read().tab_width.to_string());
-    let mut anthropic_key = use_signal(|| KadeAgentProvider::Anthropic.api_key_source());
+    let mut selected = use_signal(|| Page::General);
+    let mut providers_open = use_signal(|| true);
+    let mut agent_open = use_signal(|| false);
 
     use_effect(move || {
         show_generation.0.read();
         save_error.set(None);
         anthropic_key.set(KadeAgentProvider::Anthropic.api_key_source());
+        // `peek`: only a reopen should apply a target, not setting one.
+        let requested = *target.peek();
+        if requested == Some(SettingsTarget::AnthropicKey) {
+            target.set(None);
+            selected.set(Page::ProviderAnthropic);
+            providers_open.set(true);
+            // After the page has rendered its input.
+            spawn(async {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                document::eval("document.getElementById('anthropic-api-key')?.focus()");
+            });
+        }
         let current = saved.read().clone();
         font_text.set(current.font_size.to_string());
         query_timeout_text.set(current.query_timeout_secs.to_string());
@@ -137,10 +159,6 @@ fn SettingsPanel(
         tab_width_text.set(current.tab_width.to_string());
         draft.set(current);
     });
-
-    let mut selected = use_signal(|| Page::General);
-    let mut providers_open = use_signal(|| true);
-    let mut agent_open = use_signal(|| false);
 
     let page = selected();
     let has_hotkey_conflicts = !draft.read().hotkeys.conflicts().is_empty();

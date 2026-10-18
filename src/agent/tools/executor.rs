@@ -47,7 +47,7 @@ impl ToolExecutor {
         match tool {
             ToolType::SelectQuery => match args.get("sql").and_then(serde_json::Value::as_str) {
                 Some(sql) => self.select_query(sql).await,
-                None => ToolOutput::error("Missing required string argument `sql`."),
+                None => ToolOutput::error("This call is missing its `sql` argument."),
             },
             ToolType::ReadSchema => {
                 let table = args.get("table").and_then(serde_json::Value::as_str);
@@ -59,14 +59,14 @@ impl ToolExecutor {
     async fn select_query(&mut self, sql: &str) -> ToolOutput {
         let statements = split_statements(sql);
         let [statement] = statements.as_slice() else {
-            return ToolOutput::error(format!(
-                "Send exactly one SQL statement per call (got {}).",
-                statements.len()
-            ));
+            return ToolOutput::error(match statements.len() {
+                0 => "This call didn't include a SQL statement.".to_string(),
+                count => format!("This call included {count} SQL statements — send one at a time."),
+            });
         };
         if classify_sql(statement) != ToolEffect::ReadOnly {
             return ToolOutput::error(
-                "Only read-only statements (SELECT, WITH, EXPLAIN, SHOW, TABLE, VALUES) can run here.",
+                "Only read-only statements are allowed here (SELECT, WITH, EXPLAIN, SHOW, TABLE, VALUES).",
             );
         }
 
@@ -87,7 +87,7 @@ impl ToolExecutor {
     async fn read_schema(&mut self, table: Option<&str>) -> ToolOutput {
         let snapshot = match self.driver.fetch_schema().await {
             Ok(snapshot) => snapshot,
-            Err(error) => return ToolOutput::error(format!("Failed to read the schema: {error}")),
+            Err(error) => return ToolOutput::error(format!("Couldn't read the schema: {error}")),
         };
         let tables = snapshot.schemas.iter().flat_map(|schema| {
             schema
@@ -105,7 +105,7 @@ impl ToolExecutor {
                 let _ = writeln!(text, "{schema}.{}{rows}", table.name);
             }
             if text.is_empty() {
-                text.push_str("No tables are visible to the connected role.");
+                text.push_str("The connected role can't see any tables.");
             }
             return ToolOutput::ok(text, false);
         };
@@ -118,7 +118,7 @@ impl ToolExecutor {
             .collect();
         if matches.is_empty() {
             return ToolOutput::error(format!(
-                "No table named `{wanted}`. Call read_schema with no arguments to list tables."
+                "There's no table named `{wanted}`. Run read_schema with no arguments to see what's available."
             ));
         }
         let text = matches
@@ -273,7 +273,7 @@ mod tests {
             )
             .await;
         assert!(output.is_error);
-        assert!(output.content.contains("got 2"));
+        assert!(output.content.contains("included 2 SQL statements"));
     }
 
     #[tokio::test]
@@ -282,7 +282,7 @@ mod tests {
             .execute(ToolType::SelectQuery, &json!({ "sql": "  -- nothing\n" }))
             .await;
         assert!(output.is_error);
-        assert!(output.content.contains("got 0"));
+        assert!(output.content.contains("didn't include a SQL statement"));
     }
 
     #[tokio::test]

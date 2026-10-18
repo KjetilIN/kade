@@ -50,7 +50,14 @@ async fn value_of(client: &Client, selector: &str) -> String {
 #[tokio::test(flavor = "current_thread")]
 async fn model_picker() {
     let home = fixtures::seeded_home();
-    let (_app, client) = process::launch(PORT, home.path()).await;
+    // The agent input only shows once there's a key. This placeholder is
+    // never sent anywhere: the test only types slash commands.
+    let (_app, client) = process::launch_with_env(
+        PORT,
+        home.path(),
+        &[("ANTHROPIC_API_KEY", "sk-ant-e2e-placeholder")],
+    )
+    .await;
 
     dom::click(
         &client,

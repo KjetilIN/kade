@@ -6,14 +6,15 @@ pub use nav::Nav;
 
 mod project;
 pub use project::{
-    ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission, OutputCanvas, OutputView,
-    QueryOutput, QueryStats, SchemaBrowser, SchemaBrowserOpen,
+    tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission,
+    OutputCanvas, OutputView, QueryOutput, QueryStats, SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;
 pub use dialog::{
-    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, ModelPickerRequest,
-    RefreshSchemaRequest, RenameTarget, SettingsShowGeneration, SettingsWindowHandle,
+    use_dialog, AnthropicKeyStatus, DeleteProjectDialog, DialogHost, DialogKind, DialogState,
+    ModelPickerRequest, OpenSettingsRequest, RefreshSchemaRequest, RenameTarget,
+    SettingsShowGeneration, SettingsTarget, SettingsTargetRequest, SettingsWindowHandle,
     SettingsWindowRoot, SettingsWindowRootProps,
 };
 
@@ -26,7 +27,7 @@ pub use icons::{
     HexagonMark, IconArrowUp, IconCheck, IconChevron, IconChevronDown, IconChevronUp,
     IconCodeBrackets, IconDatabase, IconDownload, IconErrorCircle, IconEyeOff, IconEyeOpen,
     IconFolder, IconGrid, IconKeyboard, IconList, IconPencil, IconPlug, IconPlus, IconRefresh,
-    IconSearch, IconSliders, IconSun, IconWarningTriangle,
+    IconSearch, IconSliders, IconStop, IconSun, IconWarningTriangle, IconX, Spinner,
 };
 
 mod ui;

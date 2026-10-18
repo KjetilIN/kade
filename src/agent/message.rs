@@ -13,6 +13,63 @@ pub struct MessageId(pub u64);
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ToolCallId(pub String);
 
+/// How much a notice should stand out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeTier {
+    /// A real failure: the turn didn't complete.
+    Alert,
+    /// A recoverable limit or conflict.
+    Notice,
+    /// User-initiated; nothing went wrong.
+    Soft,
+}
+
+/// Something the user can do about a notice, offered as a button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeAction {
+    OpenAnthropicSettings,
+}
+
+/// Why a turn ended early, as the UI shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentNotice {
+    pub tier: NoticeTier,
+    pub message: String,
+    pub action: Option<NoticeAction>,
+}
+
+impl AgentNotice {
+    pub fn alert(message: impl Into<String>) -> Self {
+        Self {
+            tier: NoticeTier::Alert,
+            message: message.into(),
+            action: None,
+        }
+    }
+
+    pub fn notice(message: impl Into<String>) -> Self {
+        Self {
+            tier: NoticeTier::Notice,
+            message: message.into(),
+            action: None,
+        }
+    }
+
+    pub fn soft(message: impl Into<String>) -> Self {
+        Self {
+            tier: NoticeTier::Soft,
+            message: message.into(),
+            action: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_action(mut self, action: NoticeAction) -> Self {
+        self.action = Some(action);
+        self
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum KadeAgentMessage {
     User {
@@ -34,7 +91,7 @@ pub enum KadeAgentMessage {
     },
     /// Shown in the UI only; never sent to the model.
     Error {
-        message: String,
+        notice: AgentNotice,
     },
 }
 
@@ -81,8 +138,21 @@ mod tests {
     #[test]
     fn ui_only_errors_take_no_context() {
         let error = KadeAgentMessage::Error {
-            message: "something went wrong".into(),
+            notice: AgentNotice::alert("something went wrong"),
         };
         assert_eq!(error.context_chars(), 0);
+    }
+
+    #[test]
+    fn notice_constructors_set_the_tier() {
+        assert_eq!(AgentNotice::alert("a").tier, NoticeTier::Alert);
+        assert_eq!(AgentNotice::notice("b").tier, NoticeTier::Notice);
+        let soft = AgentNotice::soft("c");
+        assert_eq!(soft.tier, NoticeTier::Soft);
+        assert_eq!(soft.action, None);
+        assert_eq!(
+            soft.with_action(NoticeAction::OpenAnthropicSettings).action,
+            Some(NoticeAction::OpenAnthropicSettings)
+        );
     }
 }

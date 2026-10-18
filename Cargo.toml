@@ -35,6 +35,9 @@ wdio-dioxus-embedded-driver = { version = "1", optional = true }
 # right backend per platform.
 keyring = "4.2.0"
 rig = "0.44.0"
+# Markdown for agent replies. Only the parser: events are mapped to RSX
+# elements, never to raw HTML.
+pulldown-cmark = { version = "0.13.4", default-features = false }
 
 [dev-dependencies]
 # WebDriver client for the Rust e2e suite (tests/e2e_*.rs) — speaks directly

@@ -3,6 +3,7 @@
 //! an `.await`, see clippy.toml) and put back afterwards, the same way
 //! `execute_statements` checks a project out and back in.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,9 +11,9 @@ use std::time::Duration;
 use dioxus::prelude::*;
 
 use crate::agent::core::{AgentConfig, AgentError, KadeAgent, ModelSelection};
-use crate::agent::message::ToolCallId;
+use crate::agent::message::{AgentNotice, ToolCallId};
 use crate::agent::tools::executor::ToolExecutor;
-use crate::agent::transcript::{self, ChatItem};
+use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
 use crate::state::ProjectStateManager;
 
 /// Settings a turn reads, captured when the message is sent.
@@ -29,6 +30,10 @@ pub struct AgentSession {
     agent: Signal<Option<KadeAgent>>,
     pub items: Signal<Vec<ChatItem>>,
     pub running: Signal<bool>,
+    /// The keys of runs the user opened after their turn ended.
+    pub open_runs: Signal<HashSet<String>>,
+    /// A turn ended and the user hasn't looked at the Agent tab since.
+    pub unseen: Signal<bool>,
     /// The running turn's cancel flag, so Stop works while the agent is
     /// checked out.
     cancel: Signal<Option<Arc<AtomicBool>>>,
@@ -39,11 +44,29 @@ pub fn use_agent_session() -> AgentSession {
         agent: use_signal(|| None),
         items: use_signal(Vec::new),
         running: use_signal(|| false),
+        open_runs: use_signal(HashSet::new),
+        unseen: use_signal(|| false),
         cancel: use_signal(|| None),
     }
 }
 
 impl AgentSession {
+    pub fn turn_state(self) -> TurnState {
+        transcript::turn_state(&self.items.read(), (self.running)())
+    }
+
+    /// The first call waiting for the user's approval.
+    pub fn awaiting_approval(self) -> Option<ToolCallId> {
+        self.items.read().iter().find_map(|item| match item {
+            ChatItem::Tool {
+                call_id,
+                status: ToolStatus::AwaitingApproval,
+                ..
+            } => Some(call_id.clone()),
+            _ => None,
+        })
+    }
+
     /// Sends `text` as a new user turn. Ignored while a turn is running.
     pub fn send(
         mut self,
@@ -56,10 +79,12 @@ impl AgentSession {
             return;
         }
         let Some(selection) = ModelSelection::for_model_id(&settings.model_id) else {
-            self.items.write().push(ChatItem::Error(format!(
-                "The model `{}` isn't available — pick another with /model.",
-                settings.model_id
-            )));
+            self.items
+                .write()
+                .push(ChatItem::Notice(AgentNotice::alert(format!(
+                    "`{}` isn't available anymore — type /model to pick another.",
+                    settings.model_id
+                ))));
             return;
         };
         let existing = self.agent.write().take();
@@ -71,9 +96,9 @@ impl AgentSession {
                 .get_project(project_id)
                 .map(|project| project.driver().clone());
             let Some(driver) = driver else {
-                self.items
-                    .write()
-                    .push(ChatItem::Error("Project not found.".to_string()));
+                self.items.write().push(ChatItem::Notice(AgentNotice::alert(
+                    "This project couldn't be found — it may have been moved or deleted.",
+                )));
                 return;
             };
             let tools = ToolExecutor::new(driver, settings.query_timeout, settings.max_rows);
@@ -130,18 +155,20 @@ impl AgentSession {
 
     /// Puts the agent back and rebuilds the transcript from its history.
     fn finish(mut self, agent: KadeAgent, result: &Result<(), AgentError>) {
-        match result {
-            // These fail before the turn starts, so history has neither the
-            // message nor the error — keep the live items and add the error.
-            Err(error @ (AgentError::NoModel | AgentError::AwaitingApproval)) => {
-                self.items.write().push(ChatItem::Error(error.to_string()));
+        // These fail before the turn starts, so history has neither the
+        // message nor the error — keep the live items and add the error.
+        if let Err(error @ (AgentError::NoModel | AgentError::AwaitingApproval)) = result {
+            self.items.write().push(ChatItem::Notice(error.notice()));
+        } else {
+            let mut items = transcript::from_history(agent.history().messages());
+            for call_id in agent.awaiting_approval() {
+                transcript::mark_awaiting_approval(&mut items, call_id);
             }
-            _ => self
-                .items
-                .set(transcript::from_history(agent.history().messages())),
+            self.items.set(items);
         }
         self.agent.set(Some(agent));
         self.cancel.set(None);
         self.running.set(false);
+        self.unseen.set(true);
     }
 }

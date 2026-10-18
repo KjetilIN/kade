@@ -16,7 +16,7 @@ use rig::operation::Completion;
 use rig::providers::anthropic::Anthropic;
 
 use crate::agent::history::KadeAgentHistoryManager;
-use crate::agent::message::{KadeAgentMessage, ToolCallId};
+use crate::agent::message::{AgentNotice, KadeAgentMessage, NoticeAction, ToolCallId};
 use crate::agent::providers::MOCK_PROVIDERS;
 use crate::agent::tools::effect::{decide, PermissionDecision, PermissionMode};
 use crate::agent::tools::executor::ToolExecutor;
@@ -190,7 +190,8 @@ pub enum AgentEvent {
         args: serde_json::Value,
     },
     TurnFinished,
-    Failed(String),
+    /// The turn ended early; also recorded in history.
+    Failed(AgentNotice),
 }
 
 #[derive(Debug)]
@@ -227,6 +228,88 @@ impl fmt::Display for AgentError {
 }
 
 impl std::error::Error for AgentError {}
+
+impl AgentError {
+    /// What the user sees when a turn ends with this error. `Display` stays
+    /// the developer-facing text (logs, and the result sent for unfinished
+    /// tool calls).
+    pub fn notice(&self) -> AgentNotice {
+        match self {
+            Self::NoModel => {
+                AgentNotice::alert("No Anthropic API key yet — add one to use Agent mode.")
+                    .with_action(NoticeAction::OpenAnthropicSettings)
+            }
+            Self::Provider(error) => provider_notice(error),
+            Self::Refused(reason) => {
+                AgentNotice::notice(format!("The model stopped here: {reason}"))
+            }
+            Self::Cancelled => AgentNotice::soft("Cancelled."),
+            Self::IterationLimit(limit) => AgentNotice::notice(format!(
+                "Stopped after {limit} steps without reaching an answer — try a narrower question."
+            )),
+            Self::AwaitingApproval => AgentNotice::notice(
+                "Approve or deny the pending step above before sending a new message.",
+            ),
+            Self::UnknownApproval(_) => {
+                AgentNotice::notice("That approval has expired — ask again if you still need it.")
+            }
+        }
+    }
+}
+
+/// The kinds of provider failure the user can do something about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProviderFailure {
+    InvalidKey,
+    RateLimited,
+    Overloaded,
+    Network,
+    Other,
+}
+
+/// Sorts a provider failure by its HTTP status and the provider's error
+/// code. The code matters too: Anthropic can report `overloaded_error`
+/// inside a reply that isn't a 529.
+fn classify_provider_failure(
+    kind: rig::ErrorKind,
+    status: Option<u16>,
+    code: Option<&str>,
+) -> ProviderFailure {
+    match (status, code) {
+        (Some(401 | 403), _) | (_, Some("authentication_error" | "permission_error")) => {
+            ProviderFailure::InvalidKey
+        }
+        (Some(429), _) | (_, Some("rate_limit_error")) => ProviderFailure::RateLimited,
+        (Some(503 | 529), _) | (_, Some("overloaded_error")) => ProviderFailure::Overloaded,
+        _ if kind == rig::ErrorKind::Http => ProviderFailure::Network,
+        _ => ProviderFailure::Other,
+    }
+}
+
+fn provider_notice(error: &rig::ProviderError) -> AgentNotice {
+    let failure = if matches!(error, rig::ProviderError::InvalidAuthentication(_)) {
+        ProviderFailure::InvalidKey
+    } else {
+        let report = error.report();
+        classify_provider_failure(report.kind, report.http_status, report.code.as_deref())
+    };
+    match failure {
+        ProviderFailure::InvalidKey => AgentNotice::alert(
+            "Anthropic rejected the request — the saved key looks invalid. Check it in Settings.",
+        )
+        .with_action(NoticeAction::OpenAnthropicSettings),
+        ProviderFailure::RateLimited => {
+            AgentNotice::alert("Hit Anthropic's rate limit — wait a moment and try again.")
+        }
+        ProviderFailure::Overloaded => {
+            AgentNotice::alert("Anthropic is temporarily overloaded — try again shortly.")
+        }
+        ProviderFailure::Network => {
+            AgentNotice::alert("Couldn't reach Anthropic — check your connection and try again.")
+        }
+        ProviderFailure::Other => AgentNotice::alert(error.to_string()),
+    }
+}
 
 /// A tool call the model made, as the loop passes it around.
 #[derive(Debug, Clone)]
@@ -338,6 +421,11 @@ impl KadeAgent {
         self.cancelled.store(true, Ordering::Relaxed);
     }
 
+    /// The calls the turn is paused on, waiting for the user's approval.
+    pub fn awaiting_approval(&self) -> impl Iterator<Item = &ToolCallId> {
+        self.awaiting_approval.iter().map(|call| &call.id)
+    }
+
     /// A handle the UI can keep to cancel while `send` holds `&mut self`.
     pub fn cancel_handle(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.cancelled)
@@ -398,10 +486,11 @@ impl KadeAgent {
             // Every call needs a result before the next request, or the
             // provider rejects the whole history.
             self.close_pending_calls(&error.to_string());
+            let notice = error.notice();
             self.history.push(KadeAgentMessage::Error {
-                message: error.to_string(),
+                notice: notice.clone(),
             });
-            events(AgentEvent::Failed(error.to_string()));
+            events(AgentEvent::Failed(notice));
         }
         result
     }
@@ -601,6 +690,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agent::message::NoticeTier;
     use crate::agent::providers::MOCK_PROVIDERS;
     use crate::db::driver::SqlDriver;
 
@@ -1025,5 +1115,110 @@ mod tests {
     #[test]
     fn the_missing_key_error_says_where_to_add_one() {
         assert!(AgentError::NoModel.to_string().contains("Settings"));
+    }
+
+    #[test]
+    fn the_missing_key_notice_offers_to_open_settings() {
+        let notice = AgentError::NoModel.notice();
+        assert_eq!(notice.tier, NoticeTier::Alert);
+        assert_eq!(notice.action, Some(NoticeAction::OpenAnthropicSettings));
+    }
+
+    #[test]
+    fn notices_use_the_tier_for_how_the_turn_ended() {
+        assert_eq!(
+            AgentError::Cancelled.notice(),
+            AgentNotice::soft("Cancelled.")
+        );
+        for error in [
+            AgentError::IterationLimit(10),
+            AgentError::Refused("content filter".into()),
+            AgentError::AwaitingApproval,
+            AgentError::UnknownApproval(ToolCallId("x".into())),
+        ] {
+            assert_eq!(error.notice().tier, NoticeTier::Notice, "{error}");
+        }
+        assert!(AgentError::IterationLimit(10)
+            .notice()
+            .message
+            .starts_with("Stopped after 10 steps"));
+        assert_eq!(
+            AgentError::Refused("content filter".into())
+                .notice()
+                .message,
+            "The model stopped here: content filter"
+        );
+    }
+
+    #[test]
+    fn provider_failures_are_sorted_by_status_and_code() {
+        use rig::ErrorKind;
+        let classify = classify_provider_failure;
+        let response = ErrorKind::ProviderResponse;
+
+        assert_eq!(
+            classify(response, Some(401), None),
+            ProviderFailure::InvalidKey
+        );
+        assert_eq!(
+            classify(response, Some(403), None),
+            ProviderFailure::InvalidKey
+        );
+        assert_eq!(
+            classify(response, None, Some("authentication_error")),
+            ProviderFailure::InvalidKey
+        );
+        assert_eq!(
+            classify(response, Some(429), None),
+            ProviderFailure::RateLimited
+        );
+        assert_eq!(
+            classify(response, Some(400), Some("rate_limit_error")),
+            ProviderFailure::RateLimited
+        );
+        assert_eq!(
+            classify(response, Some(529), None),
+            ProviderFailure::Overloaded
+        );
+        assert_eq!(
+            classify(response, Some(200), Some("overloaded_error")),
+            ProviderFailure::Overloaded
+        );
+        assert_eq!(
+            classify(ErrorKind::Http, None, None),
+            ProviderFailure::Network
+        );
+        assert_eq!(classify(response, Some(400), None), ProviderFailure::Other);
+    }
+
+    #[test]
+    fn provider_errors_from_rig_get_friendly_notices() {
+        use rig::http_client::{Error, HeaderMap, StatusCode};
+
+        let rate_limited = rig::ProviderError::from(Error::InvalidStatusCodeWithDetails {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            body: "{}".into(),
+            headers: HeaderMap::new(),
+        });
+        assert_eq!(
+            AgentError::Provider(Box::new(rate_limited))
+                .notice()
+                .message,
+            "Hit Anthropic's rate limit — wait a moment and try again."
+        );
+
+        let unauthorized = rig::ProviderError::from(Error::InvalidStatusCodeWithDetails {
+            status: StatusCode::UNAUTHORIZED,
+            body: "{}".into(),
+            headers: HeaderMap::new(),
+        });
+        let notice = AgentError::Provider(Box::new(unauthorized)).notice();
+        assert_eq!(notice.action, Some(NoticeAction::OpenAnthropicSettings));
+
+        let other = rig::ProviderError::Provider("weird".into());
+        assert_eq!(
+            AgentError::Provider(Box::new(other)).notice().tier,
+            NoticeTier::Alert
+        );
     }
 }

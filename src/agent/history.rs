@@ -142,6 +142,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agent::message::AgentNotice;
     use crate::agent::tools::output::ToolOutput;
 
     fn user(text: &str) -> KadeAgentMessage {
@@ -176,7 +177,7 @@ mod tests {
         history.push(result("a"));
         history.push(result("b"));
         history.push(KadeAgentMessage::Error {
-            message: "ui only".into(),
+            notice: AgentNotice::alert("ui only"),
         });
         history.push(user("thanks"));
 

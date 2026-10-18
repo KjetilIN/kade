@@ -35,6 +35,29 @@ pub struct SettingsWindowHandle(pub Signal<Option<DesktopContext>>);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SettingsShowGeneration(pub Signal<u64>);
 
+/// Where an "Open Settings" action should land in the Settings window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsTarget {
+    /// Providers → Anthropic, with the API key field focused.
+    AnthropicKey,
+}
+
+/// Set just before the Settings window is shown; the window takes it on
+/// its next reopen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SettingsTargetRequest(pub Signal<Option<SettingsTarget>>);
+
+/// Bumped to show the Settings window from outside the root hotkey
+/// dispatcher (e.g. an "Open Settings" button on the project page).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct OpenSettingsRequest(pub Signal<u64>);
+
+/// Where the Anthropic API key comes from. Shared by both windows: the
+/// Settings page updates it on Save/Remove, so the main window's composer
+/// reacts without a restart.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AnthropicKeyStatus(pub Signal<crate::agent::core::ApiKeySource>);
+
 /// Bumped by the root `onkeydown` dispatcher on `HotkeyCommand::RefreshSchema`.
 /// `SchemaBrowser` watches this rather than getting a dialog toggle like
 /// `NewProject`/`OpenProject`/`Settings`, since refreshing is project-page-scoped.

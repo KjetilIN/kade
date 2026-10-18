@@ -4,9 +4,13 @@ use dioxus::prelude::*;
 
 use super::agent_session::{use_agent_session, TurnSettings};
 use crate::agent::commands::parse_slash_command;
+use crate::agent::core::ApiKeySource;
+use crate::agent::message::NoticeAction;
 use crate::components::{
-    use_toast, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel, InputSection,
-    InputSubmission, Nav, OutputCanvas, OutputView, QueryOutput, QueryStats, SchemaBrowser,
+    tool_row_id, use_toast, AgentLock, AnthropicKeyStatus, ConfirmUnsafeQueryDialog,
+    DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
+    OutputCanvas, OutputView, QueryOutput, QueryStats, SchemaBrowser, SettingsTarget,
+    SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
@@ -183,6 +187,37 @@ pub fn ProjectPage(id: String) -> Element {
     let mut pending_execution = use_signal(|| None::<PendingExecution>);
     let mut output_view = use_signal(|| OutputView::Query);
     let agent = use_agent_session();
+    let anthropic_key = use_context::<AnthropicKeyStatus>().0;
+    let mut settings_target = use_context::<SettingsTargetRequest>().0;
+    let mut open_settings_request = use_context::<OpenSettingsRequest>().0;
+
+    // Looking at the Agent tab counts as having seen the latest turn.
+    use_effect(move || {
+        let mut unseen = agent.unseen;
+        if output_view() == OutputView::Agent && unseen() {
+            unseen.set(false);
+        }
+    });
+
+    let mut open_anthropic_settings = move || {
+        settings_target.set(Some(SettingsTarget::AnthropicKey));
+        open_settings_request.with_mut(|request| *request = request.wrapping_add(1));
+    };
+    let mut show_approval = move || {
+        output_view.set(OutputView::Agent);
+        if let Some(call_id) = agent.awaiting_approval() {
+            let id = tool_row_id(&call_id);
+            spawn(async move {
+                // After the Agent tab has rendered the row.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                document::eval(&format!(
+                    "document.getElementById({id:?})?.scrollIntoView({{block:'center'}})"
+                ));
+            });
+        }
+    };
+    let agent_state = agent.turn_state();
+    let agent_lock = AgentLock::new(&agent_state, anthropic_key() == ApiKeySource::Missing);
 
     use_effect(move || {
         let project_id = project_id.clone();
@@ -300,8 +335,14 @@ pub fn ProjectPage(id: String) -> Element {
                         active_view: output_view,
                         agent_items: (agent.items)(),
                         agent_running: (agent.running)(),
-                        on_agent_stop: move |()| agent.stop(),
+                        agent_state,
+                        agent_unseen: (agent.unseen)(),
+                        agent_open_runs: agent.open_runs,
                         on_agent_approve: move |(call_id, approved)| agent.approve(call_id, approved),
+                        on_agent_notice_action: move |action| match action {
+                            NoticeAction::OpenAnthropicSettings => open_anthropic_settings(),
+                        },
+                        on_show_approval: move |()| show_approval(),
                         on_rerun: move |corrected: String| {
                             query.set(corrected.clone());
                             handle_input(
@@ -325,6 +366,9 @@ pub fn ProjectPage(id: String) -> Element {
                 InputSection {
                     insert_request,
                     schema,
+                    agent_lock,
+                    on_agent_stop: move |()| agent.stop(),
+                    on_open_settings: move |()| open_anthropic_settings(),
                     on_submit: move |input: InputSubmission| {
                         if input.model == InputModel::Agent {
                             // Slash commands (e.g. `/model`) are handled by the

@@ -1,10 +1,16 @@
 mod input;
 mod model_picker;
-pub use input::{InputModel, InputSection, InputSubmission};
+pub use input::{AgentLock, InputModel, InputSection, InputSubmission};
 
 mod error_display;
 
+mod code_block;
+mod markdown;
+
+mod notice_banner;
+
 mod agent_transcript;
+pub use agent_transcript::tool_row_id;
 use agent_transcript::AgentTranscript;
 
 mod output_canvas;

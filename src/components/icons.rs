@@ -430,3 +430,44 @@ pub fn IconDownload(class: String) -> Element {
         }
     }
 }
+
+/// A cross — failed tool calls and alerts.
+#[component]
+pub fn IconX(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2.5",
+            stroke_linecap: "round",
+            path { d: "M7 7l10 10M17 7 7 17" }
+        }
+    }
+}
+
+/// A filled square — the agent's Stop button.
+#[component]
+pub fn IconStop(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "currentColor",
+            rect { x: "6", y: "6", width: "12", height: "12", rx: "2" }
+        }
+    }
+}
+
+/// A rotating ring — the only indicator that spins, so it always reads as
+/// "in progress". `class` sets the size.
+#[component]
+pub fn Spinner(class: String) -> Element {
+    rsx! {
+        span {
+            class: "{class} inline-block flex-none animate-spin rounded-full border-2 border-accent border-t-transparent",
+            aria_hidden: "true",
+        }
+    }
+}
