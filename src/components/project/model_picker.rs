@@ -2,8 +2,9 @@ use dioxus::prelude::*;
 
 use super::input::{next_suggestion_index, prev_suggestion_index};
 use crate::agent::commands::{is_command, parse_slash_command, SlashCommand};
-use crate::agent::providers::{filter_providers, is_selectable, selectable_ids};
-use crate::components::{IconCheck, IconCodeBrackets};
+use crate::agent::core::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
+use crate::agent::providers::{filter_providers, selectable_ids, CatalogProvider};
+use crate::components::{IconCheck, IconCodeBrackets, ProviderKeyStatus};
 
 pub(super) const AGENT_INPUT_ID: &str = "agent-input";
 const PICKER_INPUT_ID: &str = "model-picker-input";
@@ -44,6 +45,26 @@ pub(super) fn SlashCommandText(text: String) -> Element {
     }
 }
 
+/// Whether the picker offers `provider`'s models: Kade supports it and it
+/// has an API key.
+fn provider_ready(provider: &CatalogProvider, keys: ProviderKeySources) -> bool {
+    provider.supported
+        && KadeAgentProvider::from_catalog_name(provider.name)
+            .is_some_and(|provider| keys.get(provider) != ApiKeySource::Missing)
+}
+
+fn option_id(model_id: &str) -> String {
+    format!("model-option-{model_id}")
+}
+
+/// Keeps the highlighted row visible as the arrow keys move it.
+fn scroll_option_into_view(model_id: &str) {
+    let _ = document::eval(&format!(
+        "document.getElementById({:?})?.scrollIntoView({{block: 'nearest'}})",
+        option_id(model_id)
+    ));
+}
+
 const fn row_class(highlighted: bool) -> &'static str {
     if highlighted {
         "flex w-full items-center gap-3 rounded-[8px] bg-accent/12 px-3 py-2.5 text-left"
@@ -55,32 +76,49 @@ const fn row_class(highlighted: bool) -> &'static str {
 /// The `/model` picker: a centered overlay whose header input shares the
 /// composer's text (`query`), so typing continues the command — `/model op`
 /// filters to opus. Editing the text so it's no longer a `/model` command
-/// closes the picker and hands the text back to the composer.
+/// closes the picker and hands the text back to the composer. Only models
+/// whose provider has an API key can be picked; a provider without one
+/// offers to open its settings page instead.
 #[component]
 pub fn ModelPicker(
     query: Signal<String>,
     selected_model: String,
     on_select: EventHandler<String>,
     on_close: EventHandler<()>,
+    on_open_settings: EventHandler<KadeAgentProvider>,
 ) -> Element {
     let mut query = query;
+    let provider_keys = use_context::<ProviderKeyStatus>().0;
     let initial_selected = selected_model.clone();
     let mut highlighted = use_signal(move || {
         let text = query.peek().clone();
         let args = parse_slash_command(&text).map_or("", |parsed| parsed.args);
-        selectable_ids(&filter_providers(args))
-            .iter()
-            .position(|id| *id == initial_selected)
-            .unwrap_or(0)
+        let keys = *provider_keys.peek();
+        selectable_ids(&filter_providers(args), |provider| {
+            provider_ready(provider, keys)
+        })
+        .iter()
+        .position(|id| *id == initial_selected)
+        .unwrap_or(0)
     });
 
     let text = query();
     let args = parse_slash_command(&text)
         .map_or("", |parsed| parsed.args)
         .to_string();
+    let keys = provider_keys();
     let providers = filter_providers(&args);
-    let ids = selectable_ids(&providers);
+    let ids = selectable_ids(&providers, |provider| provider_ready(provider, keys));
     let highlighted_id = ids.get(highlighted() % ids.len().max(1)).copied();
+    let mut move_highlight = {
+        let ids = ids.clone();
+        move |index: usize| {
+            highlighted.set(index);
+            if let Some(id) = ids.get(index % ids.len().max(1)) {
+                scroll_option_into_view(id);
+            }
+        }
+    };
 
     let mut dismiss = move || {
         query.set(String::new());
@@ -114,7 +152,13 @@ pub fn ModelPicker(
                             spellcheck: "false",
                             autocorrect: "off",
                             autocapitalize: "off",
-                            onmounted: move |_| focus_input_at_end(PICKER_INPUT_ID),
+                            onmounted: move |_| {
+                                focus_input_at_end(PICKER_INPUT_ID);
+                                // The current model may be below the fold.
+                                if let Some(id) = highlighted_id {
+                                    scroll_option_into_view(id);
+                                }
+                            },
                             oninput: move |event| {
                                 let value = event.value();
                                 let still_model = is_command(&value, SlashCommand::Model);
@@ -129,21 +173,21 @@ pub fn ModelPicker(
                                 move |event: KeyboardEvent| match event.key() {
                                     Key::ArrowDown => {
                                         event.prevent_default();
-                                        highlighted.set(next_suggestion_index(highlighted(), ids.len()));
+                                        move_highlight(next_suggestion_index(highlighted(), ids.len()));
                                     }
                                     Key::ArrowUp => {
                                         event.prevent_default();
-                                        highlighted.set(prev_suggestion_index(highlighted(), ids.len()));
+                                        move_highlight(prev_suggestion_index(highlighted(), ids.len()));
                                     }
                                     Key::Enter => {
                                         event.prevent_default();
                                         // An exactly typed id wins over the highlight; either
-                                        // way only a configured provider's model gets through.
-                                        let choice = if is_selectable(&args) {
-                                            Some(args.as_str())
-                                        } else {
-                                            ids.get(highlighted() % ids.len().max(1)).copied()
-                                        };
+                                        // way only a ready provider's model is in `ids`.
+                                        let choice = ids
+                                            .iter()
+                                            .find(|id| **id == args.trim())
+                                            .or_else(|| ids.get(highlighted() % ids.len().max(1)))
+                                            .copied();
                                         if let Some(id) = choice {
                                             on_select.call(id.to_string());
                                         }
@@ -178,10 +222,11 @@ pub fn ModelPicker(
                                 class: "px-3 pb-2 pt-2 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-faint",
                                 "{group.provider.name}"
                             }
-                            if group.provider.configured {
+                            if provider_ready(group.provider, keys) {
                                 for model in group.models {
                                     button {
                                         key: "{model.id}",
+                                        id: option_id(model.id),
                                         r#type: "button",
                                         class: row_class(highlighted_id == Some(model.id)),
                                         onmousedown: move |event| event.prevent_default(),
@@ -205,17 +250,36 @@ pub fn ModelPicker(
                                         }
                                     }
                                 }
+                            } else if let Some(provider) = KadeAgentProvider::from_catalog_name(group.provider.name)
+                                .filter(|_| group.provider.supported)
+                            {
+                                // No key yet: its models stay hidden, and this row
+                                // leads to where the key is added.
+                                button {
+                                    r#type: "button",
+                                    class: "flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-left transition hover:bg-fg/5",
+                                    onmousedown: move |event| event.prevent_default(),
+                                    onclick: move |_| on_open_settings.call(provider),
+                                    span { class: "h-2 w-2 flex-shrink-0 rounded-full border border-fg-faint" }
+                                    div {
+                                        class: "flex min-w-0 flex-1 flex-col",
+                                        span { class: "font-mono text-[14px] text-fg-muted", "No API key" }
+                                        span { class: "font-sans text-[13px] text-fg-faint",
+                                            "Add one in Settings → Providers → {provider.display_name()}"
+                                        }
+                                    }
+                                }
                             } else {
                                 // Listed so the provider is discoverable, but never
-                                // highlightable or selectable until it's configured.
+                                // highlightable or selectable until Kade supports it.
                                 div {
                                     aria_disabled: "true",
                                     class: "flex cursor-not-allowed items-center gap-3 px-3 py-2.5",
                                     span { class: "h-2 w-2 flex-shrink-0 rounded-full border border-fg-faint" }
                                     div {
                                         class: "flex min-w-0 flex-1 flex-col",
-                                        span { class: "font-mono text-[14px] text-fg-faint", "Not configured" }
-                                        span { class: "font-sans text-[13px] text-fg-faint/70", "Add an API key in Settings → Providers" }
+                                        span { class: "font-mono text-[14px] text-fg-faint", "Not available yet" }
+                                        span { class: "font-sans text-[13px] text-fg-faint/70", "Kade can't use this provider yet" }
                                     }
                                 }
                             }

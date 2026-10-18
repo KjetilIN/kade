@@ -299,7 +299,8 @@ pub fn InputSection(
     };
 
     let select_model = move |id: String| {
-        // `set_selected_model` refuses models of unconfigured providers.
+        // `set_selected_model` refuses models of unsupported providers; the
+        // picker only offers models whose provider has a key.
         if !settings.with_mut(|settings| settings.set_selected_model(&id)) {
             return;
         }
@@ -376,6 +377,11 @@ pub fn InputSection(
                 selected_model: selected_model.clone(),
                 on_select: select_model,
                 on_close: close_model_picker,
+                on_open_settings: move |provider| {
+                    input_value.set(String::new());
+                    picker_open.set(false);
+                    on_open_settings.call(provider);
+                },
             }
         }
         form {

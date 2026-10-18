@@ -13,11 +13,11 @@ use std::sync::Arc;
 use rig::completion::{CompletionRequest, CompletionResponse};
 use rig::driver::DynModel;
 use rig::operation::Completion;
-use rig::providers::anthropic::{self, Anthropic, AnthropicConfig};
-use rig::providers::openai::{self, OpenAIConfig};
+use rig::providers::anthropic::Anthropic;
 
 use crate::agent::history::KadeAgentHistoryManager;
 use crate::agent::message::{AgentNotice, KadeAgentMessage, NoticeAction, ToolCallId};
+use crate::agent::opencode;
 use crate::agent::providers::{find_model, ModelWire};
 use crate::agent::tools::effect::{decide, PermissionDecision, PermissionMode};
 use crate::agent::tools::executor::ToolExecutor;
@@ -37,21 +37,6 @@ pub enum KadeAgentProvider {
     /// some models over Chat Completions and others over Messages.
     OpenCodeGo,
 }
-
-/// OpenCode Go's Chat Completions root (`/chat/completions` is appended).
-const OPENCODE_GO_OPENAI: openai::wire::Dialect = openai::wire::Dialect::gateway(
-    "opencode-go",
-    "https://opencode.ai/inference/go/openai/v1",
-    "OPENCODE_API_KEY",
-);
-
-/// OpenCode Go's Messages root (`/v1/messages` is appended).
-const OPENCODE_GO_MESSAGES: anthropic::Dialect = anthropic::compatible(
-    "opencode-go",
-    "https://opencode.ai/inference/go/anthropic",
-    "OPENCODE_API_KEY",
-    None,
-);
 
 impl KadeAgentProvider {
     pub const ALL: [Self; 2] = [Self::Anthropic, Self::OpenCodeGo];
@@ -115,20 +100,25 @@ impl KadeAgentProvider {
         ApiKeySource::resolve(env_key.as_deref(), self.has_stored_api_key())
     }
 
-    fn build_model(self, wire: ModelWire, model_id: &str, api_key: String) -> DynModel<Completion> {
-        match (self, wire) {
-            (Self::Anthropic, _) => Anthropic::new(api_key).completion(model_id).erase(),
-            (Self::OpenCodeGo, ModelWire::OpenAiChat) => {
-                OpenAIConfig::with_key(&OPENCODE_GO_OPENAI, api_key)
-                    .client()
-                    .chat(model_id)
-                    .erase()
-            }
-            (Self::OpenCodeGo, ModelWire::Anthropic) => {
-                AnthropicConfig::with_key(&OPENCODE_GO_MESSAGES, api_key)
-                    .client()
-                    .completion(model_id)
-                    .erase()
+    /// Whether requests carry the conversation's session id, so a new
+    /// conversation needs a rebuilt model.
+    const fn uses_sessions(self) -> bool {
+        matches!(self, Self::OpenCodeGo)
+    }
+
+    /// `session_id` names the conversation, for providers that cache
+    /// prompts per session.
+    fn build_model(
+        self,
+        selection: &ModelSelection,
+        api_key: String,
+        session_id: &str,
+    ) -> DynModel<Completion> {
+        let model_id = selection.model_id.as_str();
+        match self {
+            Self::Anthropic => Anthropic::new(api_key).completion(model_id).erase(),
+            Self::OpenCodeGo => {
+                opencode::build_model(selection.wire, model_id, api_key, session_id)
             }
         }
     }
@@ -198,7 +188,7 @@ pub struct ModelSelection {
 
 impl ModelSelection {
     /// The selection for a model id from the catalog in `providers.rs`;
-    /// `None` for an unknown id or one whose provider isn't configured.
+    /// `None` for an unknown id or one whose provider isn't supported.
     pub fn for_model_id(model_id: &str) -> Option<Self> {
         let (provider, model) = find_model(model_id)?;
         Some(Self {
@@ -395,6 +385,9 @@ pub struct KadeAgent {
     api_key: Option<String>,
     /// `None` until the selected provider has an API key.
     model: Option<DynModel<Completion>>,
+    /// Identifies this conversation to the provider (OpenCode Go caches
+    /// prompts per session); renewed by `clear_conversation`.
+    session_id: String,
     config: AgentConfig,
     history: KadeAgentHistoryManager,
     tools: ToolExecutor,
@@ -410,15 +403,15 @@ impl KadeAgent {
     /// `AgentError::NoModel` until `set_api_key` is called.
     pub fn new(selection: ModelSelection, config: AgentConfig, tools: ToolExecutor) -> Self {
         let api_key = selection.provider.load_api_key();
-        let model = api_key.clone().map(|key| {
-            selection
-                .provider
-                .build_model(selection.wire, &selection.model_id, key)
-        });
+        let session_id = opencode::new_session_id();
+        let model = api_key
+            .clone()
+            .map(|key| selection.provider.build_model(&selection, key, &session_id));
         Self {
             selection,
             api_key,
             model,
+            session_id,
             history: KadeAgentHistoryManager::new(config.max_context_chars),
             config,
             tools,
@@ -484,9 +477,14 @@ impl KadeAgent {
 
     /// Starts over: forgets every message, so the next turn sends the model
     /// no earlier context, and drops any calls waiting for approval.
+    /// Empties the history and starts a new provider session.
     pub fn clear_conversation(&mut self) {
         self.history.clear();
         self.awaiting_approval.clear();
+        self.session_id = opencode::new_session_id();
+        if self.selection.provider.uses_sessions() {
+            self.rebuild_model();
+        }
     }
 
     pub const fn history(&self) -> &KadeAgentHistoryManager {
@@ -754,10 +752,9 @@ impl KadeAgent {
 
     fn rebuild_model(&mut self) {
         self.model = self.api_key.clone().map(|key| {
-            let selection = &self.selection;
-            selection
+            self.selection
                 .provider
-                .build_model(selection.wire, &selection.model_id, key)
+                .build_model(&self.selection, key, &self.session_id)
         });
     }
 }
@@ -788,6 +785,7 @@ mod tests {
             },
             api_key: None,
             model: Some(model.clone().erase()),
+            session_id: "test-session".into(),
             history: KadeAgentHistoryManager::new(config.max_context_chars),
             config,
             tools: ToolExecutor::new(SqlDriver::disconnected(), Duration::from_secs(1), 50),
@@ -1134,8 +1132,8 @@ mod tests {
     }
 
     #[test]
-    fn every_configured_catalog_provider_maps_to_a_provider() {
-        for provider in PROVIDERS.iter().filter(|provider| provider.configured) {
+    fn every_supported_catalog_provider_maps_to_a_provider() {
+        for provider in PROVIDERS.iter().filter(|provider| provider.supported) {
             assert!(
                 KadeAgentProvider::from_catalog_name(provider.name).is_some(),
                 "{}",
@@ -1178,13 +1176,28 @@ mod tests {
 
     #[test]
     fn every_catalog_model_builds_without_a_network_call() {
-        for provider in PROVIDERS.iter().filter(|provider| provider.configured) {
+        for provider in PROVIDERS.iter().filter(|provider| provider.supported) {
             let kade_provider = KadeAgentProvider::from_catalog_name(provider.name).unwrap();
             for model in provider.models {
-                let built = kade_provider.build_model(model.wire, model.id, "sk-test".into());
+                let selection = ModelSelection::for_model_id(model.id).unwrap();
+                let built = kade_provider.build_model(&selection, "sk-test".into(), "s");
                 assert_eq!(built.id(), Some(model.id));
             }
         }
+    }
+
+    #[test]
+    fn clearing_starts_a_new_provider_session() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        agent.set_model(ModelSelection::for_model_id("kimi-k3").unwrap());
+        agent.set_api_key("sk-opencode".into());
+        let before = agent.session_id.clone();
+
+        agent.clear_conversation();
+
+        assert_ne!(agent.session_id, before);
+        assert!(agent.model.is_some());
     }
 
     #[test]
@@ -1205,7 +1218,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_or_unconfigured_model_ids_have_no_selection() {
+    fn unknown_or_unsupported_model_ids_have_no_selection() {
         assert_eq!(ModelSelection::for_model_id("gpt-5"), None);
         assert_eq!(ModelSelection::for_model_id("OpenAI"), None);
         assert_eq!(ModelSelection::for_model_id(""), None);

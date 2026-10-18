@@ -20,6 +20,7 @@ const KEY_CONTROL: char = '\u{E009}';
 const KEY_ENTER: char = '\u{E007}';
 const KEY_TAB: char = '\u{E004}';
 const KEY_ESCAPE: char = '\u{E00C}';
+const KEY_ARROW_DOWN: char = '\u{E015}';
 
 /// Holds Ctrl, presses Enter, releases both — the app's SQL editor submits
 /// on `meta() || ctrl()` + Enter; Control alone satisfies that on any OS
@@ -59,6 +60,21 @@ pub async fn press_enter(client: &Client) {
         .perform_actions(seq)
         .await
         .expect("failed to perform Enter");
+}
+
+/// Presses the down arrow — moves a list's highlight down one row.
+pub async fn press_arrow_down(client: &Client) {
+    let seq = KeyActions::new("keyboard".to_string())
+        .then(KeyAction::Down {
+            value: KEY_ARROW_DOWN,
+        })
+        .then(KeyAction::Up {
+            value: KEY_ARROW_DOWN,
+        });
+    client
+        .perform_actions(seq)
+        .await
+        .expect("failed to perform ArrowDown");
 }
 
 /// Presses Escape — dismisses the autocomplete dropdown.

@@ -110,7 +110,7 @@ pub struct SettingsState {
     pub default_row_limit: u32,
     pub hotkeys: HotkeyBindings,
     /// Id of the agent model picked via `/model`. Only ever a model of a
-    /// configured provider — see `set_selected_model`.
+    /// supported provider — see `set_selected_model`.
     pub selected_model: String,
 }
 
@@ -145,7 +145,7 @@ impl SettingsState {
     fn load_from(base: &Path) -> (Self, Option<LoadFailure>) {
         let (mut settings, failure): (Self, _) = storage::load_from(&base.join(FILENAME));
         // A saved model that's no longer selectable (unknown id, or its
-        // provider isn't configured) falls back to the default.
+        // provider isn't supported) falls back to the default.
         if !is_selectable(&settings.selected_model) {
             settings.selected_model = DEFAULT_MODEL_ID.to_string();
         }
@@ -169,8 +169,8 @@ impl SettingsState {
         self.accent = accent;
     }
 
-    /// Refuses (returns `false`) any id that isn't a model of a configured
-    /// provider, so an unconfigured provider can never become selected.
+    /// Refuses (returns `false`) any id that isn't a model of a supported
+    /// provider, so an unsupported provider can never become selected.
     pub fn set_selected_model(&mut self, id: &str) -> bool {
         if !is_selectable(id) {
             return false;

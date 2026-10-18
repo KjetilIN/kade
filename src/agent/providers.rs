@@ -1,6 +1,7 @@
 //! Provider/model catalog the model picker renders against. A provider
-//! that isn't `configured` is listed but none of its models can ever be
-//! selected. Each model records which wire format its provider serves it
+//! Kade doesn't `support` yet is listed but none of its models can ever be
+//! selected; a supported one's models are only offered once it has an API
+//! key (the picker decides that, see `selectable_ids`). Each model records which wire format its provider serves it
 //! over, since OpenCode Go mixes OpenAI- and Anthropic-shaped endpoints.
 
 /// The API shape a model is called through.
@@ -22,7 +23,8 @@ pub struct CatalogModel {
 #[derive(Debug, PartialEq, Eq)]
 pub struct CatalogProvider {
     pub name: &'static str,
-    pub configured: bool,
+    /// Whether Kade can talk to this provider yet.
+    pub supported: bool,
     pub models: &'static [CatalogModel],
 }
 
@@ -47,7 +49,7 @@ const fn messages(id: &'static str, description: &'static str) -> CatalogModel {
 pub const PROVIDERS: &[CatalogProvider] = &[
     CatalogProvider {
         name: "Anthropic",
-        configured: true,
+        supported: true,
         models: &[
             messages(
                 "claude-sonnet-4-5",
@@ -65,7 +67,7 @@ pub const PROVIDERS: &[CatalogProvider] = &[
     },
     CatalogProvider {
         name: "OpenCode Go",
-        configured: true,
+        supported: true,
         models: &[
             chat("kimi-k3", "Moonshot's flagship — strong tool use"),
             chat("kimi-k2.7-code", "Kimi tuned for code"),
@@ -81,7 +83,7 @@ pub const PROVIDERS: &[CatalogProvider] = &[
     },
     CatalogProvider {
         name: "OpenAI",
-        configured: false,
+        supported: false,
         models: &[],
     },
 ];
@@ -90,7 +92,7 @@ pub const PROVIDERS: &[CatalogProvider] = &[
 pub fn find_model(id: &str) -> Option<(&'static CatalogProvider, &'static CatalogModel)> {
     PROVIDERS
         .iter()
-        .filter(|provider| provider.configured)
+        .filter(|provider| provider.supported)
         .find_map(|provider| {
             provider
                 .models
@@ -100,8 +102,8 @@ pub fn find_model(id: &str) -> Option<(&'static CatalogProvider, &'static Catalo
         })
 }
 
-/// Whether `id` belongs to a configured provider — the only models that
-/// may ever be selected.
+/// Whether `id` belongs to a supported provider — the only models that
+/// may ever be selected (whether its key is set up is checked separately).
 pub fn is_selectable(id: &str) -> bool {
     find_model(id).is_some()
 }
@@ -131,12 +133,15 @@ pub fn filter_providers(query: &str) -> Vec<ProviderMatches> {
         .collect()
 }
 
-/// The ids keyboard navigation moves through, in display order — models of
-/// unconfigured providers are skipped.
-pub fn selectable_ids(matches: &[ProviderMatches]) -> Vec<&'static str> {
+/// The ids keyboard navigation moves through, in display order — only
+/// models of providers that are `ready` (supported, with an API key).
+pub fn selectable_ids(
+    matches: &[ProviderMatches],
+    ready: impl Fn(&CatalogProvider) -> bool,
+) -> Vec<&'static str> {
     matches
         .iter()
-        .filter(|group| group.provider.configured)
+        .filter(|group| ready(group.provider))
         .flat_map(|group| group.models.iter().map(|model| model.id))
         .collect()
 }
@@ -152,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_and_unconfigured_ids_are_not_selectable() {
+    fn unknown_and_unsupported_ids_are_not_selectable() {
         assert!(!is_selectable("gpt-5"));
         assert!(!is_selectable("OpenAI"));
         assert!(!is_selectable(""));
@@ -162,7 +167,7 @@ mod tests {
     fn empty_query_lists_every_provider() {
         let matches = filter_providers("");
         assert_eq!(matches.len(), PROVIDERS.len());
-        let ids = selectable_ids(&matches);
+        let ids = selectable_ids(&matches, |provider| provider.supported);
         assert_eq!(
             ids[..3],
             ["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"]
@@ -204,15 +209,26 @@ mod tests {
     fn query_filters_by_model_id_case_insensitively() {
         let matches = filter_providers("OPUS");
         assert_eq!(matches.len(), 1);
-        assert_eq!(selectable_ids(&matches), ["claude-opus-4-5"]);
+        assert_eq!(
+            selectable_ids(&matches, |provider| provider.supported),
+            ["claude-opus-4-5"]
+        );
     }
 
     #[test]
-    fn unconfigured_provider_is_listed_but_never_navigable() {
+    fn unsupported_provider_is_listed_but_never_navigable() {
         let matches = filter_providers("openai");
         assert_eq!(matches.len(), 1);
-        assert!(!matches[0].provider.configured);
-        assert!(selectable_ids(&matches).is_empty());
+        assert!(!matches[0].provider.supported);
+        assert!(selectable_ids(&matches, |provider| provider.supported).is_empty());
+    }
+
+    #[test]
+    fn providers_that_arent_ready_are_skipped() {
+        let matches = filter_providers("");
+        let ids = selectable_ids(&matches, |provider| provider.name == "OpenCode Go");
+        assert!(ids.contains(&"kimi-k3"));
+        assert!(!ids.contains(&"claude-opus-4-5"));
     }
 
     #[test]
