@@ -25,11 +25,7 @@ Ask questions about your data in plain language, or write SQL yourself, in one f
 
 ## 🎬 Demo
 
-<!--
-  The GIF autoplays on GitHub (videos never do, not even uploaded ones).
-  It's the MP4 at 1.5x speed; clicking it opens the full-quality video.
-  Regenerate both from a new recording with ffmpeg, see docs/demos/README.md.
--->
+<!-- GitHub never autoplays video, so the demo is a GIF of the MP4 at 1.5x speed. -->
 
 <p align="center">
   <a href="docs/demos/demo-advanced-query.mp4">
@@ -69,34 +65,11 @@ Ask questions about your data in plain language, or write SQL yourself, in one f
 
 ## 🚀 Getting started
 
-### Prerequisites
-- [Rust](https://rustup.rs/) (stable)
-- [Dioxus CLI](https://dioxuslabs.com/): `cargo install dioxus-cli`
-- Optional: Docker, for the bundled sample database
-
-### Run
-
-```bash
-dx serve --platform desktop
-```
-
-### Set up the agent
-
-1. Create an API key at [console.anthropic.com](https://console.anthropic.com).
-2. In kade, open **Settings → Providers → Anthropic** (`⌘,`) and paste the key. It's stored in your system keychain.
-3. Open a project, switch the composer to **Agent** mode, and ask away.
-
-You can also set `ANTHROPIC_API_KEY` in your environment; it takes priority over a saved key.
-
-### Try it on sample data
-
-A disposable Postgres with a realistic e-commerce dataset (customers, orders, products, reviews, …) is included:
-
-```bash
-docker compose -f docker/docker-compose.yml up -d
-```
-
-Connect with host `localhost`, port `5432`, user `kade`, password `kade_dev_password`, database `kade`. See [Local database](#-local-database) for details.
+1. Install [Rust](https://rustup.rs/) and the Dioxus CLI: `cargo install dioxus-cli`.
+2. Clone the repo and run `dx serve --platform desktop`.
+3. *(Optional)* Start the sample database: `docker compose -f docker/docker-compose.yml up -d` (see [Local database](docs/local-database.md)).
+4. Add an Anthropic API key in **Settings → Providers → Anthropic**, or set `ANTHROPIC_API_KEY`.
+5. Create a project, switch the composer to **Agent** mode, and ask a question.
 
 ## 🛠️ Development
 
@@ -109,56 +82,20 @@ Connect with host `localhost`, port `5432`, user `kade`, password `kade_dev_pass
 | Format | `cargo fmt` |
 | End-to-end tests | `./scripts/run-e2e.sh` |
 
-Unit tests never need a model or an API key: the agent loop is tested against a scripted model. The e2e suite drives the real app through an embedded WebDriver. Start the sample database first, since some e2e tests connect to it. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
+Unit tests never need a model or an API key; some e2e tests need the [sample database](docs/local-database.md) running.
 
 **Built with:** [Dioxus](https://dioxuslabs.com/) (desktop UI), [sqlx](https://github.com/launchbadge/sqlx) (Postgres), [rig](https://github.com/0xPlaygrounds/rig) (LLM providers), [Tailwind CSS](https://tailwindcss.com/) and [keyring](https://github.com/hwchen/keyring-rs) (credential storage).
 
-## 💾 Data storage
+## 📚 Documentation
 
-Each project's non-sensitive metadata (name, host, port, username, database)
-is stored at `~/.kade/projects/<id>/project.json`, and app settings at
-`~/.kade/settings.json`.
+- [Local database](docs/local-database.md): the bundled sample Postgres and how to reset it.
+- [Data storage](docs/data-storage.md): where projects, settings and credentials are kept.
+- [Contributing guide](CONTRIBUTING.md): how to propose changes.
 
-Database passwords and the Anthropic API key are stored separately, in the
-OS-native credential store, under the service name `kade`. A project's
-`project.json` holds only a `credential_id` referencing its entry, never the
-password itself.
+## 🤝 Contributing
 
-If no credential store is available (e.g. a headless Linux environment with
-no Secret Service running), `kade` falls back to keeping the password in
-`project.json` rather than losing it, and logs a warning to stderr; it
-retries moving the password to the credential store on every subsequent
-save.
+Issues and pull requests are welcome. Run `cargo fmt`, `cargo clippy` and `cargo test` before opening a PR, and see [CONTRIBUTING.md](CONTRIBUTING.md) for the details.
 
-Deleting a project doesn't yet remove its credential-store entry, so an
-orphaned credential can be left behind under the project's old id.
+## 📄 License
 
-## 🐘 Local database
-
-- `docker/docker-compose.yml` runs a single `postgres:16-alpine` container
-  with a named volume for its data.
-- `docker/init/*.sql` are standard Postgres init scripts, mounted into
-  `/docker-entrypoint-initdb.d`. Postgres runs them in alphabetical order,
-  but **only the first time the container starts against an empty volume.**
-  - `01_schema.sql` creates the ~10-table e-commerce schema (customers,
-    addresses, categories, products, suppliers, orders, order_items,
-    payments, shipments, product_reviews).
-  - `02_generator_pools.sql` loads reusable sample-value pools into a
-    temporary `_gen` schema.
-  - `03`–`10` seed the business tables in FK-dependency order using pure
-    SQL (arrays + `random()`), with tens of thousands of rows on the larger
-    tables.
-  - `99_cleanup.sql` drops the `_gen` schema so only the business schema
-    remains.
-
-If port `5432` is already in use, override it:
-`POSTGRES_PORT=5433 docker compose -f docker/docker-compose.yml up -d`.
-
-```bash
-# Wipe and reseed from scratch (e.g. after editing an init script)
-docker compose -f docker/docker-compose.yml down -v
-docker compose -f docker/docker-compose.yml up -d
-
-# Stop without deleting the data
-docker compose -f docker/docker-compose.yml down
-```
+MIT — see [LICENSE](LICENSE).
