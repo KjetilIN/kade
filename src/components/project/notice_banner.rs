@@ -7,7 +7,7 @@ use crate::components::{Button, ButtonVariant, IconWarningTriangle, IconX};
 
 const fn action_label(action: NoticeAction) -> &'static str {
     match action {
-        NoticeAction::OpenAnthropicSettings => "Open Settings",
+        NoticeAction::OpenProviderSettings(_) => "Open Settings",
     }
 }
 

@@ -171,7 +171,7 @@ impl AgentSession {
     fn finish(mut self, agent: KadeAgent, result: &Result<(), AgentError>) {
         // These fail before the turn starts, so history has neither the
         // message nor the error — keep the live items and add the error.
-        if let Err(error @ (AgentError::NoModel | AgentError::AwaitingApproval)) = result {
+        if let Err(error @ (AgentError::NoModel(_) | AgentError::AwaitingApproval)) = result {
             self.items.write().push(ChatItem::Notice(error.notice()));
         } else {
             let mut items = transcript::from_history(agent.history().messages());

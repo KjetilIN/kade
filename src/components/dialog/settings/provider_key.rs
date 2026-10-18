@@ -1,17 +1,15 @@
-//! Settings → Providers → Anthropic. The key is written straight to the OS
-//! keychain — it never goes through the settings draft or the window's
+//! Settings → Providers → one agent provider's API key. The key is written
+//! straight to the OS keychain — it never goes through the settings draft or the window's
 //! Save button, and the stored key is never read back into the UI.
 
 use std::time::Duration;
 
 use dioxus::prelude::*;
 
-use crate::agent::core::{validate_api_key, ApiKeySource, KadeAgentProvider};
+use crate::agent::core::{validate_api_key, ApiKeySource, KadeAgentProvider, ProviderKeySources};
 use crate::components::{
     Button, ButtonVariant, IconCheck, IconEyeOff, IconEyeOpen, IconX, INPUT_CLASS, LABEL_CLASS,
 };
-
-const PROVIDER: KadeAgentProvider = KadeAgentProvider::Anthropic;
 
 /// How long a success message stays before it's cleared (it fades over
 /// its last second, see `animate-fade-out`).
@@ -23,13 +21,36 @@ enum Feedback {
     Failed(String),
 }
 
-const fn status_text(source: ApiKeySource) -> &'static str {
-    match source {
-        ApiKeySource::Environment => {
-            "Using ANTHROPIC_API_KEY from the environment (it overrides a saved key)."
+/// Prefix for this page's element ids (`{slug}-api-key`, …).
+pub(super) const fn slug(provider: KadeAgentProvider) -> &'static str {
+    match provider {
+        KadeAgentProvider::Anthropic => "anthropic",
+        KadeAgentProvider::OpenCodeGo => "opencode-go",
+    }
+}
+
+/// Where to get a key, shown under the field.
+const fn key_hint(provider: KadeAgentProvider) -> &'static str {
+    match provider {
+        KadeAgentProvider::Anthropic => {
+            "Create a key at console.anthropic.com. It's stored in your system keychain, not in Kade's settings file."
         }
-        ApiKeySource::Keychain => "An API key is saved in the system keychain.",
-        ApiKeySource::Missing => "No API key yet. Kade's agent needs one to answer questions.",
+        KadeAgentProvider::OpenCodeGo => {
+            "Subscribe to OpenCode Go at opencode.ai and copy the key from its console. It's stored in your system keychain, not in Kade's settings file."
+        }
+    }
+}
+
+fn status_text(provider: KadeAgentProvider, source: ApiKeySource) -> String {
+    match source {
+        ApiKeySource::Environment => format!(
+            "Using {} from the environment (it overrides a saved key).",
+            provider.api_key_env_var()
+        ),
+        ApiKeySource::Keychain => "An API key is saved in the system keychain.".to_string(),
+        ApiKeySource::Missing => {
+            "No API key yet. Kade's agent needs one to answer questions.".to_string()
+        }
     }
 }
 
@@ -51,11 +72,11 @@ const fn field_label(source: ApiKeySource) -> &'static str {
     }
 }
 
-const fn placeholder(source: ApiKeySource) -> &'static str {
+fn placeholder(provider: KadeAgentProvider, source: ApiKeySource) -> String {
     match source {
-        ApiKeySource::Missing => "Paste your Anthropic API key",
+        ApiKeySource::Missing => format!("Paste your {} API key", provider.display_name()),
         ApiKeySource::Keychain | ApiKeySource::Environment => {
-            "Paste a new key to replace the saved one"
+            "Paste a new key to replace the saved one".to_string()
         }
     }
 }
@@ -70,26 +91,32 @@ const fn can_remove(source: ApiKeySource, stored: bool) -> bool {
     }
 }
 
-fn save_key(input: &str) -> Result<(), String> {
+fn save_key(provider: KadeAgentProvider, input: &str) -> Result<(), String> {
     let key = validate_api_key(input).map_err(str::to_string)?;
-    PROVIDER
+    provider
         .save_api_key(&key)
         .map_err(|_| "Couldn't save to the system keychain — try again.".to_string())
 }
 
 #[component]
-pub(super) fn AnthropicPage(mut key_source: Signal<ApiKeySource>) -> Element {
+pub(super) fn ProviderKeyPage(
+    provider: KadeAgentProvider,
+    mut key_sources: Signal<ProviderKeySources>,
+) -> Element {
     let mut key_input = use_signal(String::new);
     let mut show_key = use_signal(|| false);
     let mut feedback = use_signal(|| None::<Feedback>);
     let mut feedback_generation = use_signal(|| 0_u64);
-    let mut stored = use_signal(|| PROVIDER.has_stored_api_key());
+    let mut stored = use_signal(|| provider.has_stored_api_key());
     // Re-checked whenever the source is refreshed (a save, a remove, or
     // the window reopening).
     use_effect(move || {
-        key_source();
-        stored.set(PROVIDER.has_stored_api_key());
+        key_sources();
+        stored.set(provider.has_stored_api_key());
     });
+    let mut refresh_source = move || {
+        key_sources.with_mut(|sources| sources.set(provider, provider.api_key_source()));
+    };
 
     let mut show_feedback = move |next: Feedback| {
         let generation = *feedback_generation.peek() + 1;
@@ -106,17 +133,18 @@ pub(super) fn AnthropicPage(mut key_source: Signal<ApiKeySource>) -> Element {
         }
     };
 
-    let source = key_source();
+    let source = key_sources().get(provider);
+    let id = slug(provider);
     let (dot_class, status_class) = status_classes(source);
     let has_input = !key_input.read().trim().is_empty();
     rsx! {
         div { class: "flex max-w-[600px] flex-col gap-[18px]",
             div { class: "flex flex-col gap-1",
                 p {
-                    id: "anthropic-key-status",
+                    id: "{id}-key-status",
                     class: "flex items-center gap-2 text-[13px] {status_class}",
                     span { class: "h-2 w-2 flex-none rounded-full {dot_class}" }
-                    "{status_text(source)}"
+                    "{status_text(provider, source)}"
                 }
                 if source == ApiKeySource::Environment {
                     p { class: "pl-4 text-[12px] text-fg-faint",
@@ -125,15 +153,15 @@ pub(super) fn AnthropicPage(mut key_source: Signal<ApiKeySource>) -> Element {
                 }
             }
             div { class: "flex flex-col gap-2",
-                label { r#for: "anthropic-api-key", class: LABEL_CLASS, "{field_label(source)}" }
+                label { r#for: "{id}-api-key", class: LABEL_CLASS, "{field_label(source)}" }
                 div { class: "relative",
                     input {
-                        id: "anthropic-api-key",
+                        id: "{id}-api-key",
                         class: "{INPUT_CLASS} pr-10",
                         r#type: if show_key() { "text" } else { "password" },
                         autocomplete: "off",
                         spellcheck: "false",
-                        placeholder: placeholder(source),
+                        placeholder: placeholder(provider, source),
                         value: key_input(),
                         oninput: move |event| {
                             key_input.set(event.value());
@@ -153,9 +181,7 @@ pub(super) fn AnthropicPage(mut key_source: Signal<ApiKeySource>) -> Element {
                         }
                     }
                 }
-                p { class: "text-[12px] text-fg-faint",
-                    "Create a key at console.anthropic.com. It's stored in your system keychain, not in Kade's settings file."
-                }
+                p { class: "text-[12px] text-fg-faint", "{key_hint(provider)}" }
             }
             div { class: "flex gap-2",
                 Button {
@@ -163,12 +189,12 @@ pub(super) fn AnthropicPage(mut key_source: Signal<ApiKeySource>) -> Element {
                     button_type: "button".to_string(),
                     disabled: !has_input,
                     onclick: move |_| {
-                        let result = save_key(&key_input.read());
+                        let result = save_key(provider, &key_input.read());
                         match result {
                             Ok(()) => {
                                 key_input.set(String::new());
                                 show_key.set(false);
-                                key_source.set(PROVIDER.api_key_source());
+                                refresh_source();
                                 show_feedback(Feedback::Done("API key saved."));
                             }
                             Err(message) => show_feedback(Feedback::Failed(message)),
@@ -180,9 +206,9 @@ pub(super) fn AnthropicPage(mut key_source: Signal<ApiKeySource>) -> Element {
                     variant: ButtonVariant::Secondary,
                     button_type: "button".to_string(),
                     disabled: !can_remove(source, stored()),
-                    onclick: move |_| match PROVIDER.delete_api_key() {
+                    onclick: move |_| match provider.delete_api_key() {
                         Ok(()) => {
-                            key_source.set(PROVIDER.api_key_source());
+                            refresh_source();
                             show_feedback(Feedback::Done("API key removed."));
                         }
                         Err(_) => show_feedback(Feedback::Failed(
@@ -226,10 +252,18 @@ mod tests {
 
     #[test]
     fn every_source_has_its_own_status() {
-        let texts = SOURCES.map(status_text);
+        let texts = SOURCES.map(|source| status_text(KadeAgentProvider::Anthropic, source));
         assert!(texts[0].contains("ANTHROPIC_API_KEY"));
         assert!(texts[1].contains("keychain"));
         assert!(texts[2].starts_with("No API key"));
+    }
+
+    #[test]
+    fn the_environment_status_names_the_providers_variable() {
+        assert!(
+            status_text(KadeAgentProvider::OpenCodeGo, ApiKeySource::Environment)
+                .contains("OPENCODE_API_KEY")
+        );
     }
 
     #[test]
@@ -247,11 +281,15 @@ mod tests {
             "Replace API key (fallback)"
         );
         assert_eq!(
-            placeholder(ApiKeySource::Missing),
+            placeholder(KadeAgentProvider::Anthropic, ApiKeySource::Missing),
             "Paste your Anthropic API key"
         );
         assert_eq!(
-            placeholder(ApiKeySource::Keychain),
+            placeholder(KadeAgentProvider::OpenCodeGo, ApiKeySource::Missing),
+            "Paste your OpenCode Go API key"
+        );
+        assert_eq!(
+            placeholder(KadeAgentProvider::OpenCodeGo, ApiKeySource::Keychain),
             "Paste a new key to replace the saved one"
         );
     }
@@ -266,7 +304,11 @@ mod tests {
 
     #[test]
     fn an_invalid_key_is_rejected_before_anything_is_stored() {
-        assert_eq!(save_key("   "), Err("Paste an API key first.".to_string()));
-        assert!(save_key("sk-ant one").is_err());
+        let provider = KadeAgentProvider::OpenCodeGo;
+        assert_eq!(
+            save_key(provider, "   "),
+            Err("Paste an API key first.".to_string())
+        );
+        assert!(save_key(provider, "sk one").is_err());
     }
 }

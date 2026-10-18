@@ -151,6 +151,127 @@ async fn model_picker() {
     assert_eq!(value_of(&client, "#agent-input").await, "");
 }
 
+const OPENCODE_PORT: u16 = 4515;
+const OPENCODE_KEY_PORT: u16 = 4516;
+
+/// Opens the first seeded project in Agent mode.
+async fn open_agent_mode(client: &Client) {
+    dom::click(
+        client,
+        Locator::XPath(&locator::text_partial("button", "Open project")),
+    )
+    .await;
+    dom::click(
+        client,
+        Locator::XPath(&locator::text_exact("button", "E2E Unreachable Project")),
+    )
+    .await;
+    dom::click(client, Locator::Css(r#"button[aria-label="Agent mode"]"#)).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_provider_without_a_key_offers_no_models() {
+    let home = fixtures::seeded_home();
+    // Only the Anthropic key is set.
+    let (_app, client) = process::launch_with_env(
+        OPENCODE_PORT,
+        home.path(),
+        &[("ANTHROPIC_API_KEY", "sk-ant-e2e-placeholder")],
+    )
+    .await;
+    open_agent_mode(&client).await;
+
+    eprintln!("== OpenCode Go is listed, but only as a way to add its key ==");
+    dom::set_value(&client, AGENT_INPUT, "/model").await;
+    assert!(dom::exists(&client, PICKER).await, "picker should open");
+    dom::find(&client, PICKER_INPUT)
+        .await
+        .send_keys(" kimi-k3")
+        .await
+        .unwrap();
+    let list = dom::wait_for_text(&client, PICKER, |t| t.contains("No API key")).await;
+    assert!(
+        list.contains("Settings → Providers → OpenCode Go"),
+        "got: {list}"
+    );
+    assert!(
+        !dom::exists_now(&client, Locator::Css("#model-option-kimi-k3")).await,
+        "a model without a key must not be offered"
+    );
+
+    eprintln!("== Enter on the exact id selects nothing ==");
+    dom::press_enter(&client).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        dom::exists_now(&client, PICKER).await,
+        "nothing was selectable, so the picker stays open"
+    );
+    dom::press_escape(&client).await;
+    assert!(
+        dom::not_exists(&client, PICKER).await,
+        "Escape should close"
+    );
+    let chip = dom::wait_for_text(&client, Locator::Css("form"), |t| {
+        t.contains("claude-sonnet-4-5")
+    })
+    .await;
+    assert!(chip.contains("claude-sonnet-4-5"), "got: {chip}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn arrow_keys_scroll_to_and_pick_an_opencode_go_model() {
+    let home = fixtures::seeded_home();
+    let (_app, client) = process::launch_with_env(
+        OPENCODE_KEY_PORT,
+        home.path(),
+        &[
+            ("ANTHROPIC_API_KEY", "sk-ant-e2e-placeholder"),
+            ("OPENCODE_API_KEY", "sk-opencode-e2e-placeholder"),
+        ],
+    )
+    .await;
+    open_agent_mode(&client).await;
+
+    dom::set_value(&client, AGENT_INPUT, "/model").await;
+    assert!(dom::exists(&client, PICKER).await, "picker should open");
+    dom::focus(&client, "#model-picker-input").await;
+
+    eprintln!("== the highlight stays in view as it moves down the list ==");
+    // From claude-sonnet-4-5 (first), nine rows down is mimo-v2.6-pro —
+    // well below the list's fold.
+    for _ in 0..9 {
+        dom::press_arrow_down(&client).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let visible = client
+        .execute(
+            "const row = document.getElementById('model-option-mimo-v2.6-pro'); \
+             const list = row.closest('.overflow-y-auto'); \
+             const r = row.getBoundingClientRect(), l = list.getBoundingClientRect(); \
+             return list.scrollTop > 0 && r.top >= l.top && r.bottom <= l.bottom;",
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert_eq!(visible, serde_json::Value::Bool(true));
+
+    eprintln!("== Enter picks it, and the composer stays usable ==");
+    dom::press_enter(&client).await;
+    assert!(
+        dom::not_exists(&client, PICKER).await,
+        "picker should close"
+    );
+    let chip = dom::wait_for_text(&client, Locator::Css("form"), |t| {
+        t.contains("mimo-v2.6-pro")
+    })
+    .await;
+    assert!(chip.contains("mimo-v2.6-pro"), "got: {chip}");
+    assert!(
+        !dom::exists_now(&client, Locator::Css("#agent-missing-key")).await,
+        "a model with a key must not lock the composer"
+    );
+}
+
 const CLEAR_PORT: u16 = 4514;
 
 #[tokio::test(flavor = "current_thread")]

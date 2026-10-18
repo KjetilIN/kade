@@ -17,7 +17,8 @@ use rig::providers::anthropic::Anthropic;
 
 use crate::agent::history::KadeAgentHistoryManager;
 use crate::agent::message::{AgentNotice, KadeAgentMessage, NoticeAction, ToolCallId};
-use crate::agent::providers::MOCK_PROVIDERS;
+use crate::agent::opencode;
+use crate::agent::providers::{find_model, ModelWire};
 use crate::agent::tools::effect::{decide, PermissionDecision, PermissionMode};
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::output::ToolOutput;
@@ -32,21 +33,34 @@ aggregates). When you show SQL to the user, make it correct for Postgres. Be con
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KadeAgentProvider {
     Anthropic,
+    /// opencode.ai's subscription gateway to open coding models. It serves
+    /// some models over Chat Completions and others over Messages.
+    OpenCodeGo,
 }
 
 impl KadeAgentProvider {
+    pub const ALL: [Self; 2] = [Self::Anthropic, Self::OpenCodeGo];
+
     /// Maps a provider name from the catalog in `providers.rs`.
     pub fn from_catalog_name(name: &str) -> Option<Self> {
-        match name {
-            "Anthropic" => Some(Self::Anthropic),
-            _ => None,
+        Self::ALL
+            .into_iter()
+            .find(|provider| provider.display_name() == name)
+    }
+
+    /// The name shown to the user; also the provider's catalog name.
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Anthropic => "Anthropic",
+            Self::OpenCodeGo => "OpenCode Go",
         }
     }
 
     /// Environment variable checked before the OS credential store.
-    const fn api_key_env_var(self) -> &'static str {
+    pub const fn api_key_env_var(self) -> &'static str {
         match self {
             Self::Anthropic => "ANTHROPIC_API_KEY",
+            Self::OpenCodeGo => "OPENCODE_API_KEY",
         }
     }
 
@@ -54,6 +68,7 @@ impl KadeAgentProvider {
     pub(crate) const fn credential_id(self) -> &'static str {
         match self {
             Self::Anthropic => "agent-provider:anthropic",
+            Self::OpenCodeGo => "agent-provider:opencode-go",
         }
     }
 
@@ -85,9 +100,26 @@ impl KadeAgentProvider {
         ApiKeySource::resolve(env_key.as_deref(), self.has_stored_api_key())
     }
 
-    fn build_model(self, model_id: &str, api_key: String) -> DynModel<Completion> {
+    /// Whether requests carry the conversation's session id, so a new
+    /// conversation needs a rebuilt model.
+    const fn uses_sessions(self) -> bool {
+        matches!(self, Self::OpenCodeGo)
+    }
+
+    /// `session_id` names the conversation, for providers that cache
+    /// prompts per session.
+    fn build_model(
+        self,
+        selection: &ModelSelection,
+        api_key: String,
+        session_id: &str,
+    ) -> DynModel<Completion> {
+        let model_id = selection.model_id.as_str();
         match self {
             Self::Anthropic => Anthropic::new(api_key).completion(model_id).erase(),
+            Self::OpenCodeGo => {
+                opencode::build_model(selection.wire, model_id, api_key, session_id)
+            }
         }
     }
 }
@@ -114,6 +146,25 @@ impl ApiKeySource {
     }
 }
 
+/// Where each provider's key comes from, indexed by provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderKeySources([ApiKeySource; KadeAgentProvider::ALL.len()]);
+
+impl ProviderKeySources {
+    /// Reads every provider's key source now.
+    pub fn load() -> Self {
+        Self(KadeAgentProvider::ALL.map(KadeAgentProvider::api_key_source))
+    }
+
+    pub const fn get(self, provider: KadeAgentProvider) -> ApiKeySource {
+        self.0[provider as usize]
+    }
+
+    pub const fn set(&mut self, provider: KadeAgentProvider, source: ApiKeySource) {
+        self.0[provider as usize] = source;
+    }
+}
+
 /// Cleans up a pasted API key: surrounding whitespace is dropped, an empty
 /// key or one with whitespace inside is rejected.
 pub fn validate_api_key(input: &str) -> Result<String, &'static str> {
@@ -132,18 +183,18 @@ pub fn validate_api_key(input: &str) -> Result<String, &'static str> {
 pub struct ModelSelection {
     pub provider: KadeAgentProvider,
     pub model_id: String,
+    pub wire: ModelWire,
 }
 
 impl ModelSelection {
     /// The selection for a model id from the catalog in `providers.rs`;
-    /// `None` for an unknown id or one whose provider isn't configured.
+    /// `None` for an unknown id or one whose provider isn't supported.
     pub fn for_model_id(model_id: &str) -> Option<Self> {
-        let provider = MOCK_PROVIDERS.iter().find(|provider| {
-            provider.configured && provider.models.iter().any(|model| model.id == model_id)
-        })?;
+        let (provider, model) = find_model(model_id)?;
         Some(Self {
             provider: KadeAgentProvider::from_catalog_name(provider.name)?,
             model_id: model_id.to_string(),
+            wire: model.wire,
         })
     }
 }
@@ -196,9 +247,9 @@ pub enum AgentEvent {
 
 #[derive(Debug)]
 pub enum AgentError {
-    /// No model is set up yet (no API key).
-    NoModel,
-    Provider(Box<rig::ProviderError>),
+    /// No model is set up yet: this provider has no API key.
+    NoModel(KadeAgentProvider),
+    Provider(KadeAgentProvider, Box<rig::ProviderError>),
     /// The provider reported the turn failed (e.g. a refusal).
     Refused(String),
     Cancelled,
@@ -211,11 +262,14 @@ pub enum AgentError {
 impl fmt::Display for AgentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoModel => write!(
-                f,
-                "No Anthropic API key — add one in Settings → Providers → Anthropic."
-            ),
-            Self::Provider(error) => write!(f, "{error}"),
+            Self::NoModel(provider) => {
+                let name = provider.display_name();
+                write!(
+                    f,
+                    "No {name} API key — add one in Settings → Providers → {name}."
+                )
+            }
+            Self::Provider(_, error) => write!(f, "{error}"),
             Self::Refused(message) => write!(f, "the model ended the turn: {message}"),
             Self::Cancelled => write!(f, "cancelled"),
             Self::IterationLimit(limit) => {
@@ -235,11 +289,9 @@ impl AgentError {
     /// tool calls).
     pub fn notice(&self) -> AgentNotice {
         match self {
-            Self::NoModel => {
-                AgentNotice::alert("No Anthropic API key yet — add one to use Agent mode.")
-                    .with_action(NoticeAction::OpenAnthropicSettings)
-            }
-            Self::Provider(error) => provider_notice(error),
+            Self::NoModel(provider) => AgentNotice::alert(missing_key_message(*provider))
+                .with_action(NoticeAction::OpenProviderSettings(*provider)),
+            Self::Provider(provider, error) => provider_notice(*provider, error),
             Self::Refused(reason) => {
                 AgentNotice::notice(format!("The model stopped here: {reason}"))
             }
@@ -286,7 +338,16 @@ fn classify_provider_failure(
     }
 }
 
-fn provider_notice(error: &rig::ProviderError) -> AgentNotice {
+/// What to show when `provider` has no API key yet.
+pub fn missing_key_message(provider: KadeAgentProvider) -> String {
+    format!(
+        "No {} API key yet — add one to use Agent mode.",
+        provider.display_name()
+    )
+}
+
+fn provider_notice(provider: KadeAgentProvider, error: &rig::ProviderError) -> AgentNotice {
+    let name = provider.display_name();
     let failure = if matches!(error, rig::ProviderError::InvalidAuthentication(_)) {
         ProviderFailure::InvalidKey
     } else {
@@ -294,19 +355,19 @@ fn provider_notice(error: &rig::ProviderError) -> AgentNotice {
         classify_provider_failure(report.kind, report.http_status, report.code.as_deref())
     };
     match failure {
-        ProviderFailure::InvalidKey => AgentNotice::alert(
-            "Anthropic rejected the request — the saved key looks invalid. Check it in Settings.",
-        )
-        .with_action(NoticeAction::OpenAnthropicSettings),
-        ProviderFailure::RateLimited => {
-            AgentNotice::alert("Hit Anthropic's rate limit — wait a moment and try again.")
-        }
-        ProviderFailure::Overloaded => {
-            AgentNotice::alert("Anthropic is temporarily overloaded — try again shortly.")
-        }
-        ProviderFailure::Network => {
-            AgentNotice::alert("Couldn't reach Anthropic — check your connection and try again.")
-        }
+        ProviderFailure::InvalidKey => AgentNotice::alert(format!(
+            "{name} rejected the request — the saved key looks invalid. Check it in Settings."
+        ))
+        .with_action(NoticeAction::OpenProviderSettings(provider)),
+        ProviderFailure::RateLimited => AgentNotice::alert(format!(
+            "Hit {name}'s rate limit — wait a moment and try again."
+        )),
+        ProviderFailure::Overloaded => AgentNotice::alert(format!(
+            "{name} is temporarily overloaded — try again shortly."
+        )),
+        ProviderFailure::Network => AgentNotice::alert(format!(
+            "Couldn't reach {name} — check your connection and try again."
+        )),
         ProviderFailure::Other => AgentNotice::alert(error.to_string()),
     }
 }
@@ -324,6 +385,9 @@ pub struct KadeAgent {
     api_key: Option<String>,
     /// `None` until the selected provider has an API key.
     model: Option<DynModel<Completion>>,
+    /// Identifies this conversation to the provider (OpenCode Go caches
+    /// prompts per session); renewed by `clear_conversation`.
+    session_id: String,
     config: AgentConfig,
     history: KadeAgentHistoryManager,
     tools: ToolExecutor,
@@ -339,13 +403,15 @@ impl KadeAgent {
     /// `AgentError::NoModel` until `set_api_key` is called.
     pub fn new(selection: ModelSelection, config: AgentConfig, tools: ToolExecutor) -> Self {
         let api_key = selection.provider.load_api_key();
+        let session_id = opencode::new_session_id();
         let model = api_key
             .clone()
-            .map(|key| selection.provider.build_model(&selection.model_id, key));
+            .map(|key| selection.provider.build_model(&selection, key, &session_id));
         Self {
             selection,
             api_key,
             model,
+            session_id,
             history: KadeAgentHistoryManager::new(config.max_context_chars),
             config,
             tools,
@@ -411,9 +477,14 @@ impl KadeAgent {
 
     /// Starts over: forgets every message, so the next turn sends the model
     /// no earlier context, and drops any calls waiting for approval.
+    /// Empties the history and starts a new provider session.
     pub fn clear_conversation(&mut self) {
         self.history.clear();
         self.awaiting_approval.clear();
+        self.session_id = opencode::new_session_id();
+        if self.selection.provider.uses_sessions() {
+            self.rebuild_model();
+        }
     }
 
     pub const fn history(&self) -> &KadeAgentHistoryManager {
@@ -448,7 +519,7 @@ impl KadeAgent {
             return Err(AgentError::AwaitingApproval);
         }
         if self.model.is_none() {
-            return Err(AgentError::NoModel);
+            return Err(AgentError::NoModel(self.selection.provider));
         }
         self.cancelled.store(false, Ordering::Relaxed);
         self.history
@@ -545,11 +616,12 @@ impl KadeAgent {
         &self,
         request: CompletionRequest,
     ) -> Result<CompletionResponse, AgentError> {
-        let model = self.model.as_ref().ok_or(AgentError::NoModel)?;
+        let provider = self.selection.provider;
+        let model = self.model.as_ref().ok_or(AgentError::NoModel(provider))?;
         model
             .call(request)
             .await
-            .map_err(|error| AgentError::Provider(Box::new(error)))
+            .map_err(|error| AgentError::Provider(provider, Box::new(error)))
     }
 
     /// Records the response's text and tool calls in history and returns the
@@ -682,7 +754,7 @@ impl KadeAgent {
         self.model = self.api_key.clone().map(|key| {
             self.selection
                 .provider
-                .build_model(&self.selection.model_id, key)
+                .build_model(&self.selection, key, &self.session_id)
         });
     }
 }
@@ -698,7 +770,7 @@ mod tests {
 
     use super::*;
     use crate::agent::message::NoticeTier;
-    use crate::agent::providers::MOCK_PROVIDERS;
+    use crate::agent::providers::PROVIDERS;
     use crate::db::driver::SqlDriver;
 
     /// An agent on a scripted model. Its tools hold a driver that never
@@ -709,9 +781,11 @@ mod tests {
             selection: ModelSelection {
                 provider: KadeAgentProvider::Anthropic,
                 model_id: "test-model".into(),
+                wire: ModelWire::Anthropic,
             },
             api_key: None,
             model: Some(model.clone().erase()),
+            session_id: "test-session".into(),
             history: KadeAgentHistoryManager::new(config.max_context_chars),
             config,
             tools: ToolExecutor::new(SqlDriver::disconnected(), Duration::from_secs(1), 50),
@@ -867,7 +941,7 @@ mod tests {
 
         let (result, events) = send(&mut agent, "hi").await;
 
-        assert!(matches!(result, Err(AgentError::Provider(_))));
+        assert!(matches!(result, Err(AgentError::Provider(..))));
         assert!(matches!(events.last(), Some(AgentEvent::Failed(_))));
         assert!(matches!(
             agent.history().messages().last(),
@@ -920,7 +994,7 @@ mod tests {
 
         let (result, _) = send(&mut agent, "hi").await;
 
-        assert!(matches!(result, Err(AgentError::NoModel)));
+        assert!(matches!(result, Err(AgentError::NoModel(_))));
         assert!(agent.history().messages().is_empty());
     }
 
@@ -1049,6 +1123,7 @@ mod tests {
         agent.set_model(ModelSelection {
             provider: KadeAgentProvider::Anthropic,
             model_id: "claude-opus-5-5".into(),
+            wire: ModelWire::Anthropic,
         });
 
         assert_eq!(agent.selection().model_id, "claude-opus-5-5");
@@ -1057,8 +1132,8 @@ mod tests {
     }
 
     #[test]
-    fn every_configured_catalog_provider_maps_to_a_provider() {
-        for provider in MOCK_PROVIDERS.iter().filter(|provider| provider.configured) {
+    fn every_supported_catalog_provider_maps_to_a_provider() {
+        for provider in PROVIDERS.iter().filter(|provider| provider.supported) {
             assert!(
                 KadeAgentProvider::from_catalog_name(provider.name).is_some(),
                 "{}",
@@ -1084,12 +1159,66 @@ mod tests {
             Some(ModelSelection {
                 provider: KadeAgentProvider::Anthropic,
                 model_id: crate::agent::providers::DEFAULT_MODEL_ID.into(),
+                wire: ModelWire::Anthropic,
             })
         );
     }
 
     #[test]
-    fn unknown_or_unconfigured_model_ids_have_no_selection() {
+    fn opencode_go_models_carry_their_wire() {
+        let chat = ModelSelection::for_model_id("kimi-k3").unwrap();
+        assert_eq!(chat.provider, KadeAgentProvider::OpenCodeGo);
+        assert_eq!(chat.wire, ModelWire::OpenAiChat);
+        let messages = ModelSelection::for_model_id("minimax-m3").unwrap();
+        assert_eq!(messages.provider, KadeAgentProvider::OpenCodeGo);
+        assert_eq!(messages.wire, ModelWire::Anthropic);
+    }
+
+    #[test]
+    fn every_catalog_model_builds_without_a_network_call() {
+        for provider in PROVIDERS.iter().filter(|provider| provider.supported) {
+            let kade_provider = KadeAgentProvider::from_catalog_name(provider.name).unwrap();
+            for model in provider.models {
+                let selection = ModelSelection::for_model_id(model.id).unwrap();
+                let built = kade_provider.build_model(&selection, "sk-test".into(), "s");
+                assert_eq!(built.id(), Some(model.id));
+            }
+        }
+    }
+
+    #[test]
+    fn clearing_starts_a_new_provider_session() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        agent.set_model(ModelSelection::for_model_id("kimi-k3").unwrap());
+        agent.set_api_key("sk-opencode".into());
+        let before = agent.session_id.clone();
+
+        agent.clear_conversation();
+
+        assert_ne!(agent.session_id, before);
+        assert!(agent.model.is_some());
+    }
+
+    #[test]
+    fn switching_provider_rebuilds_on_the_new_wire() {
+        let model = MockCompletionModel::text("unused");
+        let mut agent = agent(&model, AgentConfig::default());
+        agent.set_api_key("sk-test".into());
+
+        agent.set_model(ModelSelection::for_model_id("glm-5.3").unwrap());
+        // The OpenCode Go key is looked up again, not carried over.
+        assert_ne!(agent.api_key.as_deref(), Some("sk-test"));
+        agent.set_api_key("sk-opencode".into());
+
+        assert_eq!(agent.selection().provider, KadeAgentProvider::OpenCodeGo);
+        let model = agent.model.as_ref().unwrap();
+        assert_eq!(model.name(), "opencode-go");
+        assert_eq!(model.id(), Some("glm-5.3"));
+    }
+
+    #[test]
+    fn unknown_or_unsupported_model_ids_have_no_selection() {
         assert_eq!(ModelSelection::for_model_id("gpt-5"), None);
         assert_eq!(ModelSelection::for_model_id("OpenAI"), None);
         assert_eq!(ModelSelection::for_model_id(""), None);
@@ -1162,14 +1291,23 @@ mod tests {
 
     #[test]
     fn the_missing_key_error_says_where_to_add_one() {
-        assert!(AgentError::NoModel.to_string().contains("Settings"));
+        let error = AgentError::NoModel(KadeAgentProvider::OpenCodeGo);
+        assert_eq!(
+            error.to_string(),
+            "No OpenCode Go API key — add one in Settings → Providers → OpenCode Go."
+        );
     }
 
     #[test]
     fn the_missing_key_notice_offers_to_open_settings() {
-        let notice = AgentError::NoModel.notice();
+        let notice = AgentError::NoModel(KadeAgentProvider::Anthropic).notice();
         assert_eq!(notice.tier, NoticeTier::Alert);
-        assert_eq!(notice.action, Some(NoticeAction::OpenAnthropicSettings));
+        assert_eq!(
+            notice.action,
+            Some(NoticeAction::OpenProviderSettings(
+                KadeAgentProvider::Anthropic
+            ))
+        );
     }
 
     #[test]
@@ -1249,10 +1387,10 @@ mod tests {
             headers: HeaderMap::new(),
         });
         assert_eq!(
-            AgentError::Provider(Box::new(rate_limited))
+            AgentError::Provider(KadeAgentProvider::OpenCodeGo, Box::new(rate_limited))
                 .notice()
                 .message,
-            "Hit Anthropic's rate limit — wait a moment and try again."
+            "Hit OpenCode Go's rate limit — wait a moment and try again."
         );
 
         let unauthorized = rig::ProviderError::from(Error::InvalidStatusCodeWithDetails {
@@ -1260,12 +1398,20 @@ mod tests {
             body: "{}".into(),
             headers: HeaderMap::new(),
         });
-        let notice = AgentError::Provider(Box::new(unauthorized)).notice();
-        assert_eq!(notice.action, Some(NoticeAction::OpenAnthropicSettings));
+        let notice =
+            AgentError::Provider(KadeAgentProvider::Anthropic, Box::new(unauthorized)).notice();
+        assert_eq!(
+            notice.action,
+            Some(NoticeAction::OpenProviderSettings(
+                KadeAgentProvider::Anthropic
+            ))
+        );
 
         let other = rig::ProviderError::Provider("weird".into());
         assert_eq!(
-            AgentError::Provider(Box::new(other)).notice().tier,
+            AgentError::Provider(KadeAgentProvider::Anthropic, Box::new(other))
+                .notice()
+                .tier,
             NoticeTier::Alert
         );
     }

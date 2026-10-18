@@ -12,8 +12,8 @@ pub use project::{
 
 mod dialog;
 pub use dialog::{
-    use_dialog, AnthropicKeyStatus, DeleteProjectDialog, DialogHost, DialogKind, DialogState,
-    ModelPickerRequest, OpenSettingsRequest, RefreshSchemaRequest, RenameTarget,
+    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, ModelPickerRequest,
+    OpenSettingsRequest, ProviderKeyStatus, RefreshSchemaRequest, RenameTarget,
     SettingsShowGeneration, SettingsTarget, SettingsTargetRequest, SettingsWindowHandle,
     SettingsWindowRoot, SettingsWindowRootProps,
 };
