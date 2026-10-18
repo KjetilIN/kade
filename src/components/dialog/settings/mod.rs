@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 
-use crate::agent::core::{ApiKeySource, KadeAgentProvider};
+use crate::agent::core::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
 use crate::components::dialog::{
-    AnthropicKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
+    ProviderKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
 };
 use crate::components::{
     Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
@@ -10,18 +10,18 @@ use crate::components::{
 };
 use crate::state::SettingsState;
 
-mod anthropic;
 mod appearance;
 mod editor;
 mod general;
 mod keymap;
+mod provider_key;
 mod tree;
 
-use anthropic::AnthropicPage;
 use appearance::AppearancePage;
 use editor::EditorPage;
 use general::GeneralPage;
 use keymap::KeymapPage;
+use provider_key::ProviderKeyPage;
 use tree::{row_class, Page, TREE};
 
 const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
@@ -42,7 +42,7 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 pub fn SettingsWindowRoot(
     saved: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
-    anthropic_key: AnthropicKeyStatus,
+    provider_keys: ProviderKeyStatus,
     target: SettingsTargetRequest,
 ) -> Element {
     rsx! {
@@ -79,7 +79,7 @@ pub fn SettingsWindowRoot(
         document::Link { rel: "stylesheet", href: TAILWIND_CSS }
         div {
             style: "display: contents; {saved.read().root_style()}",
-            SettingsPanel { saved, show_generation, anthropic_key, target }
+            SettingsPanel { saved, show_generation, provider_keys, target }
         }
     }
 }
@@ -113,10 +113,10 @@ const fn provider_dot_class(configured: bool) -> &'static str {
 fn SettingsPanel(
     mut saved: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
-    anthropic_key: AnthropicKeyStatus,
+    provider_keys: ProviderKeyStatus,
     target: SettingsTargetRequest,
 ) -> Element {
-    let mut anthropic_key = anthropic_key.0;
+    let mut provider_keys = provider_keys.0;
     let mut target = target.0;
     let mut save_error = use_signal(|| None::<String>);
 
@@ -138,17 +138,18 @@ fn SettingsPanel(
     use_effect(move || {
         show_generation.0.read();
         save_error.set(None);
-        anthropic_key.set(KadeAgentProvider::Anthropic.api_key_source());
+        provider_keys.set(ProviderKeySources::load());
         // `peek`: only a reopen should apply a target, not setting one.
         let requested = *target.peek();
-        if requested == Some(SettingsTarget::AnthropicKey) {
+        if let Some(SettingsTarget::ProviderKey(provider)) = requested {
             target.set(None);
-            selected.set(Page::ProviderAnthropic);
+            selected.set(Page::for_provider(provider));
             providers_open.set(true);
+            let input_id = format!("{}-api-key", provider_key::slug(provider));
             // After the page has rendered its input.
-            spawn(async {
+            spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                document::eval("document.getElementById('anthropic-api-key')?.focus()");
+                document::eval(&format!("document.getElementById({input_id:?})?.focus()"));
             });
         }
         let current = saved.read().clone();
@@ -229,8 +230,11 @@ fn SettingsPanel(
                                                 if is_providers {
                                                     span {
                                                         class: provider_dot_class(
-                                                            child == Page::ProviderAnthropic
-                                                                && anthropic_key() != ApiKeySource::Missing,
+                                                            child
+                                                                .provider()
+                                                                .is_some_and(|provider| {
+                                                                    provider_keys().get(provider) != ApiKeySource::Missing
+                                                                }),
                                                         ),
                                                     }
                                                 } else {
@@ -261,7 +265,9 @@ fn SettingsPanel(
                     } else if page == Page::Keymap {
                         KeymapPage { draft }
                     } else if page == Page::ProviderAnthropic {
-                        AnthropicPage { key_source: anthropic_key }
+                        ProviderKeyPage { provider: KadeAgentProvider::Anthropic, key_sources: provider_keys }
+                    } else if page == Page::ProviderOpenCodeGo {
+                        ProviderKeyPage { provider: KadeAgentProvider::OpenCodeGo, key_sources: provider_keys }
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }

@@ -3,6 +3,7 @@
 //! request (`KadeAgentHistoryManager::to_request_history`), so a provider or
 //! rig change never ripples into the UI.
 
+use crate::agent::core::KadeAgentProvider;
 use crate::agent::tools::output::ToolOutput;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,7 +28,8 @@ pub enum NoticeTier {
 /// Something the user can do about a notice, offered as a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeAction {
-    OpenAnthropicSettings,
+    /// Settings → Providers → this provider, with its key field focused.
+    OpenProviderSettings(KadeAgentProvider),
 }
 
 /// Why a turn ended early, as the UI shows it.
@@ -151,8 +153,13 @@ mod tests {
         assert_eq!(soft.tier, NoticeTier::Soft);
         assert_eq!(soft.action, None);
         assert_eq!(
-            soft.with_action(NoticeAction::OpenAnthropicSettings).action,
-            Some(NoticeAction::OpenAnthropicSettings)
+            soft.with_action(NoticeAction::OpenProviderSettings(
+                KadeAgentProvider::Anthropic
+            ))
+            .action,
+            Some(NoticeAction::OpenProviderSettings(
+                KadeAgentProvider::Anthropic
+            ))
         );
     }
 }

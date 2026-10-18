@@ -9,6 +9,7 @@ use std::time::Duration;
 use super::model_picker::{focus_input_at_end, ModelPicker, SlashCommandText, AGENT_INPUT_ID};
 use super::notice_banner::notice_icon;
 use crate::agent::commands::{self, is_command, parse_slash_command, CommandOutcome, SlashCommand};
+use crate::agent::core::{missing_key_message, KadeAgentProvider};
 use crate::agent::message::NoticeTier;
 use crate::agent::transcript::TurnState;
 use crate::components::{use_toast, ModelPickerRequest};
@@ -47,33 +48,32 @@ pub enum AgentLock {
         action: String,
     },
     AwaitingApproval,
-    /// There's no API key, so a message could only fail.
-    MissingKey,
+    /// The selected model's provider has no API key, so a message could
+    /// only fail.
+    MissingKey(KadeAgentProvider),
 }
 
 impl AgentLock {
-    pub fn new(state: &TurnState, key_missing: bool) -> Self {
+    /// `missing_key` is the selected model's provider when it has no key.
+    pub fn new(state: &TurnState, missing_key: Option<KadeAgentProvider>) -> Self {
         match state {
             TurnState::Running { action } => Self::Working {
                 action: action.clone(),
             },
             TurnState::AwaitingApproval => Self::AwaitingApproval,
-            TurnState::Idle | TurnState::Failed if key_missing => Self::MissingKey,
-            TurnState::Idle | TurnState::Failed => Self::Open,
+            TurnState::Idle | TurnState::Failed => missing_key.map_or(Self::Open, Self::MissingKey),
         }
     }
 }
 
-const MISSING_KEY_MESSAGE: &str = "No Anthropic API key yet — add one to use Agent mode.";
-
-const fn lock_message(lock: &AgentLock) -> &'static str {
+fn lock_message(lock: &AgentLock) -> String {
     match lock {
         AgentLock::Working { .. } => {
-            "Agent is working — new messages are disabled until it finishes"
+            "Agent is working — new messages are disabled until it finishes".to_string()
         }
-        AgentLock::AwaitingApproval => "Waiting on your approval above",
-        AgentLock::MissingKey => MISSING_KEY_MESSAGE,
-        AgentLock::Open => "",
+        AgentLock::AwaitingApproval => "Waiting on your approval above".to_string(),
+        AgentLock::MissingKey(provider) => missing_key_message(*provider),
+        AgentLock::Open => String::new(),
     }
 }
 
@@ -82,28 +82,31 @@ const fn lock_message(lock: &AgentLock) -> &'static str {
 fn render_agent_lock(
     lock: &AgentLock,
     compact: bool,
-    on_open_settings: EventHandler<()>,
+    on_open_settings: EventHandler<KadeAgentProvider>,
 ) -> Element {
     let message = lock_message(lock);
     match lock {
         AgentLock::Open => rsx! {},
-        AgentLock::MissingKey => rsx! {
-            div {
-                id: "agent-missing-key",
-                role: "alert",
-                class: if compact { "flex min-w-0 flex-1 items-center gap-2 text-xs text-fg" } else { "flex items-center gap-2.5 rounded-lg border border-error-border px-3 py-2 text-[13px] text-fg" },
-                {notice_icon(NoticeTier::Alert)}
-                span { class: "min-w-0 flex-1 truncate", "{message}" }
-                Button {
-                    variant: ButtonVariant::Primary,
-                    button_type: "button",
-                    disabled: false,
-                    small: true,
-                    onclick: move |_| on_open_settings.call(()),
-                    "Open Settings"
+        AgentLock::MissingKey(provider) => {
+            let provider = *provider;
+            rsx! {
+                div {
+                    id: "agent-missing-key",
+                    role: "alert",
+                    class: if compact { "flex min-w-0 flex-1 items-center gap-2 text-xs text-fg" } else { "flex items-center gap-2.5 rounded-lg border border-error-border px-3 py-2 text-[13px] text-fg" },
+                    {notice_icon(NoticeTier::Alert)}
+                    span { class: "min-w-0 flex-1 truncate", "{message}" }
+                    Button {
+                        variant: ButtonVariant::Primary,
+                        button_type: "button",
+                        disabled: false,
+                        small: true,
+                        onclick: move |_| on_open_settings.call(provider),
+                        "Open Settings"
+                    }
                 }
             }
-        },
+        }
         AgentLock::Working { action } => rsx! {
             div {
                 id: "agent-working",
@@ -251,7 +254,7 @@ pub fn InputSection(
     #[props(default)]
     agent_lock: AgentLock,
     on_agent_stop: Option<EventHandler<()>>,
-    on_open_settings: Option<EventHandler<()>>,
+    on_open_settings: Option<EventHandler<KadeAgentProvider>>,
 ) -> Element {
     let on_agent_stop = on_agent_stop.unwrap_or_default();
     let on_open_settings = on_open_settings.unwrap_or_default();
@@ -757,25 +760,30 @@ mod tests {
             action: "Running read_schema…".into(),
         };
         assert_eq!(
-            AgentLock::new(&running, true),
+            AgentLock::new(&running, Some(KadeAgentProvider::Anthropic)),
             AgentLock::Working {
                 action: "Running read_schema…".into()
             }
         );
         assert_eq!(
-            AgentLock::new(&TurnState::AwaitingApproval, false),
+            AgentLock::new(&TurnState::AwaitingApproval, None),
             AgentLock::AwaitingApproval
         );
+        let go = KadeAgentProvider::OpenCodeGo;
         assert_eq!(
-            AgentLock::new(&TurnState::Idle, true),
-            AgentLock::MissingKey
+            AgentLock::new(&TurnState::Idle, Some(go)),
+            AgentLock::MissingKey(go)
         );
         assert_eq!(
-            AgentLock::new(&TurnState::Failed, true),
-            AgentLock::MissingKey
+            AgentLock::new(&TurnState::Failed, Some(go)),
+            AgentLock::MissingKey(go)
         );
-        assert_eq!(AgentLock::new(&TurnState::Idle, false), AgentLock::Open);
-        assert_eq!(AgentLock::new(&TurnState::Failed, false), AgentLock::Open);
+        assert_eq!(AgentLock::new(&TurnState::Idle, None), AgentLock::Open);
+        assert_eq!(AgentLock::new(&TurnState::Failed, None), AgentLock::Open);
+        assert_eq!(
+            lock_message(&AgentLock::MissingKey(go)),
+            "No OpenCode Go API key yet — add one to use Agent mode."
+        );
     }
 
     #[test]

@@ -4,12 +4,12 @@ use dioxus::prelude::*;
 
 use super::agent_session::{use_agent_session, TurnSettings};
 use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
-use crate::agent::core::ApiKeySource;
+use crate::agent::core::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::agent::message::NoticeAction;
 use crate::components::{
-    tool_row_id, use_toast, AgentLock, AnthropicKeyStatus, ConfirmUnsafeQueryDialog,
-    DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
-    OutputCanvas, OutputView, QueryOutput, QueryStats, SchemaBrowser, SettingsTarget,
+    tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel,
+    InputSection, InputSubmission, Nav, OpenSettingsRequest, OutputCanvas, OutputView,
+    ProviderKeyStatus, QueryOutput, QueryStats, SchemaBrowser, SettingsTarget,
     SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
@@ -187,7 +187,7 @@ pub fn ProjectPage(id: String) -> Element {
     let mut pending_execution = use_signal(|| None::<PendingExecution>);
     let mut output_view = use_signal(|| OutputView::Query);
     let agent = use_agent_session();
-    let anthropic_key = use_context::<AnthropicKeyStatus>().0;
+    let provider_keys = use_context::<ProviderKeyStatus>().0;
     let mut settings_target = use_context::<SettingsTargetRequest>().0;
     let mut open_settings_request = use_context::<OpenSettingsRequest>().0;
 
@@ -199,8 +199,8 @@ pub fn ProjectPage(id: String) -> Element {
         }
     });
 
-    let mut open_anthropic_settings = move || {
-        settings_target.set(Some(SettingsTarget::AnthropicKey));
+    let mut open_provider_settings = move |provider: KadeAgentProvider| {
+        settings_target.set(Some(SettingsTarget::ProviderKey(provider)));
         open_settings_request.with_mut(|request| *request = request.wrapping_add(1));
     };
     let mut show_approval = move || {
@@ -217,7 +217,11 @@ pub fn ProjectPage(id: String) -> Element {
         }
     };
     let agent_state = agent.turn_state();
-    let agent_lock = AgentLock::new(&agent_state, anthropic_key() == ApiKeySource::Missing);
+    // Only the selected model's provider needs a key.
+    let missing_key = ModelSelection::for_model_id(&settings.read().selected_model)
+        .map(|selection| selection.provider)
+        .filter(|provider| provider_keys().get(*provider) == ApiKeySource::Missing);
+    let agent_lock = AgentLock::new(&agent_state, missing_key);
 
     use_effect(move || {
         let project_id = project_id.clone();
@@ -340,7 +344,9 @@ pub fn ProjectPage(id: String) -> Element {
                         agent_open_runs: agent.open_runs,
                         on_agent_approve: move |(call_id, approved)| agent.approve(call_id, approved),
                         on_agent_notice_action: move |action| match action {
-                            NoticeAction::OpenAnthropicSettings => open_anthropic_settings(),
+                            NoticeAction::OpenProviderSettings(provider) => {
+                                open_provider_settings(provider);
+                            }
                         },
                         on_show_approval: move |()| show_approval(),
                         on_rerun: move |corrected: String| {
@@ -368,7 +374,7 @@ pub fn ProjectPage(id: String) -> Element {
                     schema,
                     agent_lock,
                     on_agent_stop: move |()| agent.stop(),
-                    on_open_settings: move |()| open_anthropic_settings(),
+                    on_open_settings: open_provider_settings,
                     on_submit: move |input: InputSubmission| {
                         if input.model == InputModel::Agent {
                             // Slash commands are never sent to the agent: `/model`

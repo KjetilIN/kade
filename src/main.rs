@@ -13,10 +13,10 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 
-use agent::core::KadeAgentProvider;
+use agent::core::ProviderKeySources;
 use components::{
-    use_dialog, AnthropicKeyStatus, DialogHost, DialogKind, DialogState, ModelPickerRequest,
-    OpenSettingsRequest, RefreshSchemaRequest, RenameTarget, SchemaBrowserOpen,
+    use_dialog, DialogHost, DialogKind, DialogState, ModelPickerRequest, OpenSettingsRequest,
+    ProviderKeyStatus, RefreshSchemaRequest, RenameTarget, SchemaBrowserOpen,
     SettingsShowGeneration, SettingsTargetRequest, SettingsWindowHandle, SettingsWindowRoot,
     SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
 };
@@ -73,7 +73,7 @@ const WINDOW_BACKGROUND: (u8, u8, u8, u8) = (0x10, 0x16, 0x13, 0xff);
 async fn create_settings_window(
     settings: Signal<SettingsState>,
     show_generation: SettingsShowGeneration,
-    anthropic_key: AnthropicKeyStatus,
+    provider_keys: ProviderKeyStatus,
     target: SettingsTargetRequest,
 ) -> dioxus::desktop::DesktopContext {
     let window = WindowBuilder::new()
@@ -96,7 +96,7 @@ async fn create_settings_window(
         SettingsWindowRootProps {
             saved: settings,
             show_generation,
-            anthropic_key,
+            provider_keys,
             target,
         },
     );
@@ -143,9 +143,8 @@ fn App() -> Element {
     });
     let window_handle = use_context_provider(|| SettingsWindowHandle(Signal::new(None)));
     let show_generation = use_context_provider(|| SettingsShowGeneration(Signal::new(0_u64)));
-    let anthropic_key = use_context_provider(|| {
-        AnthropicKeyStatus(Signal::new(KadeAgentProvider::Anthropic.api_key_source()))
-    });
+    let provider_keys =
+        use_context_provider(|| ProviderKeyStatus(Signal::new(ProviderKeySources::load())));
     let settings_target = use_context_provider(|| SettingsTargetRequest(Signal::new(None)));
     use_context_provider(|| OpenSettingsRequest(Signal::new(0_u64)));
 
@@ -173,7 +172,7 @@ fn App() -> Element {
                 let context = create_settings_window(
                     settings,
                     show_generation,
-                    anthropic_key,
+                    provider_keys,
                     settings_target,
                 )
                 .await;
@@ -212,7 +211,7 @@ fn AppLayout() -> Element {
     let root_style = settings.read().root_style();
     let mut refresh_schema_request = use_context::<RefreshSchemaRequest>().0;
     let mut model_picker_request = use_context::<ModelPickerRequest>().0;
-    let anthropic_key = use_context::<AnthropicKeyStatus>();
+    let provider_keys = use_context::<ProviderKeyStatus>();
     let settings_target = use_context::<SettingsTargetRequest>();
     let open_settings_request = use_context::<OpenSettingsRequest>().0;
 
@@ -241,7 +240,7 @@ fn AppLayout() -> Element {
             let context = create_settings_window(
                 settings,
                 SettingsShowGeneration(show_generation),
-                anthropic_key,
+                provider_keys,
                 settings_target,
             )
             .await;

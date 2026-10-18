@@ -151,6 +151,48 @@ async fn model_picker() {
     assert_eq!(value_of(&client, "#agent-input").await, "");
 }
 
+const OPENCODE_PORT: u16 = 4515;
+
+#[tokio::test(flavor = "current_thread")]
+async fn opencode_go_model_needs_its_own_key() {
+    let home = fixtures::seeded_home();
+    // Only the Anthropic key is set, so picking an OpenCode Go model should
+    // lock the composer on the missing OpenCode Go key.
+    let (_app, client) = process::launch_with_env(
+        OPENCODE_PORT,
+        home.path(),
+        &[("ANTHROPIC_API_KEY", "sk-ant-e2e-placeholder")],
+    )
+    .await;
+    dom::click(
+        &client,
+        Locator::XPath(&locator::text_partial("button", "Open project")),
+    )
+    .await;
+    dom::click(
+        &client,
+        Locator::XPath(&locator::text_exact("button", "E2E Unreachable Project")),
+    )
+    .await;
+    dom::click(&client, Locator::Css(r#"button[aria-label="Agent mode"]"#)).await;
+
+    eprintln!("== an OpenCode Go model without its key locks the composer ==");
+    dom::set_value(&client, AGENT_INPUT, "/model").await;
+    assert!(dom::exists(&client, PICKER).await, "picker should open");
+    dom::find(&client, PICKER_INPUT)
+        .await
+        .send_keys(" kimi-k3")
+        .await
+        .unwrap();
+    dom::wait_for_text(&client, PICKER, |t| !t.contains("claude-opus-4-5")).await;
+    dom::press_enter(&client).await;
+    let lock = dom::wait_for_text(&client, Locator::Css("#agent-missing-key"), |t| {
+        t.contains("OpenCode Go")
+    })
+    .await;
+    assert!(lock.contains("No OpenCode Go API key yet"), "got: {lock}");
+}
+
 const CLEAR_PORT: u16 = 4514;
 
 #[tokio::test(flavor = "current_thread")]
