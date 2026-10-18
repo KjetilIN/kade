@@ -26,19 +26,18 @@ Ask questions about your data in plain language, or write SQL yourself, in one f
 ## 🎬 Demo
 
 <!--
-  GitHub only plays videos inline when they're uploaded as attachments.
-  For an inline player: drag docs/demos/demo-advanced-query.mp4 into any
-  PR or issue comment box on GitHub, copy the user-attachments/assets/...
-  URL it produces, and paste it on its own line below this comment.
+  The GIF autoplays on GitHub (videos never do, not even uploaded ones).
+  It's the MP4 at 1.5x speed; clicking it opens the full-quality video.
+  Regenerate both from a new recording with ffmpeg, see docs/demos/README.md.
 -->
 
 <p align="center">
   <a href="docs/demos/demo-advanced-query.mp4">
-    <img src="docs/demos/demo-advanced-query.png" alt="Demo: the agent working through a cohort retention analysis, one tool call at a time" width="85%" />
+    <img src="docs/demos/demo-advanced-query.gif" alt="Demo: the agent working through a cohort retention analysis, one tool call at a time" width="85%" />
   </a>
 </p>
 
-<p align="center"><a href="docs/demos/demo-advanced-query.mp4"><b>▶ Watch the demo (55 s)</b></a>: the agent working through a multi-step cohort retention analysis.</p>
+<p align="center"><sub>The agent working through a multi-step cohort retention analysis (1.5× speed). <a href="docs/demos/demo-advanced-query.mp4">Watch the full-quality video (55 s)</a>.</sub></p>
 
 ## ✨ Key features
 
