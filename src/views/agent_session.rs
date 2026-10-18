@@ -141,6 +141,20 @@ impl AgentSession {
         });
     }
 
+    /// Empties the transcript and the agent's history. Ignored while a turn
+    /// is running, since the agent is checked out until it finishes.
+    pub fn clear(mut self) {
+        if (self.running)() {
+            return;
+        }
+        if let Some(agent) = self.agent.write().as_mut() {
+            agent.clear_conversation();
+        }
+        self.items.write().clear();
+        self.open_runs.write().clear();
+        self.unseen.set(false);
+    }
+
     /// Stops the running turn at its next step.
     pub fn stop(self) {
         if let Some(cancel) = self.cancel.read().as_ref() {

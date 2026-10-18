@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 
 use super::agent_session::{use_agent_session, TurnSettings};
-use crate::agent::commands::parse_slash_command;
+use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::core::ApiKeySource;
 use crate::agent::message::NoticeAction;
 use crate::components::{
@@ -371,9 +371,16 @@ pub fn ProjectPage(id: String) -> Element {
                     on_open_settings: move |()| open_anthropic_settings(),
                     on_submit: move |input: InputSubmission| {
                         if input.model == InputModel::Agent {
-                            // Slash commands (e.g. `/model`) are handled by the
-                            // composer itself, never sent to the agent.
-                            if parse_slash_command(&input.value).is_none() {
+                            // Slash commands are never sent to the agent: `/model`
+                            // is handled by the composer as it's typed, `/clear` here.
+                            if let Some(parsed) = parse_slash_command(&input.value) {
+                                if commands::handle(parsed.command)
+                                    == CommandOutcome::ClearConversation
+                                {
+                                    output_view.set(OutputView::Agent);
+                                    agent.clear();
+                                }
+                            } else {
                                 output_view.set(OutputView::Agent);
                                 let settings = settings.read();
                                 agent.send(

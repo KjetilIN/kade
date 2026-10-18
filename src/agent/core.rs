@@ -409,6 +409,13 @@ impl KadeAgent {
         &self.selection
     }
 
+    /// Starts over: forgets every message, so the next turn sends the model
+    /// no earlier context, and drops any calls waiting for approval.
+    pub fn clear_conversation(&mut self) {
+        self.history.clear();
+        self.awaiting_approval.clear();
+    }
+
     pub const fn history(&self) -> &KadeAgentHistoryManager {
         &self.history
     }
@@ -936,6 +943,47 @@ mod tests {
         });
         agent.awaiting_approval.push(call);
         ToolCallId("a".into())
+    }
+
+    #[tokio::test]
+    async fn clearing_sends_the_next_turn_without_earlier_context() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::text("First answer."),
+            MockTurn::text("Second answer."),
+        ]);
+        let mut agent = agent(&model, AgentConfig::default());
+        send(&mut agent, "first question").await.0.unwrap();
+
+        agent.clear_conversation();
+        assert!(agent.history().messages().is_empty());
+        send(&mut agent, "second question").await.0.unwrap();
+
+        let requests = model.requests();
+        let second = format!("{:?}", requests[1].chat_history);
+        assert!(second.contains("second question"));
+        assert!(
+            !second.contains("first question") && !second.contains("First answer."),
+            "the cleared turn must not reach the model: {second}"
+        );
+        // Same shape as a first turn: nothing but the system prompt and
+        // the new question.
+        assert_eq!(
+            requests[1].chat_history.len(),
+            requests[0].chat_history.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn clearing_drops_calls_waiting_for_approval() {
+        let model = MockCompletionModel::text("Fresh start.");
+        let mut agent = agent(&model, AgentConfig::default());
+        park_call(&mut agent);
+
+        agent.clear_conversation();
+
+        assert_eq!(agent.awaiting_approval().count(), 0);
+        let (result, _) = send(&mut agent, "next").await;
+        assert!(result.is_ok(), "a cleared agent takes new messages");
     }
 
     #[tokio::test]

@@ -101,8 +101,6 @@ impl KadeAgentHistoryManager {
             .collect()
     }
 
-    // For a future "new conversation" action.
-    #[allow(dead_code)]
     pub fn clear(&mut self) {
         self.messages.clear();
     }

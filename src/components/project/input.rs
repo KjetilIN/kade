@@ -284,6 +284,8 @@ pub fn InputSection(
         if let Some(parsed) = parse_slash_command(text) {
             match commands::handle(parsed.command) {
                 CommandOutcome::OpenModelPicker => open_model_picker(),
+                // Runs on submit instead (see the project page), not while typing.
+                CommandOutcome::ClearConversation => {}
             }
         }
     };

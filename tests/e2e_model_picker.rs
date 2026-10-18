@@ -150,3 +150,46 @@ async fn model_picker() {
     );
     assert_eq!(value_of(&client, "#agent-input").await, "");
 }
+
+const CLEAR_PORT: u16 = 4514;
+
+#[tokio::test(flavor = "current_thread")]
+async fn clear_command() {
+    let home = fixtures::seeded_home();
+    let (_app, client) = process::launch_with_env(
+        CLEAR_PORT,
+        home.path(),
+        &[("ANTHROPIC_API_KEY", "sk-ant-e2e-placeholder")],
+    )
+    .await;
+    dom::click(
+        &client,
+        Locator::XPath(&locator::text_partial("button", "Open project")),
+    )
+    .await;
+    dom::click(
+        &client,
+        Locator::XPath(&locator::text_exact("button", "E2E Unreachable Project")),
+    )
+    .await;
+    dom::click(&client, Locator::Css(r#"button[aria-label="Agent mode"]"#)).await;
+
+    eprintln!("== /clear is handled by kade, not sent to the agent ==");
+    dom::set_value(&client, AGENT_INPUT, "/clear").await;
+    assert!(
+        !dom::exists_now(&client, PICKER).await,
+        "/clear must not open the model picker"
+    );
+    dom::focus(&client, "#agent-input").await;
+    dom::press_ctrl_enter(&client).await;
+    let transcript = Locator::Css("#agent-transcript");
+    let transcript_text = dom::wait_for_text(&client, transcript, |t| {
+        t.contains("Ask a question about your database")
+    })
+    .await;
+    assert!(
+        transcript_text.contains("Ask a question about your database")
+            && !transcript_text.contains("/clear"),
+        "expected an empty conversation, got: {transcript_text}"
+    );
+}
