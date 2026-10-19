@@ -8,7 +8,7 @@ pub(super) enum Page {
     ProviderOpenCodeGo,
     ProviderOpenAi,
     ProviderLocal,
-    AgentCheckpoints,
+    Agent,
     Connections,
     Editor,
     Keymap,
@@ -24,7 +24,7 @@ impl Page {
             Self::ProviderOpenCodeGo => "OpenCode Go",
             Self::ProviderOpenAi => "OpenAI",
             Self::ProviderLocal => "Local / custom",
-            Self::AgentCheckpoints => "Checkpoints",
+            Self::Agent => "Agent",
             Self::Connections => "Connections",
             Self::Editor => "Editor",
             Self::Keymap => "Keymap / Hotkeys",
@@ -38,8 +38,8 @@ impl Page {
             | Self::ProviderOpenCodeGo
             | Self::ProviderOpenAi
             | Self::ProviderLocal => "PROVIDERS",
-            Self::AgentCheckpoints => "AGENT",
             Self::General
+            | Self::Agent
             | Self::Appearance
             | Self::Connections
             | Self::Editor
@@ -97,8 +97,8 @@ pub(super) const TREE: [TreeEntry; 8] = [
     },
     TreeEntry {
         label: "Agent",
-        page: None,
-        children: &[Page::AgentCheckpoints],
+        page: Some(Page::Agent),
+        children: &[],
     },
     TreeEntry {
         label: "Connections",

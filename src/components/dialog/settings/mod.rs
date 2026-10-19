@@ -10,6 +10,7 @@ use crate::components::{
 };
 use crate::state::SettingsState;
 
+mod agent;
 mod appearance;
 mod editor;
 mod general;
@@ -17,6 +18,7 @@ mod keymap;
 mod provider_key;
 mod tree;
 
+use agent::AgentPage;
 use appearance::AppearancePage;
 use editor::EditorPage;
 use general::GeneralPage;
@@ -264,6 +266,8 @@ fn SettingsPanel(
                         EditorPage { draft, editor_font_size_text, tab_width_text }
                     } else if page == Page::Keymap {
                         KeymapPage { draft }
+                    } else if page == Page::Agent {
+                        AgentPage { draft }
                     } else if page == Page::ProviderAnthropic {
                         ProviderKeyPage { provider: KadeAgentProvider::Anthropic, key_sources: provider_keys }
                     } else if page == Page::ProviderOpenCodeGo {
