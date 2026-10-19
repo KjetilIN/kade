@@ -6,16 +6,18 @@ use crate::agent::tools::effect::ToolEffect;
 pub enum ToolType {
     SelectQuery,
     ReadSchema,
+    ReadTableColumns,
 }
 
 impl ToolType {
-    pub const ALL: [Self; 2] = [Self::SelectQuery, Self::ReadSchema];
+    pub const ALL: [Self; 3] = [Self::SelectQuery, Self::ReadSchema, Self::ReadTableColumns];
 
     /// The name the model calls this tool by.
     pub const fn name(self) -> &'static str {
         match self {
             Self::SelectQuery => "select_query",
             Self::ReadSchema => "read_schema",
+            Self::ReadTableColumns => "read_table_columns",
         }
     }
 
@@ -28,7 +30,7 @@ impl ToolType {
     /// and runs inside a read-only transaction.
     pub const fn effect(self) -> ToolEffect {
         match self {
-            Self::SelectQuery | Self::ReadSchema => ToolEffect::ReadOnly,
+            Self::SelectQuery | Self::ReadSchema | Self::ReadTableColumns => ToolEffect::ReadOnly,
         }
     }
 
@@ -42,10 +44,12 @@ impl ToolType {
                  aggregate when you only need a summary."
             }
             Self::ReadSchema => {
-                "Inspect the database schema. With no arguments, lists every table as \
-                 `schema.table` with its approximate row count. With `table`, lists that \
-                 table's columns, types and primary key. Call this before writing queries \
-                 against tables you haven't seen yet."
+                "List every table in the database as `schema.table` with its approximate \
+                 row count. Use read_table_columns to see a table's columns."
+            }
+            Self::ReadTableColumns => {
+                "List one table's columns, types and primary key. Call this before writing \
+                 queries against a table you haven't seen yet."
             }
         }
     }
@@ -64,12 +68,17 @@ impl ToolType {
             }),
             Self::ReadSchema => json!({
                 "type": "object",
+                "properties": {}
+            }),
+            Self::ReadTableColumns => json!({
+                "type": "object",
                 "properties": {
                     "table": {
                         "type": "string",
-                        "description": "Table to describe, optionally schema-qualified (`public.users`). Omit to list all tables."
+                        "description": "Table to describe, optionally schema-qualified (`public.users`)."
                     }
-                }
+                },
+                "required": ["table"]
             }),
         }
     }

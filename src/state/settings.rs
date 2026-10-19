@@ -112,6 +112,9 @@ pub struct SettingsState {
     /// Id of the agent model picked via `/model`. Only ever a model of a
     /// supported provider — see `set_selected_model`.
     pub selected_model: String,
+    /// Whether a finished turn's tool calls fold into one "N steps" line.
+    /// Off by default: they stay listed one by one.
+    pub collapse_tool_calls: bool,
 }
 
 impl Default for SettingsState {
@@ -127,6 +130,7 @@ impl Default for SettingsState {
             default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
             hotkeys: HotkeyBindings::default(),
             selected_model: DEFAULT_MODEL_ID.to_string(),
+            collapse_tool_calls: false,
         }
     }
 }
@@ -310,6 +314,20 @@ mod tests {
         assert_eq!(failure, None);
         assert_eq!(loaded, settings);
         assert!(base.join(FILENAME).is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn settings_saved_before_a_field_existed_load_its_default() {
+        let base = unique_temp_dir("older");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join(FILENAME), r#"{ "font_size": 16 }"#).unwrap();
+
+        let (settings, failure) = SettingsState::load_from(&base);
+
+        assert_eq!(failure, None);
+        assert_eq!(settings.font_size, 16);
+        assert!(!settings.collapse_tool_calls);
         let _ = fs::remove_dir_all(&base);
     }
 

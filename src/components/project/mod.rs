@@ -10,8 +10,8 @@ mod markdown;
 mod notice_banner;
 
 mod agent_transcript;
-pub use agent_transcript::tool_row_id;
 use agent_transcript::AgentTranscript;
+pub use agent_transcript::{follow_agent_transcript, tool_row_id};
 
 mod output_canvas;
 pub use output_canvas::{OutputCanvas, OutputView, QueryOutput, QueryStats};

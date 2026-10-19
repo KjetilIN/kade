@@ -8,7 +8,7 @@ use crate::agent::tools::output::ToolOutput;
 use crate::agent::tools::tool_types::ToolType;
 use crate::components::QueryOutput;
 use crate::db::driver::SqlDriver;
-use crate::db::schema::TableInfo;
+use crate::db::schema::{SchemaSnapshot, TableInfo};
 use crate::sql::statements::split_statements;
 
 /// First words of statements that only read. `WITH` can still hide a
@@ -49,9 +49,12 @@ impl ToolExecutor {
                 Some(sql) => self.select_query(sql).await,
                 None => ToolOutput::error("This call is missing its `sql` argument."),
             },
-            ToolType::ReadSchema => {
-                let table = args.get("table").and_then(serde_json::Value::as_str);
-                self.read_schema(table).await
+            ToolType::ReadSchema => self.read_schema().await,
+            ToolType::ReadTableColumns => {
+                match args.get("table").and_then(serde_json::Value::as_str) {
+                    Some(table) => self.read_table_columns(table).await,
+                    None => ToolOutput::error("This call is missing its `table` argument."),
+                }
             }
         }
     }
@@ -83,34 +86,32 @@ impl ToolExecutor {
         }
     }
 
-    /// `None` lists tables; `Some(table)` describes that table's columns.
-    async fn read_schema(&mut self, table: Option<&str>) -> ToolOutput {
+    /// Lists every table with its approximate row count.
+    async fn read_schema(&mut self) -> ToolOutput {
         let snapshot = match self.driver.fetch_schema().await {
             Ok(snapshot) => snapshot,
             Err(error) => return ToolOutput::error(format!("Couldn't read the schema: {error}")),
         };
-        let tables = snapshot.schemas.iter().flat_map(|schema| {
-            schema
-                .tables
-                .iter()
-                .map(move |table| (schema.name.as_str(), table))
-        });
+        let mut text = String::new();
+        for (schema, table) in tables_of(&snapshot) {
+            let rows = table
+                .approx_row_count
+                .map_or_else(String::new, |count| format!(" (~{count} rows)"));
+            let _ = writeln!(text, "{schema}.{}{rows}", table.name);
+        }
+        if text.is_empty() {
+            text.push_str("The connected role can't see any tables.");
+        }
+        ToolOutput::ok(text, false)
+    }
 
-        let Some(wanted) = table else {
-            let mut text = String::new();
-            for (schema, table) in tables {
-                let rows = table
-                    .approx_row_count
-                    .map_or_else(String::new, |count| format!(" (~{count} rows)"));
-                let _ = writeln!(text, "{schema}.{}{rows}", table.name);
-            }
-            if text.is_empty() {
-                text.push_str("The connected role can't see any tables.");
-            }
-            return ToolOutput::ok(text, false);
+    /// Describes the columns of the table named `wanted`.
+    async fn read_table_columns(&mut self, wanted: &str) -> ToolOutput {
+        let snapshot = match self.driver.fetch_schema().await {
+            Ok(snapshot) => snapshot,
+            Err(error) => return ToolOutput::error(format!("Couldn't read the schema: {error}")),
         };
-
-        let matches: Vec<_> = tables
+        let matches: Vec<_> = tables_of(&snapshot)
             .filter(|(schema, table)| {
                 table.name.eq_ignore_ascii_case(wanted)
                     || format!("{schema}.{}", table.name).eq_ignore_ascii_case(wanted)
@@ -118,7 +119,7 @@ impl ToolExecutor {
             .collect();
         if matches.is_empty() {
             return ToolOutput::error(format!(
-                "There's no table named `{wanted}`. Run read_schema with no arguments to see what's available."
+                "There's no table named `{wanted}`. Run read_schema to see what's available."
             ));
         }
         let text = matches
@@ -218,6 +219,16 @@ fn truncate_cell(value: &str) -> String {
     }
 }
 
+/// Every table in the snapshot, paired with its schema's name.
+fn tables_of(snapshot: &SchemaSnapshot) -> impl Iterator<Item = (&str, &TableInfo)> {
+    snapshot.schemas.iter().flat_map(|schema| {
+        schema
+            .tables
+            .iter()
+            .map(move |table| (schema.name.as_str(), table))
+    })
+}
+
 fn describe_table(schema: &str, table: &TableInfo) -> String {
     let mut text = format!("{schema}.{}", table.name);
     if let Some(count) = table.approx_row_count {
@@ -262,6 +273,15 @@ mod tests {
             .await;
         assert!(output.is_error);
         assert!(output.content.contains("`sql`"));
+    }
+
+    #[tokio::test]
+    async fn read_table_columns_requires_the_table_argument() {
+        let output = executor()
+            .execute(ToolType::ReadTableColumns, &json!({}))
+            .await;
+        assert!(output.is_error);
+        assert!(output.content.contains("`table`"));
     }
 
     #[tokio::test]

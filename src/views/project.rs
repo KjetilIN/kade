@@ -7,10 +7,10 @@ use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::core::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::agent::message::NoticeAction;
 use crate::components::{
-    tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel,
-    InputSection, InputSubmission, Nav, OpenSettingsRequest, OutputCanvas, OutputView,
-    ProviderKeyStatus, QueryOutput, QueryStats, SchemaBrowser, SettingsTarget,
-    SettingsTargetRequest,
+    follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog,
+    DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
+    OutputCanvas, OutputView, ProviderKeyStatus, QueryOutput, QueryStats, SchemaBrowser,
+    SettingsTarget, SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
@@ -342,6 +342,7 @@ pub fn ProjectPage(id: String) -> Element {
                         agent_state,
                         agent_unseen: (agent.unseen)(),
                         agent_open_runs: agent.open_runs,
+                        agent_collapse_tool_calls: settings.read().collapse_tool_calls,
                         on_agent_approve: move |(call_id, approved)| agent.approve(call_id, approved),
                         on_agent_notice_action: move |action| match action {
                             NoticeAction::OpenProviderSettings(provider) => {
@@ -399,6 +400,7 @@ pub fn ProjectPage(id: String) -> Element {
                                         max_rows: settings.default_row_limit as usize,
                                     },
                                 );
+                                follow_agent_transcript();
                             }
                             return;
                         }

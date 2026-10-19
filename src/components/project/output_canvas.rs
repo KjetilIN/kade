@@ -1131,6 +1131,8 @@ pub fn OutputCanvas(
     /// A turn ended while the Query tab was showing.
     agent_unseen: bool,
     agent_open_runs: Signal<HashSet<String>>,
+    /// Fold a finished turn's tool calls into one "N steps" line.
+    agent_collapse_tool_calls: bool,
     on_agent_approve: EventHandler<(ToolCallId, bool)>,
     on_agent_notice_action: EventHandler<NoticeAction>,
     /// Shows the Agent tab and scrolls to the call waiting for approval.
@@ -1245,6 +1247,7 @@ pub fn OutputCanvas(
                             items: agent_items,
                             running: agent_running,
                             open_runs: agent_open_runs,
+                            collapse_tool_calls: agent_collapse_tool_calls,
                             on_approve: on_agent_approve,
                             on_notice_action: on_agent_notice_action,
                         }

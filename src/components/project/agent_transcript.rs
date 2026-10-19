@@ -1,17 +1,22 @@
 //! The Agent tab: the conversation, with each turn's tool calls grouped
 //! into one run above the answer. A running turn's run is open so its
-//! calls can be watched; once the turn ends it collapses to "N steps".
+//! calls can be watched; once the turn ends it stays listed, or collapses
+//! to "N steps" when the `collapse_tool_calls` setting is on.
 
 use std::collections::HashSet;
 
 use dioxus::prelude::*;
 
 use crate::agent::message::{NoticeAction, ToolCallId};
-use crate::agent::transcript::{blocks, sql_of, Block, ChatItem, Run, ToolStatus};
+use crate::agent::transcript::{blocks, pending_step, sql_of, Block, ChatItem, Run, ToolStatus};
 use crate::components::project::code_block::CodeBlock;
 use crate::components::project::markdown::MarkdownText;
 use crate::components::project::notice_banner::NoticeBanner;
 use crate::components::{Button, ButtonVariant, IconCheck, IconChevron, IconX, Spinner};
+
+/// Within this many pixels of the bottom, the transcript keeps following
+/// new content.
+const FOLLOW_THRESHOLD_PX: u32 = 40;
 
 /// The one-line heading of a tool call's row.
 fn tool_summary(name: &str, status: &ToolStatus) -> String {
@@ -19,8 +24,57 @@ fn tool_summary(name: &str, status: &ToolStatus) -> String {
         ToolStatus::Running => format!("Running {name}…"),
         ToolStatus::AwaitingApproval => format!("{name} needs your approval"),
         ToolStatus::Done(output) if output.is_error => format!("{name} failed"),
-        ToolStatus::Done(_) => format!("Ran {name}"),
+        ToolStatus::Done(_) => format!("Tool {name}"),
     }
+}
+
+/// The table a call is about, shown as a chip next to its heading. The
+/// default `public` schema is left out.
+fn table_label(args: &serde_json::Value) -> Option<String> {
+    let table = args.get("table")?.as_str()?;
+    let unqualified = table
+        .get(..7)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("public."))
+        .map_or(table, |_| &table[7..]);
+    Some(unqualified.to_string())
+}
+
+/// Keeps the scroll container pinned to the bottom as the transcript grows,
+/// until the user scrolls up; scrolling back down resumes following. Only
+/// an upward scroll stops it, since the scroll event of our own jump to the
+/// bottom can arrive after more content was added. The container is shared
+/// with the Query tab and outlives the transcript, so its scroll listener is
+/// only added once.
+fn follow_bottom_script() -> String {
+    format!(
+        "const transcript = document.getElementById('agent-transcript');
+        const el = transcript?.closest('.output-scroll');
+        if (el) {{
+            el.dataset.follow = 'true';
+            if (!el.dataset.followListener) {{
+                el.dataset.followListener = 'true';
+                let lastTop = el.scrollTop;
+                el.addEventListener('scroll', () => {{
+                    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    if (gap < {FOLLOW_THRESHOLD_PX}) el.dataset.follow = 'true';
+                    else if (el.scrollTop < lastTop) el.dataset.follow = 'false';
+                    lastTop = el.scrollTop;
+                }});
+            }}
+            new ResizeObserver(() => {{
+                if (el.dataset.follow !== 'false') el.scrollTop = el.scrollHeight;
+            }}).observe(transcript);
+        }}"
+    )
+}
+
+/// Jumps to the bottom of the transcript and follows it again, e.g. after
+/// the user sends a message.
+pub fn follow_agent_transcript() {
+    let _ = document::eval(
+        "const el = document.getElementById('agent-transcript')?.closest('.output-scroll');
+        if (el) { el.dataset.follow = 'true'; el.scrollTop = el.scrollHeight; }",
+    );
 }
 
 /// The collapsed run's line, e.g. "3 steps · 1 recovered".
@@ -53,12 +107,23 @@ pub fn AgentTranscript(
     running: bool,
     /// The keys of runs the user opened after their turn ended.
     open_runs: Signal<HashSet<String>>,
+    /// Fold a finished turn's tool calls into one "N steps" line.
+    collapse_tool_calls: bool,
     on_approve: EventHandler<(ToolCallId, bool)>,
     on_notice_action: EventHandler<NoticeAction>,
 ) -> Element {
     let blocks = blocks(&items);
+    let thinking = pending_step(&items, running);
     rsx! {
-        div { id: "agent-transcript", class: "flex min-h-full flex-col gap-4",
+        div {
+            id: "agent-transcript",
+            // `flex-none`: as a shrinkable flex item it would stay the
+            // container's height and overflow it, and the ResizeObserver
+            // that follows the bottom would never see it grow.
+            class: "flex min-h-full flex-none flex-col gap-4",
+            onmounted: move |_| {
+                let _ = document::eval(&follow_bottom_script());
+            },
             if blocks.is_empty() {
                 p { class: "m-auto text-sm text-fg-faint",
                     "Ask a question about your database in Agent mode."
@@ -84,19 +149,29 @@ pub fn AgentTranscript(
                         let pending = run.items.iter().any(|item| {
                             matches!(item, ChatItem::Tool { status: ToolStatus::AwaitingApproval, .. })
                         });
-                        let open = live || pending || open_runs.read().contains(&run.key);
+                        // A live or paused run can't be collapsed.
+                        let collapsible = collapse_tool_calls && !live && !pending;
+                        let open = !collapsible || open_runs.read().contains(&run.key);
                         rsx! {
                             RunGroup {
                                 key: "{run.key}",
                                 run,
                                 open,
-                                // A live or paused run can't be collapsed.
-                                collapsible: !live && !pending,
+                                collapsible,
                                 open_runs,
                                 on_approve,
                             }
                         }
                     }
+                }
+            }
+            if let Some(label) = thinking {
+                div {
+                    id: "agent-thinking",
+                    role: "status",
+                    class: "flex items-center gap-2 px-2 py-1.5 font-mono text-xs text-fg-muted",
+                    Spinner { class: "h-3.5 w-3.5" }
+                    "{label}"
                 }
             }
         }
@@ -176,6 +251,7 @@ fn ToolRow(
         "text-fg-muted"
     };
     let summary = tool_summary(&name, &status);
+    let table = table_label(&args);
     let approve_id = call_id.clone();
     let deny_id = call_id.clone();
 
@@ -192,6 +268,11 @@ fn ToolRow(
                     onclick: move |_| expanded.set(!expanded()),
                     {status_icon(&status)}
                     span { class: "truncate", "{summary}" }
+                    if let Some(table) = table {
+                        span { class: "flex-none rounded-full border border-accent-border px-1.5 py-px text-[11px] text-accent",
+                            "{table}"
+                        }
+                    }
                     if can_expand {
                         IconChevron { class: "h-3 w-3 flex-none text-fg-faint transition", open }
                     }
@@ -279,12 +360,33 @@ mod tests {
                 "select_query",
                 &ToolStatus::Done(ToolOutput::ok("x", false))
             ),
-            "Ran select_query"
+            "Tool select_query"
         );
         assert_eq!(
             tool_summary("select_query", &ToolStatus::Done(ToolOutput::error("bad"))),
             "select_query failed"
         );
+    }
+
+    #[test]
+    fn table_labels_leave_out_the_public_schema() {
+        assert_eq!(
+            table_label(&json!({ "table": "public.users" })).as_deref(),
+            Some("users")
+        );
+        assert_eq!(
+            table_label(&json!({ "table": "PUBLIC.users" })).as_deref(),
+            Some("users")
+        );
+        assert_eq!(
+            table_label(&json!({ "table": "billing.invoices" })).as_deref(),
+            Some("billing.invoices")
+        );
+        assert_eq!(
+            table_label(&json!({ "table": "orders" })).as_deref(),
+            Some("orders")
+        );
+        assert_eq!(table_label(&json!({ "sql": "SELECT 1" })), None);
     }
 
     fn run(steps: usize, recovered: usize) -> Run {

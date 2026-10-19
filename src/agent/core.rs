@@ -26,8 +26,9 @@ use crate::agent::tools::tool_types::ToolType;
 use crate::state::{delete_credential, load_credential, save_credential};
 
 const DEFAULT_SYSTEM_PROMPT: &str = "You are Kade's database assistant, connected to the \
-user's Postgres database. Use read_schema to learn the tables before querying them, and \
-select_query to answer questions with real data. Prefer small, targeted queries (LIMIT, \
+user's Postgres database. Use read_schema to see which tables exist, read_table_columns to \
+learn a table's columns before querying it, and select_query to answer questions with real \
+data. Prefer small, targeted queries (LIMIT, \
 aggregates). When you show SQL to the user, make it correct for Postgres. Be concise.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

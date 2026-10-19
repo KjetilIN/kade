@@ -236,11 +236,16 @@ pub enum TurnState {
     Failed,
 }
 
-pub fn turn_state(items: &[ChatItem], running: bool) -> TurnState {
-    let latest_turn = items
+/// The items from the latest user message on.
+fn latest_turn(items: &[ChatItem]) -> &[ChatItem] {
+    items
         .iter()
         .rposition(|item| matches!(item, ChatItem::User(_)))
-        .map_or(items, |start| &items[start..]);
+        .map_or(items, |start| &items[start..])
+}
+
+pub fn turn_state(items: &[ChatItem], running: bool) -> TurnState {
+    let latest_turn = latest_turn(items);
 
     if !running
         && latest_turn.iter().any(|item| {
@@ -277,6 +282,31 @@ pub fn turn_state(items: &[ChatItem], running: bool) -> TurnState {
         TurnState::Failed
     } else {
         TurnState::Idle
+    }
+}
+
+/// The step shown at the bottom of the transcript while the agent waits on
+/// the model. `None` when a tool row already shows what's happening.
+pub fn pending_step(items: &[ChatItem], running: bool) -> Option<&'static str> {
+    if !running {
+        return None;
+    }
+    let latest_turn = latest_turn(items);
+    let busy = latest_turn.iter().any(|item| {
+        matches!(
+            item,
+            ChatItem::Tool {
+                status: ToolStatus::Running | ToolStatus::AwaitingApproval,
+                ..
+            }
+        )
+    });
+    if busy {
+        None
+    } else if latest_turn.iter().any(ChatItem::is_tool) {
+        Some("Thinking about the results…")
+    } else {
+        Some("Thinking…")
     }
 }
 
@@ -683,5 +713,28 @@ mod tests {
 
         items.push(tool("b", "select_query", ToolStatus::AwaitingApproval));
         assert_eq!(turn_state(&items, false), TurnState::AwaitingApproval);
+    }
+
+    #[test]
+    fn the_pending_step_shows_while_the_model_is_working() {
+        let mut items = vec![ChatItem::User("q".into())];
+        assert_eq!(pending_step(&items, false), None);
+        assert_eq!(pending_step(&items, true), Some("Thinking…"));
+
+        items.push(tool("a", "read_schema", ToolStatus::Running));
+        assert_eq!(pending_step(&items, true), None);
+
+        items[1] = tool("a", "read_schema", done("x"));
+        assert_eq!(
+            pending_step(&items, true),
+            Some("Thinking about the results…")
+        );
+
+        items.push(tool("b", "select_query", ToolStatus::AwaitingApproval));
+        assert_eq!(pending_step(&items, true), None);
+
+        // A new turn starts over.
+        items.push(ChatItem::User("again".into()));
+        assert_eq!(pending_step(&items, true), Some("Thinking…"));
     }
 }

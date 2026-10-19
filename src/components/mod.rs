@@ -6,8 +6,9 @@ pub use nav::Nav;
 
 mod project;
 pub use project::{
-    tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission,
-    OutputCanvas, OutputView, QueryOutput, QueryStats, SchemaBrowser, SchemaBrowserOpen,
+    follow_agent_transcript, tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel,
+    InputSection, InputSubmission, OutputCanvas, OutputView, QueryOutput, QueryStats,
+    SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;
@@ -32,5 +33,5 @@ pub use icons::{
 
 mod ui;
 pub use ui::{
-    modifier_label, Button, ButtonVariant, IconButton, TextField, INPUT_CLASS, LABEL_CLASS,
+    modifier_label, Button, ButtonVariant, IconButton, TextField, Toggle, INPUT_CLASS, LABEL_CLASS,
 };
