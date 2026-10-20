@@ -1206,6 +1206,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn approving_a_call_runs_it_and_resumes_the_turn() {
+        let model = MockCompletionModel::text("It failed to connect.");
+        let mut agent = agent(&model, ask_before_write());
+        let call_id = park_call(&mut agent);
+
+        let mut events = Vec::new();
+        let result = agent
+            .resolve_approval(&call_id, true, |event| events.push(event))
+            .await;
+
+        assert!(result.is_ok());
+        assert!(agent.awaiting_approval.is_empty());
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ToolCallStarted { name, .. } if name == "execute_statement")));
+        // The driver never connected, so the approved statement fails —
+        // but it did run, and its result went back to the model.
+        let requests = model.requests();
+        assert!(last_tool_results(&requests[0])[0].is_error);
+        assert!(matches!(events.last(), Some(AgentEvent::TurnFinished)));
+    }
+
+    #[tokio::test]
     async fn resolving_an_unknown_call_fails() {
         let model = MockCompletionModel::text("unused");
         let mut agent = agent(&model, AgentConfig::default());

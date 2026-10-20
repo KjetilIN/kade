@@ -23,3 +23,6 @@ pub use schema_browser::{SchemaBrowser, SchemaBrowserOpen};
 
 mod confirm_unsafe_query;
 pub use confirm_unsafe_query::ConfirmUnsafeQueryDialog;
+
+mod confirm_agent_statement;
+pub use confirm_agent_statement::ConfirmAgentStatementDialog;

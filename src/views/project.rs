@@ -7,10 +7,10 @@ use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::core::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::agent::message::NoticeAction;
 use crate::components::{
-    follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog,
-    DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
-    OutputCanvas, OutputView, ProviderKeyStatus, QueryOutput, QueryStats, SchemaBrowser,
-    SettingsTarget, SettingsTargetRequest,
+    follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmAgentStatementDialog,
+    ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav,
+    OpenSettingsRequest, OutputCanvas, OutputView, ProviderKeyStatus, QueryOutput, QueryStats,
+    SchemaBrowser, SettingsTarget, SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
@@ -310,6 +310,19 @@ pub fn ProjectPage(id: String) -> Element {
                                     pending.settings,
                                 );
                             },
+                        }
+                    }
+                }
+            }
+            if let Some((call_id, sql)) = agent.pending_statement() {
+                {
+                    let reject_id = call_id.clone();
+                    rsx! {
+                        ConfirmAgentStatementDialog {
+                            key: "{call_id.0}",
+                            sql,
+                            on_approve: move |()| agent.approve(call_id.clone(), true),
+                            on_reject: move |()| agent.approve(reject_id.clone(), false),
                         }
                     }
                 }

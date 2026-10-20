@@ -14,6 +14,7 @@ use crate::agent::core::{AgentConfig, AgentError, KadeAgent, ModelSelection};
 use crate::agent::message::{AgentNotice, ToolCallId};
 use crate::agent::tools::effect::PermissionMode;
 use crate::agent::tools::executor::ToolExecutor;
+use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
 use crate::state::ProjectStateManager;
 
@@ -56,6 +57,25 @@ pub fn use_agent_session() -> AgentSession {
 impl AgentSession {
     pub fn turn_state(self) -> TurnState {
         transcript::turn_state(&self.items.read(), (self.running)())
+    }
+
+    /// The first `execute_statement` call waiting for approval, with its
+    /// SQL, while no turn is running — what the confirmation dialog shows.
+    pub fn pending_statement(self) -> Option<(ToolCallId, String)> {
+        if (self.running)() {
+            return None;
+        }
+        self.items.read().iter().find_map(|item| match item {
+            ChatItem::Tool {
+                call_id,
+                name,
+                args,
+                status: ToolStatus::AwaitingApproval,
+            } if name == ToolType::ExecuteStatement.name() => {
+                Some((call_id.clone(), transcript::sql_of(args)?.to_string()))
+            }
+            _ => None,
+        })
     }
 
     /// The first call waiting for the user's approval.
