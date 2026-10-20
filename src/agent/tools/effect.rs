@@ -26,8 +26,7 @@ impl From<StatementKind> for ToolEffect {
 pub enum PermissionMode {
     #[default]
     ReadOnly,
-    // No setting selects it yet; the approval flow is ready for when one does.
-    #[allow(dead_code)]
+    /// The user allowed destructive queries in Settings > Agent (#127).
     AskBeforeWrite,
 }
 

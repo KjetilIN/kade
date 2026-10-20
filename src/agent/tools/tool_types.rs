@@ -1,16 +1,25 @@
 use serde_json::json;
 
-use crate::agent::tools::effect::ToolEffect;
+use crate::agent::tools::effect::{PermissionMode, ToolEffect};
+use crate::sql::classify::classify_sql;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolType {
     SelectQuery,
     ReadSchema,
     ReadTableColumns,
+    /// Runs one statement that may write. Only offered when the user allowed
+    /// destructive queries, and every call waits for their approval.
+    ExecuteStatement,
 }
 
 impl ToolType {
-    pub const ALL: [Self; 3] = [Self::SelectQuery, Self::ReadSchema, Self::ReadTableColumns];
+    pub const ALL: [Self; 4] = [
+        Self::SelectQuery,
+        Self::ReadSchema,
+        Self::ReadTableColumns,
+        Self::ExecuteStatement,
+    ];
 
     /// The name the model calls this tool by.
     pub const fn name(self) -> &'static str {
@@ -18,6 +27,7 @@ impl ToolType {
             Self::SelectQuery => "select_query",
             Self::ReadSchema => "read_schema",
             Self::ReadTableColumns => "read_table_columns",
+            Self::ExecuteStatement => "execute_statement",
         }
     }
 
@@ -25,13 +35,28 @@ impl ToolType {
         Self::ALL.into_iter().find(|tool| tool.name() == name)
     }
 
-    /// How much this tool can change — what permission checks are based on.
+    /// How much this call can change — what permission checks are based on.
     /// `SelectQuery` is read-only by construction: it rejects non-read SQL
-    /// and runs inside a read-only transaction.
-    pub const fn effect(self) -> ToolEffect {
+    /// and runs inside a read-only transaction. `ExecuteStatement` is at
+    /// least mutating whatever its SQL says, so every call asks first.
+    pub fn effect(self, args: &serde_json::Value) -> ToolEffect {
         match self {
             Self::SelectQuery | Self::ReadSchema | Self::ReadTableColumns => ToolEffect::ReadOnly,
+            Self::ExecuteStatement => {
+                let sql = args.get("sql").and_then(serde_json::Value::as_str);
+                sql.map_or(ToolEffect::Mutating, |sql| classify_sql(sql).into())
+                    .max(ToolEffect::Mutating)
+            }
         }
+    }
+
+    /// Whether the model is told about this tool in `mode`. A write tool the
+    /// model can't use would only invite calls that get denied.
+    pub const fn offered_in(self, mode: PermissionMode) -> bool {
+        !matches!(
+            (self, mode),
+            (Self::ExecuteStatement, PermissionMode::ReadOnly)
+        )
     }
 
     const fn description(self) -> &'static str {
@@ -50,6 +75,12 @@ impl ToolType {
             Self::ReadTableColumns => {
                 "List one table's columns, types and primary key. Call this before writing \
                  queries against a table you haven't seen yet."
+            }
+            Self::ExecuteStatement => {
+                "Run one SQL statement that changes data or the schema (INSERT, UPDATE, \
+                 DELETE, MERGE or DDL). The user sees the exact statement and must approve \
+                 it before it runs; if they decline, the result says so. Use select_query \
+                 for reads."
             }
         }
     }
@@ -80,6 +111,16 @@ impl ToolType {
                 },
                 "required": ["table"]
             }),
+            Self::ExecuteStatement => json!({
+                "type": "object",
+                "properties": {
+                    "sql": {
+                        "type": "string",
+                        "description": "A single SQL statement, exactly as it should run."
+                    }
+                },
+                "required": ["sql"]
+            }),
         }
     }
 
@@ -100,6 +141,39 @@ mod tests {
             assert_eq!(ToolType::from_name(tool.name()), Some(tool));
         }
         assert_eq!(ToolType::from_name("drop_table"), None);
+    }
+
+    #[test]
+    fn only_execute_statement_can_write() {
+        let sql = json!({ "sql": "DROP TABLE users" });
+        for tool in [
+            ToolType::SelectQuery,
+            ToolType::ReadSchema,
+            ToolType::ReadTableColumns,
+        ] {
+            assert_eq!(tool.effect(&sql), ToolEffect::ReadOnly);
+        }
+        assert_eq!(
+            ToolType::ExecuteStatement.effect(&sql),
+            ToolEffect::Destructive
+        );
+    }
+
+    #[test]
+    fn execute_statement_always_asks_even_for_reads() {
+        for args in [json!({ "sql": "SELECT 1" }), json!({})] {
+            assert_eq!(
+                ToolType::ExecuteStatement.effect(&args),
+                ToolEffect::Mutating
+            );
+        }
+    }
+
+    #[test]
+    fn the_write_tool_is_only_offered_outside_read_only_mode() {
+        assert!(!ToolType::ExecuteStatement.offered_in(PermissionMode::ReadOnly));
+        assert!(ToolType::ExecuteStatement.offered_in(PermissionMode::AskBeforeWrite));
+        assert!(ToolType::SelectQuery.offered_in(PermissionMode::ReadOnly));
     }
 
     #[test]

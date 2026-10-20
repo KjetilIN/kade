@@ -49,6 +49,35 @@ impl ToolExecutor {
                     None => ToolOutput::error("This call is missing its `table` argument."),
                 }
             }
+            ToolType::ExecuteStatement => {
+                match args.get("sql").and_then(serde_json::Value::as_str) {
+                    Some(sql) => self.execute_statement(sql).await,
+                    None => ToolOutput::error("This call is missing its `sql` argument."),
+                }
+            }
+        }
+    }
+
+    /// Runs one statement as-is through the same path as the query editor.
+    /// Only reached after the user approved this exact call.
+    async fn execute_statement(&mut self, sql: &str) -> ToolOutput {
+        let statements = split_statements(sql);
+        let [statement] = statements.as_slice() else {
+            return ToolOutput::error(match statements.len() {
+                0 => "This call didn't include a SQL statement.".to_string(),
+                count => format!("This call included {count} SQL statements — send one at a time."),
+            });
+        };
+
+        match self.driver.query(statement, self.query_timeout).await {
+            Ok(rows) if rows.is_empty() => {
+                ToolOutput::ok("The statement ran and returned no rows.".to_string(), false)
+            }
+            Ok(rows) => {
+                let (text, truncated) = format_rows(&rows, self.max_rows);
+                ToolOutput::ok(text, truncated)
+            }
+            Err(error) => ToolOutput::error(error.to_string()),
         }
     }
 

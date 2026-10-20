@@ -398,6 +398,8 @@ pub fn ProjectPage(id: String) -> Element {
                                         model_id: settings.selected_model.clone(),
                                         query_timeout: settings.query_timeout(),
                                         max_rows: settings.default_row_limit as usize,
+                                        allow_destructive_queries: settings
+                                            .allow_agent_destructive_queries,
                                     },
                                 );
                                 follow_agent_transcript();

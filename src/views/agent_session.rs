@@ -12,6 +12,7 @@ use dioxus::prelude::*;
 
 use crate::agent::core::{AgentConfig, AgentError, KadeAgent, ModelSelection};
 use crate::agent::message::{AgentNotice, ToolCallId};
+use crate::agent::tools::effect::PermissionMode;
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
 use crate::state::ProjectStateManager;
@@ -22,6 +23,8 @@ pub struct TurnSettings {
     pub model_id: String,
     pub query_timeout: Duration,
     pub max_rows: usize,
+    /// Settings > Agent: whether the agent may run writes after approval.
+    pub allow_destructive_queries: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -107,6 +110,11 @@ impl AgentSession {
         agent.refresh_api_key();
         agent.set_model(selection);
         agent.set_tool_limits(settings.query_timeout, settings.max_rows);
+        agent.set_permission_mode(if settings.allow_destructive_queries {
+            PermissionMode::AskBeforeWrite
+        } else {
+            PermissionMode::ReadOnly
+        });
 
         self.items.write().push(ChatItem::User(text.clone()));
         self.start(&agent);
