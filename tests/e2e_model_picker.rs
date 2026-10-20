@@ -94,7 +94,7 @@ async fn model_picker() {
         "got: {list}"
     );
     assert!(
-        !dom::exists_now(&client, Locator::Css("#model-option-gpt-6-sol")).await,
+        !dom::exists_now(&client, Locator::Css("#model-option-openai-gpt-6-sol")).await,
         "a model without a key must not be offered"
     );
 
@@ -201,7 +201,7 @@ async fn a_provider_without_a_key_offers_no_models() {
         "got: {list}"
     );
     assert!(
-        !dom::exists_now(&client, Locator::Css("#model-option-kimi-k3")).await,
+        !dom::exists_now(&client, Locator::Css("#model-option-opencode-go-kimi-k3")).await,
         "a model without a key must not be offered"
     );
 
@@ -227,6 +227,14 @@ async fn a_provider_without_a_key_offers_no_models() {
 #[tokio::test(flavor = "current_thread")]
 async fn arrow_keys_scroll_to_and_pick_an_opencode_go_model() {
     let home = fixtures::seeded_home();
+    // A model Go's (seeded) live list no longer has.
+    fixtures::write_settings(
+        &home,
+        &serde_json::json!({
+            "selected_model": "kimi-k1-retired",
+            "selected_provider": "opencode-go",
+        }),
+    );
     let (_app, client) = process::launch_with_env(
         OPENCODE_KEY_PORT,
         home.path(),
@@ -242,6 +250,38 @@ async fn arrow_keys_scroll_to_and_pick_an_opencode_go_model() {
     assert!(dom::exists(&client, PICKER).await, "picker should open");
     dom::focus(&client, "#model-picker-input").await;
 
+    eprintln!("== a selected model the provider dropped is shown, not replaced ==");
+    let retired = dom::wait_for_text(&client, Locator::Css("#model-unavailable"), |t| {
+        t.contains("kimi-k1-retired")
+    })
+    .await;
+    assert!(
+        retired.contains("No longer offered by OpenCode Go"),
+        "got: {retired}"
+    );
+    assert_eq!(
+        dom::attr(&client, Locator::Css("#model-unavailable"), "aria-disabled")
+            .await
+            .as_deref(),
+        Some("true")
+    );
+
+    eprintln!("== a model only the live list has comes after the curated ones ==");
+    let live_only = format!("#model-option-opencode-go-{}", fixtures::GO_LIVE_ONLY_MODEL);
+    assert!(dom::exists(&client, Locator::Css(&live_only)).await);
+    let order = client
+        .execute(
+            &format!(
+                "const ids = [...document.querySelectorAll('[id^=\"model-option-opencode-go-\"]')].map(e => e.id); \
+                 return ids.indexOf('model-option-opencode-go-qwen3.8-flash') < ids.indexOf({:?});",
+                &live_only[1..]
+            ),
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert_eq!(order, serde_json::Value::Bool(true));
+
     eprintln!("== the highlight stays in view as it moves down the list ==");
     // From claude-sonnet-4-5 (first), nine rows down is mimo-v2.6-pro —
     // well below the list's fold.
@@ -251,7 +291,7 @@ async fn arrow_keys_scroll_to_and_pick_an_opencode_go_model() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let visible = client
         .execute(
-            "const row = document.getElementById('model-option-mimo-v2.6-pro'); \
+            "const row = document.getElementById('model-option-opencode-go-mimo-v2.6-pro'); \
              const list = row.closest('.overflow-y-auto'); \
              const r = row.getBoundingClientRect(), l = list.getBoundingClientRect(); \
              return list.scrollTop > 0 && r.top >= l.top && r.bottom <= l.bottom;",

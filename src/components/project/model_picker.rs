@@ -3,8 +3,11 @@ use dioxus::prelude::*;
 use super::input::{next_suggestion_index, prev_suggestion_index};
 use crate::agent::commands::{is_command, parse_slash_command, SlashCommand};
 use crate::agent::core::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
-use crate::agent::providers::{filter_providers, selectable_ids, CatalogProvider};
+use crate::agent::models::{
+    filter_providers, selectable_models, ListSource, ModelRef, ProviderModels,
+};
 use crate::components::{IconCheck, IconCodeBrackets, ProviderKeyStatus};
+use crate::views::ModelLists;
 
 pub(super) const AGENT_INPUT_ID: &str = "agent-input";
 const PICKER_INPUT_ID: &str = "model-picker-input";
@@ -45,23 +48,30 @@ pub(super) fn SlashCommandText(text: String) -> Element {
     }
 }
 
-/// Whether the picker offers `provider`'s models: Kade supports it and it
-/// has an API key.
-fn provider_ready(provider: &CatalogProvider, keys: ProviderKeySources) -> bool {
-    provider.supported
-        && KadeAgentProvider::from_catalog_name(provider.name)
-            .is_some_and(|provider| keys.get(provider) != ApiKeySource::Missing)
+/// Whether the picker offers `provider`'s models: it has an API key.
+fn provider_ready(provider: KadeAgentProvider, keys: ProviderKeySources) -> bool {
+    keys.get(provider) != ApiKeySource::Missing
 }
 
-fn option_id(model_id: &str) -> String {
-    format!("model-option-{model_id}")
+/// Unique per provider: the same model id can be served by two of them.
+fn option_id(model: &ModelRef) -> String {
+    format!("model-option-{}-{}", model.provider.slug(), model.id)
+}
+
+/// The selected model when its provider's live list no longer offers it.
+/// It's still shown (and still selected) rather than silently replaced.
+fn retired_selection<'a>(list: &ProviderModels, selected: &'a ModelRef) -> Option<&'a str> {
+    (list.provider == selected.provider
+        && list.source == ListSource::Live
+        && list.find(&selected.id).is_none())
+    .then_some(selected.id.as_str())
 }
 
 /// Keeps the highlighted row visible as the arrow keys move it.
-fn scroll_option_into_view(model_id: &str) {
+fn scroll_option_into_view(model: &ModelRef) {
     let _ = document::eval(&format!(
         "document.getElementById({:?})?.scrollIntoView({{block: 'nearest'}})",
-        option_id(model_id)
+        option_id(model)
     ));
 }
 
@@ -82,23 +92,25 @@ const fn row_class(highlighted: bool) -> &'static str {
 #[component]
 pub fn ModelPicker(
     query: Signal<String>,
-    selected_model: String,
-    on_select: EventHandler<String>,
+    selected: ModelRef,
+    on_select: EventHandler<ModelRef>,
     on_close: EventHandler<()>,
     on_open_settings: EventHandler<KadeAgentProvider>,
 ) -> Element {
     let mut query = query;
     let provider_keys = use_context::<ProviderKeyStatus>().0;
-    let initial_selected = selected_model.clone();
+    let model_lists = use_context::<ModelLists>().0;
+    let initial_selected = selected.clone();
     let mut highlighted = use_signal(move || {
         let text = query.peek().clone();
         let args = parse_slash_command(&text).map_or("", |parsed| parsed.args);
         let keys = *provider_keys.peek();
-        selectable_ids(&filter_providers(args), |provider| {
+        let lists = model_lists.peek();
+        selectable_models(&filter_providers(&lists, args), |provider| {
             provider_ready(provider, keys)
         })
         .iter()
-        .position(|id| *id == initial_selected)
+        .position(|model| *model == initial_selected)
         .unwrap_or(0)
     });
 
@@ -107,15 +119,16 @@ pub fn ModelPicker(
         .map_or("", |parsed| parsed.args)
         .to_string();
     let keys = provider_keys();
-    let providers = filter_providers(&args);
-    let ids = selectable_ids(&providers, |provider| provider_ready(provider, keys));
-    let highlighted_id = ids.get(highlighted() % ids.len().max(1)).copied();
+    let lists = model_lists();
+    let providers = filter_providers(&lists, &args);
+    let choices = selectable_models(&providers, |provider| provider_ready(provider, keys));
+    let highlighted_model = choices.get(highlighted() % choices.len().max(1)).cloned();
     let mut move_highlight = {
-        let ids = ids.clone();
+        let choices = choices.clone();
         move |index: usize| {
             highlighted.set(index);
-            if let Some(id) = ids.get(index % ids.len().max(1)) {
-                scroll_option_into_view(id);
+            if let Some(model) = choices.get(index % choices.len().max(1)) {
+                scroll_option_into_view(model);
             }
         }
     };
@@ -155,8 +168,8 @@ pub fn ModelPicker(
                             onmounted: move |_| {
                                 focus_input_at_end(PICKER_INPUT_ID);
                                 // The current model may be below the fold.
-                                if let Some(id) = highlighted_id {
-                                    scroll_option_into_view(id);
+                                if let Some(model) = &highlighted_model {
+                                    scroll_option_into_view(model);
                                 }
                             },
                             oninput: move |event| {
@@ -168,28 +181,26 @@ pub fn ModelPicker(
                                     on_close.call(());
                                 }
                             },
-                            onkeydown: {
-                                let ids = ids.clone();
-                                move |event: KeyboardEvent| match event.key() {
+                            onkeydown: move |event: KeyboardEvent| match event.key() {
                                     Key::ArrowDown => {
                                         event.prevent_default();
-                                        move_highlight(next_suggestion_index(highlighted(), ids.len()));
+                                        move_highlight(next_suggestion_index(highlighted(), choices.len()));
                                     }
                                     Key::ArrowUp => {
                                         event.prevent_default();
-                                        move_highlight(prev_suggestion_index(highlighted(), ids.len()));
+                                        move_highlight(prev_suggestion_index(highlighted(), choices.len()));
                                     }
                                     Key::Enter => {
                                         event.prevent_default();
                                         // An exactly typed id wins over the highlight; either
-                                        // way only a ready provider's model is in `ids`.
-                                        let choice = ids
+                                        // way only a ready provider's model is in `choices`.
+                                        let choice = choices
                                             .iter()
-                                            .find(|id| **id == args.trim())
-                                            .or_else(|| ids.get(highlighted() % ids.len().max(1)))
-                                            .copied();
-                                        if let Some(id) = choice {
-                                            on_select.call(id.to_string());
+                                            .find(|model| model.id == args.trim())
+                                            .or_else(|| choices.get(highlighted() % choices.len().max(1)))
+                                            .cloned();
+                                        if let Some(model) = choice {
+                                            on_select.call(model);
                                         }
                                     }
                                     Key::Escape => {
@@ -197,8 +208,7 @@ pub fn ModelPicker(
                                         dismiss();
                                     }
                                     _ => {}
-                                }
-                            },
+                                },
                         }
                     }
                     span {
@@ -216,70 +226,90 @@ pub fn ModelPicker(
                     }
                     for group in providers {
                         div {
-                            key: "{group.provider.name}",
+                            key: "{group.list.provider.slug()}",
                             class: "flex flex-col gap-0.5",
                             div {
-                                class: "px-3 pb-2 pt-2 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-faint",
-                                "{group.provider.name}"
-                            }
-                            if provider_ready(group.provider, keys) {
-                                for model in group.models {
-                                    button {
-                                        key: "{model.id}",
-                                        id: option_id(model.id),
-                                        r#type: "button",
-                                        class: row_class(highlighted_id == Some(model.id)),
-                                        onmousedown: move |event| event.prevent_default(),
-                                        onmouseenter: {
-                                            let ids = ids.clone();
-                                            move |_| {
-                                                if let Some(index) = ids.iter().position(|id| *id == model.id) {
-                                                    highlighted.set(index);
-                                                }
-                                            }
-                                        },
-                                        onclick: move |_| on_select.call(model.id.to_string()),
-                                        span { class: "h-2 w-2 flex-shrink-0 rounded-full bg-success" }
-                                        div {
-                                            class: "flex min-w-0 flex-1 flex-col",
-                                            span { class: "font-mono text-[14px] text-fg", "{model.id}" }
-                                            span { class: "font-sans text-[13px] text-fg-muted", "{model.description}" }
-                                        }
-                                        if model.id == selected_model {
-                                            IconCheck { class: "h-4 w-4 flex-shrink-0 text-accent" }
-                                        }
+                                class: "flex items-baseline justify-between px-3 pb-2 pt-2 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-faint",
+                                span { "{group.list.provider.display_name()}" }
+                                if group.list.refreshing && group.list.source == ListSource::Catalog {
+                                    span {
+                                        class: "normal-case tracking-normal",
+                                        "Updating models…"
                                     }
                                 }
-                            } else if let Some(provider) = KadeAgentProvider::from_catalog_name(group.provider.name)
-                                .filter(|_| group.provider.supported)
-                            {
-                                // No key yet: its models stay hidden, and this row
-                                // leads to where the key is added.
-                                button {
-                                    r#type: "button",
-                                    class: "flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-left transition hover:bg-fg/5",
-                                    onmousedown: move |event| event.prevent_default(),
-                                    onclick: move |_| on_open_settings.call(provider),
-                                    span { class: "h-2 w-2 flex-shrink-0 rounded-full border border-fg-faint" }
+                            }
+                            if provider_ready(group.list.provider, keys) {
+                                if let Some(id) = retired_selection(group.list, &selected) {
                                     div {
-                                        class: "flex min-w-0 flex-1 flex-col",
-                                        span { class: "font-mono text-[14px] text-fg-muted", "No API key" }
-                                        span { class: "font-sans text-[13px] text-fg-faint",
-                                            "Add one in Settings → Providers → {provider.display_name()}"
+                                        id: "model-unavailable",
+                                        aria_disabled: "true",
+                                        class: "flex cursor-not-allowed items-center gap-3 px-3 py-2.5",
+                                        span { class: "h-2 w-2 flex-shrink-0 rounded-full border border-fg-faint" }
+                                        div {
+                                            class: "flex min-w-0 flex-1 flex-col",
+                                            span { class: "font-mono text-[14px] text-fg-faint", "{id}" }
+                                            span { class: "font-sans text-[13px] text-fg-faint/70",
+                                                "No longer offered by {group.list.provider.display_name()} — pick another"
+                                            }
+                                        }
+                                        IconCheck { class: "h-4 w-4 flex-shrink-0 text-fg-faint" }
+                                    }
+                                }
+                                for model in group.models {
+                                    {
+                                        let model_ref = ModelRef::new(group.list.provider, model.id.clone());
+                                        let is_highlighted = highlighted_model.as_ref() == Some(&model_ref);
+                                        let is_selected = model_ref == selected;
+                                        let hover_ref = model_ref.clone();
+                                        let choices = choices.clone();
+                                        rsx! {
+                                            button {
+                                                key: "{model.id}",
+                                                id: option_id(&model_ref),
+                                                r#type: "button",
+                                                class: row_class(is_highlighted),
+                                                onmousedown: move |event| event.prevent_default(),
+                                                onmouseenter: move |_| {
+                                                    if let Some(index) = choices.iter().position(|choice| *choice == hover_ref) {
+                                                        highlighted.set(index);
+                                                    }
+                                                },
+                                                onclick: move |_| on_select.call(model_ref.clone()),
+                                                span { class: "h-2 w-2 flex-shrink-0 rounded-full bg-success" }
+                                                div {
+                                                    class: "flex min-w-0 flex-1 flex-col",
+                                                    span { class: "font-mono text-[14px] text-fg", "{model.id}" }
+                                                    if let Some(description) = &model.description {
+                                                        span { class: "font-sans text-[13px] text-fg-muted", "{description}" }
+                                                    }
+                                                }
+                                                if is_selected {
+                                                    IconCheck { class: "h-4 w-4 flex-shrink-0 text-accent" }
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             } else {
-                                // Listed so the provider is discoverable, but never
-                                // highlightable or selectable until Kade supports it.
-                                div {
-                                    aria_disabled: "true",
-                                    class: "flex cursor-not-allowed items-center gap-3 px-3 py-2.5",
-                                    span { class: "h-2 w-2 flex-shrink-0 rounded-full border border-fg-faint" }
-                                    div {
-                                        class: "flex min-w-0 flex-1 flex-col",
-                                        span { class: "font-mono text-[14px] text-fg-faint", "Not available yet" }
-                                        span { class: "font-sans text-[13px] text-fg-faint/70", "Kade can't use this provider yet" }
+                                // No key yet: its models stay hidden, and this row
+                                // leads to where the key is added.
+                                {
+                                    let provider = group.list.provider;
+                                    rsx! {
+                                        button {
+                                            r#type: "button",
+                                            class: "flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-left transition hover:bg-fg/5",
+                                            onmousedown: move |event| event.prevent_default(),
+                                            onclick: move |_| on_open_settings.call(provider),
+                                            span { class: "h-2 w-2 flex-shrink-0 rounded-full border border-fg-faint" }
+                                            div {
+                                                class: "flex min-w-0 flex-1 flex-col",
+                                                span { class: "font-mono text-[14px] text-fg-muted", "No API key" }
+                                                span { class: "font-sans text-[13px] text-fg-faint",
+                                                    "Add one in Settings → Providers → {provider.display_name()}"
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

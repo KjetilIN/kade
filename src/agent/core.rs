@@ -17,9 +17,12 @@ use rig::providers::anthropic::Anthropic;
 
 use crate::agent::history::KadeAgentHistoryManager;
 use crate::agent::message::{AgentNotice, KadeAgentMessage, NoticeAction, ToolCallId};
+use crate::agent::models::{ModelRef, ProviderModels};
 use crate::agent::openai;
 use crate::agent::opencode;
-use crate::agent::providers::{find_model, ModelWire};
+#[cfg(test)]
+use crate::agent::providers::find_model;
+use crate::agent::providers::{curated_models, ModelWire};
 use crate::agent::tools::effect::{decide, PermissionDecision, PermissionMode};
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::output::ToolOutput;
@@ -50,6 +53,32 @@ impl KadeAgentProvider {
         Self::ALL
             .into_iter()
             .find(|provider| provider.display_name() == name)
+    }
+
+    /// Stable short id: the key for this provider in settings and the model
+    /// cache, and the prefix of its settings page's element ids.
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::OpenCodeGo => "opencode-go",
+            Self::OpenAi => "openai",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|provider| provider.slug() == slug)
+    }
+
+    /// The wire a model of this provider is called over when neither its
+    /// live listing nor the catalog says otherwise.
+    pub const fn default_wire(self) -> ModelWire {
+        match self {
+            Self::Anthropic => ModelWire::Anthropic,
+            Self::OpenCodeGo => ModelWire::OpenAiChat,
+            Self::OpenAi => ModelWire::OpenAiResponses,
+        }
     }
 
     /// The name shown to the user; also the provider's catalog name.
@@ -195,8 +224,32 @@ pub struct ModelSelection {
 }
 
 impl ModelSelection {
-    /// The selection for a model id from the catalog in `providers.rs`;
-    /// `None` for an unknown id or one whose provider isn't supported.
+    /// The selection for `model`. Its wire comes from the provider's current
+    /// list (live or cached), else the catalog, else the provider's default —
+    /// so a model the provider no longer lists still resolves.
+    pub fn resolve(model: &ModelRef, lists: &[ProviderModels]) -> Self {
+        let wire = lists
+            .iter()
+            .find(|list| list.provider == model.provider)
+            .and_then(|list| list.find(&model.id))
+            .map(|entry| entry.wire)
+            .or_else(|| {
+                curated_models(model.provider)
+                    .iter()
+                    .find(|curated| curated.id == model.id)
+                    .map(|curated| curated.wire)
+            })
+            .unwrap_or_else(|| model.provider.default_wire());
+        Self {
+            provider: model.provider,
+            model_id: model.id.clone(),
+            wire,
+        }
+    }
+
+    /// The selection for a catalog model id, whichever provider lists it
+    /// first; `None` for an id the catalog doesn't know.
+    #[cfg(test)]
     pub fn for_model_id(model_id: &str) -> Option<Self> {
         let (provider, model) = find_model(model_id)?;
         Some(Self {
@@ -1186,6 +1239,38 @@ mod tests {
         assert_eq!(agent.selection().model_id, "claude-opus-5-5");
         assert_eq!(agent.api_key.as_deref(), Some("sk-test"));
         assert!(agent.model.is_some());
+    }
+
+    #[test]
+    fn a_selection_takes_its_wire_from_the_live_list_then_the_catalog_then_the_default() {
+        use crate::agent::models::FetchedModel;
+
+        let go = KadeAgentProvider::OpenCodeGo;
+        let live = [FetchedModel::new("minimax-m3", Some(ModelWire::OpenAiChat))];
+        let lists = [ProviderModels::build(go, Some(&live))];
+
+        let from_live = ModelSelection::resolve(&ModelRef::new(go, "minimax-m3"), &lists);
+        assert_eq!(from_live.wire, ModelWire::OpenAiChat);
+        let from_catalog = ModelSelection::resolve(&ModelRef::new(go, "qwen3.8-max"), &lists);
+        assert_eq!(from_catalog.wire, ModelWire::Anthropic);
+        let unknown = ModelSelection::resolve(&ModelRef::new(go, "brand-new"), &lists);
+        assert_eq!(unknown.wire, ModelWire::OpenAiChat);
+        let openai =
+            ModelSelection::resolve(&ModelRef::new(KadeAgentProvider::OpenAi, "gpt-7-nova"), &[]);
+        assert_eq!(openai.wire, ModelWire::OpenAiResponses);
+    }
+
+    #[test]
+    fn the_same_id_resolves_per_provider() {
+        let go = ModelSelection::resolve(
+            &ModelRef::new(KadeAgentProvider::OpenCodeGo, "gpt-6-luna"),
+            &[],
+        );
+        let openai =
+            ModelSelection::resolve(&ModelRef::new(KadeAgentProvider::OpenAi, "gpt-6-luna"), &[]);
+        assert_eq!(go.provider, KadeAgentProvider::OpenCodeGo);
+        assert_eq!(openai.provider, KadeAgentProvider::OpenAi);
+        assert_eq!(openai.wire, ModelWire::OpenAiResponses);
     }
 
     #[test]

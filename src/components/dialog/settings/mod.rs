@@ -308,6 +308,7 @@ fn SettingsPanel(
                         // edited here — keep whatever's current rather than
                         // the possibly stale copy in `draft`.
                         next.selected_model.clone_from(&saved.read().selected_model);
+                        next.selected_provider.clone_from(&saved.read().selected_provider);
                         if let Err(error) = next.save() {
                             save_error.set(Some(format!("Could not save settings: {error}")));
                             return;
