@@ -23,6 +23,10 @@ async fn open_project_dialog() {
     let no_saved_projects_xpath = locator::text_exact("*", "No saved projects yet.");
     let close_xpath = locator::text_exact("button", "×");
 
+    eprintln!("== the home footer shows the Cargo.toml version and nothing else ==");
+    let footer = dom::wait_for_text(&client, Locator::Css("#app-version"), |t| !t.is_empty()).await;
+    assert_eq!(footer, format!("v{}", env!("CARGO_PKG_VERSION")));
+
     eprintln!("== lists every saved project by name ==");
     dom::find(&client, Locator::XPath(&open_project_xpath))
         .await

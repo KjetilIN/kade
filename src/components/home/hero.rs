@@ -15,8 +15,10 @@ pub fn Hero() -> Element {
                 }
                 ProjectOptions {}
             }
-            footer { class: "border-t border-border px-6 py-3 text-center text-[11px] text-fg-faint",
-                "v{version} · kade is open source"
+            footer {
+                id: "app-version",
+                class: "border-t border-border px-6 py-3 text-center text-[11px] text-fg-faint",
+                "v{version}"
             }
         }
     }
