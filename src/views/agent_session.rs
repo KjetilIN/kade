@@ -19,7 +19,8 @@ use crate::state::ProjectStateManager;
 /// Settings a turn reads, captured when the message is sent.
 #[derive(Debug, Clone)]
 pub struct TurnSettings {
-    pub model_id: String,
+    /// The selected model, resolved against the current model lists.
+    pub model: ModelSelection,
     pub query_timeout: Duration,
     pub max_rows: usize,
 }
@@ -78,15 +79,7 @@ impl AgentSession {
         if (self.running)() {
             return;
         }
-        let Some(selection) = ModelSelection::for_model_id(&settings.model_id) else {
-            self.items
-                .write()
-                .push(ChatItem::Notice(AgentNotice::alert(format!(
-                    "`{}` isn't available anymore — type /model to pick another.",
-                    settings.model_id
-                ))));
-            return;
-        };
+        let selection = settings.model.clone();
         let existing = self.agent.write().take();
         let mut agent = if let Some(agent) = existing {
             agent

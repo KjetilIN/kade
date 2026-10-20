@@ -23,11 +23,7 @@ enum Feedback {
 
 /// Prefix for this page's element ids (`{slug}-api-key`, …).
 pub(super) const fn slug(provider: KadeAgentProvider) -> &'static str {
-    match provider {
-        KadeAgentProvider::Anthropic => "anthropic",
-        KadeAgentProvider::OpenCodeGo => "opencode-go",
-        KadeAgentProvider::OpenAi => "openai",
-    }
+    provider.slug()
 }
 
 /// Where to get a key, shown under the field.

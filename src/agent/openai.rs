@@ -6,6 +6,9 @@ use rig::http_client::DynHttpClient;
 use rig::operation::Completion;
 use rig::providers::openai::OpenAIConfig;
 
+use crate::agent::models::{FetchError, FetchedModel};
+use crate::agent::providers::ModelWire;
+
 /// `model_id` on the shared reqwest transport.
 pub fn build_model(model_id: &str, api_key: String) -> DynModel<Completion> {
     build_model_on(rig_reqwest::shared(), model_id, api_key)
@@ -21,6 +24,23 @@ pub fn build_model_on(
         .connect(http)
         .responses(model_id)
         .erase()
+}
+
+/// Every model the key can use, from `GET /v1/models`. All of OpenAI's own
+/// models go over Responses; `models::fetch_models` drops non-chat ones.
+pub async fn list_models(
+    api_key: String,
+    http: DynHttpClient,
+) -> Result<Vec<FetchedModel>, FetchError> {
+    let list = OpenAIConfig::new(api_key)
+        .connect(http)
+        .list_models()
+        .await
+        .map_err(|error| FetchError::Http(error.to_string()))?;
+    Ok(list
+        .into_iter()
+        .map(|model| FetchedModel::new(model.id, Some(ModelWire::OpenAiResponses)))
+        .collect())
 }
 
 #[cfg(test)]
@@ -97,6 +117,40 @@ pub mod tests {
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
         assert_eq!(tools, ToolType::ALL.map(ToolType::name));
+    }
+
+    #[tokio::test]
+    async fn models_are_listed_from_the_models_endpoint_and_filtered_to_chat() {
+        let recorder = RecordingHttpClient::new(
+            serde_json::json!({
+                "object": "list",
+                "data": [
+                    { "id": "gpt-6-sol", "object": "model", "created": 1, "owned_by": "openai" },
+                    { "id": "text-embedding-3-large", "object": "model", "created": 1, "owned_by": "openai" },
+                    { "id": "gpt-7-nova", "object": "model", "created": 1, "owned_by": "openai" }
+                ]
+            })
+            .to_string(),
+        );
+
+        let models = crate::agent::models::fetch_models(
+            crate::agent::core::KadeAgentProvider::OpenAi,
+            "sk-test".into(),
+            DynHttpClient::new(recorder.clone()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            models,
+            [
+                FetchedModel::new("gpt-6-sol", Some(ModelWire::OpenAiResponses)),
+                FetchedModel::new("gpt-7-nova", Some(ModelWire::OpenAiResponses)),
+            ]
+        );
+        let request = recorder.requests().into_iter().next().unwrap();
+        assert_eq!(request.uri, "https://api.openai.com/v1/models");
+        assert_eq!(request.headers["authorization"], "Bearer sk-test");
     }
 
     #[tokio::test]

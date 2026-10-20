@@ -11,6 +11,7 @@ use super::notice_banner::notice_icon;
 use crate::agent::commands::{self, is_command, parse_slash_command, CommandOutcome, SlashCommand};
 use crate::agent::core::{missing_key_message, KadeAgentProvider};
 use crate::agent::message::NoticeTier;
+use crate::agent::models::ModelRef;
 use crate::agent::transcript::TurnState;
 use crate::components::{use_toast, ModelPickerRequest};
 use crate::db::schema::SchemaSnapshot;
@@ -298,12 +299,9 @@ pub fn InputSection(
         focus_input_at_end(AGENT_INPUT_ID);
     };
 
-    let select_model = move |id: String| {
-        // `set_selected_model` refuses models of unsupported providers; the
-        // picker only offers models whose provider has a key.
-        if !settings.with_mut(|settings| settings.set_selected_model(&id)) {
-            return;
-        }
+    let select_model = move |model: ModelRef| {
+        // The picker only offers models whose provider has a key.
+        settings.with_mut(|settings| settings.set_selected_model(&model));
         if let Err(error) = settings.read().save() {
             toast.warning(format!("Could not save settings: {error}"));
         }
@@ -360,7 +358,8 @@ pub fn InputSection(
     let has_text = !input_value().trim().is_empty();
     let editor_style = settings.read().editor_style();
     let tab_spaces = " ".repeat(usize::from(settings.read().tab_width));
-    let selected_model = settings.read().selected_model.clone();
+    let selected = settings.read().selected();
+    let selected_model = selected.id.clone();
     let has_command = parse_slash_command(&input_value()).is_some();
     let locked = model() == InputModel::Agent && agent_lock != AgentLock::Open;
     let working = model() == InputModel::Agent && matches!(agent_lock, AgentLock::Working { .. });
@@ -374,7 +373,7 @@ pub fn InputSection(
         if picker_open() {
             ModelPicker {
                 query: input_value,
-                selected_model: selected_model.clone(),
+                selected,
                 on_select: select_model,
                 on_close: close_model_picker,
                 on_open_settings: move |provider| {
