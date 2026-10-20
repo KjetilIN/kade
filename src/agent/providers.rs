@@ -2,7 +2,8 @@
 //! Kade doesn't `support` yet is listed but none of its models can ever be
 //! selected; a supported one's models are only offered once it has an API
 //! key (the picker decides that, see `selectable_ids`). Each model records which wire format its provider serves it
-//! over, since OpenCode Go mixes OpenAI- and Anthropic-shaped endpoints.
+//! over, since OpenCode Go mixes OpenAI- and Anthropic-shaped endpoints and
+//! OpenAI's own models go over its Responses API.
 
 /// The API shape a model is called through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +12,9 @@ pub enum ModelWire {
     Anthropic,
     /// OpenAI's Chat Completions API (`/chat/completions`).
     OpenAiChat,
+    /// OpenAI's Responses API (`/responses`). OpenAI's reasoning models only
+    /// take tools over this one.
+    OpenAiResponses,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +39,14 @@ const fn chat(id: &'static str, description: &'static str) -> CatalogModel {
         id,
         description,
         wire: ModelWire::OpenAiChat,
+    }
+}
+
+const fn responses(id: &'static str, description: &'static str) -> CatalogModel {
+    CatalogModel {
+        id,
+        description,
+        wire: ModelWire::OpenAiResponses,
     }
 }
 
@@ -83,8 +95,15 @@ pub const PROVIDERS: &[CatalogProvider] = &[
     },
     CatalogProvider {
         name: "OpenAI",
-        supported: false,
-        models: &[],
+        supported: true,
+        models: &[
+            responses(
+                "gpt-6.1-sol",
+                "Most capable — slower, best for hard schemas",
+            ),
+            responses("gpt-6-sol", "Balanced — fast enough for most queries"),
+            responses("gpt-6-luna", "Fastest — simple lookups and quick questions"),
+        ],
     },
 ];
 
@@ -157,10 +176,19 @@ mod tests {
     }
 
     #[test]
-    fn unknown_and_unsupported_ids_are_not_selectable() {
+    fn unknown_ids_are_not_selectable() {
         assert!(!is_selectable("gpt-5"));
         assert!(!is_selectable("OpenAI"));
         assert!(!is_selectable(""));
+    }
+
+    #[test]
+    fn openai_models_are_selectable_over_responses() {
+        for id in ["gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"] {
+            let (provider, model) = find_model(id).unwrap();
+            assert_eq!(provider.name, "OpenAI");
+            assert_eq!(model.wire, ModelWire::OpenAiResponses);
+        }
     }
 
     #[test]
@@ -216,10 +244,16 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_provider_is_listed_but_never_navigable() {
-        let matches = filter_providers("openai");
-        assert_eq!(matches.len(), 1);
-        assert!(!matches[0].provider.supported);
+    fn unsupported_provider_is_never_navigable() {
+        static UNSUPPORTED: CatalogProvider = CatalogProvider {
+            name: "Someday",
+            supported: false,
+            models: &[],
+        };
+        let matches = [ProviderMatches {
+            provider: &UNSUPPORTED,
+            models: Vec::new(),
+        }];
         assert!(selectable_ids(&matches, |provider| provider.supported).is_empty());
     }
 

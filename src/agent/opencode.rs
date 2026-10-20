@@ -89,10 +89,14 @@ fn build_model_on(
     api_key: String,
 ) -> DynModel<Completion> {
     match wire {
-        ModelWire::OpenAiChat => OpenAIConfig::with_key(&OPENAI_DIALECT, api_key)
-            .connect(http)
-            .chat(model_id)
-            .erase(),
+        // The gateway has no Responses endpoint, and no OpenCode Go model is
+        // catalogued on it; Chat Completions is its OpenAI-shaped route.
+        ModelWire::OpenAiChat | ModelWire::OpenAiResponses => {
+            OpenAIConfig::with_key(&OPENAI_DIALECT, api_key)
+                .connect(http)
+                .chat(model_id)
+                .erase()
+        }
         ModelWire::Anthropic => AnthropicConfig::with_key(&MESSAGES_DIALECT, api_key)
             .connect(http)
             .completion(model_id)

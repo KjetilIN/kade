@@ -40,6 +40,7 @@ pub async fn launch_with_env(port: u16, home: &Path, env: &[(&str, &str)]) -> (A
         // the shell, and credentials in a keychain service of their own.
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("OPENCODE_API_KEY")
+        .env_remove("OPENAI_API_KEY")
         .env("KADE_CREDENTIAL_SERVICE", "kade-e2e")
         .envs(env.iter().copied());
     let child = command

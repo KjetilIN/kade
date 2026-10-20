@@ -6,6 +6,7 @@ pub mod commands;
 pub mod core;
 pub mod history;
 pub mod message;
+pub mod openai;
 pub mod opencode;
 pub mod providers;
 pub mod tools;

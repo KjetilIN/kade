@@ -272,6 +272,8 @@ fn SettingsPanel(
                         ProviderKeyPage { provider: KadeAgentProvider::Anthropic, key_sources: provider_keys }
                     } else if page == Page::ProviderOpenCodeGo {
                         ProviderKeyPage { provider: KadeAgentProvider::OpenCodeGo, key_sources: provider_keys }
+                    } else if page == Page::ProviderOpenAi {
+                        ProviderKeyPage { provider: KadeAgentProvider::OpenAi, key_sources: provider_keys }
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }

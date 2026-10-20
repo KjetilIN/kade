@@ -83,13 +83,19 @@ async fn model_picker() {
     dom::click(&client, Locator::Css(r#"button[aria-label="Agent mode"]"#)).await;
     dom::set_value(&client, AGENT_INPUT, "/model").await;
     assert!(dom::exists(&client, PICKER).await, "picker should open");
+    // OpenAI is supported but has no key here, so it's listed only as a
+    // way to add one.
+    let list = dom::wait_for_text(&client, PICKER, |t| {
+        t.contains("Settings → Providers → OpenAI")
+    })
+    .await;
     assert!(
-        dom::exists(
-            &client,
-            Locator::Css(r#"[role="dialog"] [aria-disabled="true"]"#)
-        )
-        .await,
-        "the unconfigured OpenAI provider should be listed as disabled"
+        list.contains("Settings → Providers → OpenAI"),
+        "got: {list}"
+    );
+    assert!(
+        !dom::exists_now(&client, Locator::Css("#model-option-gpt-6-sol")).await,
+        "a model without a key must not be offered"
     );
 
     eprintln!("== typing filters, and Enter selects ==");
