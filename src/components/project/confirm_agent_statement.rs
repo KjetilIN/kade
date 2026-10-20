@@ -3,27 +3,67 @@ use dioxus::prelude::*;
 use super::code_block::CodeBlock;
 use crate::components::dialog::Dialog;
 use crate::sql::classify::{affected_tables, classify_sql, StatementKind};
+use crate::state::{HotkeyBindings, HotkeyCommand, HotkeyScope};
 
-/// The last check before the agent runs a statement that may write (#128):
-/// shows the exact SQL and the tables it targets. Reject focuses first, and
-/// Escape, the backdrop and × all reject — only the explicit button runs it.
+/// The check before the agent runs a statement that may write (#128): shows
+/// the exact SQL and the tables it targets. The approve/reject shortcuts
+/// (⌘Y / ⌘N by default) answer it; Escape, the backdrop and × also reject.
+/// The dialog takes focus when it opens, so its shortcuts win over the
+/// global ones bound to the same keys.
 #[component]
 pub fn ConfirmAgentStatementDialog(
     sql: String,
+    hotkeys: HotkeyBindings,
     on_approve: EventHandler<()>,
     on_reject: EventHandler<()>,
 ) -> Element {
     let tables = tables_label(&affected_tables(&sql));
     let kind = kind_label(classify_sql(&sql));
+    let shortcut = |command| {
+        HotkeyBindings::display_binding(hotkeys.binding(command), cfg!(target_os = "macos"))
+    };
+    let approve_shortcut = shortcut(HotkeyCommand::ApproveAgentStatement);
+    let reject_shortcut = shortcut(HotkeyCommand::RejectAgentStatement);
 
     rsx! {
         div {
             id: "confirm-agent-statement",
-            class: "fixed inset-0 z-50 flex items-center justify-center bg-backdrop/72",
+            class: "fixed inset-0 z-50 flex items-center justify-center bg-backdrop/72 outline-none",
+            tabindex: "-1",
+            onmounted: move |mounted| async move {
+                let _ = mounted.set_focus(true).await;
+            },
             onclick: move |_| on_reject.call(()),
             onkeydown: move |event| {
                 if event.key() == Key::Escape {
                     event.stop_propagation();
+                    event.prevent_default();
+                    on_reject.call(());
+                    return;
+                }
+                let Some(key) = HotkeyBindings::event_key(event.key()) else {
+                    return;
+                };
+                let modifiers = event.modifiers();
+                let command = hotkeys.command_for_key(
+                    HotkeyScope::AgentApproval,
+                    &key,
+                    modifiers.meta() || modifiers.ctrl(),
+                    modifiers.shift(),
+                    modifiers.alt(),
+                );
+                let approved = match command {
+                    Some(HotkeyCommand::ApproveAgentStatement) => true,
+                    Some(HotkeyCommand::RejectAgentStatement) => false,
+                    _ => return,
+                };
+                // Keep the global dispatcher from also acting on the key
+                // (⌘N is New project there).
+                event.stop_propagation();
+                event.prevent_default();
+                if approved {
+                    on_approve.call(());
+                } else {
                     on_reject.call(());
                 }
             },
@@ -50,19 +90,18 @@ pub fn ConfirmAgentStatementDialog(
                         button {
                             id: "reject-agent-statement",
                             r#type: "button",
-                            class: "rounded-[6px] border border-border px-3 py-1.5 text-sm text-fg transition hover:bg-bg",
-                            onmounted: move |mounted| async move {
-                                let _ = mounted.set_focus(true).await;
-                            },
+                            class: "flex items-center gap-2 rounded-[6px] border border-border px-3 py-1.5 text-sm text-fg transition hover:bg-bg",
                             onclick: move |_| on_reject.call(()),
                             "Reject"
+                            kbd { class: "font-mono text-[11px] text-fg-faint", "{reject_shortcut}" }
                         }
                         button {
                             id: "approve-agent-statement",
                             r#type: "button",
-                            class: "rounded-[6px] border border-error-border bg-error/10 px-3 py-1.5 text-sm text-error transition hover:bg-error/20",
+                            class: "flex items-center gap-2 rounded-[6px] border border-error-border bg-error/10 px-3 py-1.5 text-sm text-error transition hover:bg-error/20",
                             onclick: move |_| on_approve.call(()),
                             "Run statement"
+                            kbd { class: "font-mono text-[11px] opacity-70", "{approve_shortcut}" }
                         }
                     }
                 }

@@ -321,6 +321,7 @@ pub fn ProjectPage(id: String) -> Element {
                         ConfirmAgentStatementDialog {
                             key: "{call_id.0}",
                             sql,
+                            hotkeys: settings.read().hotkeys.clone(),
                             on_approve: move |()| agent.approve(call_id.clone(), true),
                             on_reject: move |()| agent.approve(reject_id.clone(), false),
                         }

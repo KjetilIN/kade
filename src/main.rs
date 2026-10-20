@@ -21,7 +21,7 @@ use components::{
     SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
 };
 use menu::{build_menu, use_menu_events};
-use state::{HotkeyBindings, HotkeyCommand, ProjectStateManager, SettingsState};
+use state::{HotkeyBindings, HotkeyCommand, HotkeyScope, ProjectStateManager, SettingsState};
 use views::{Home, ProjectPage};
 
 mod agent;
@@ -49,14 +49,6 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 /// Window/taskbar icon (256×256), embedded at compile time.
 const APP_ICON: &[u8] = include_bytes!("../assets/icons/128x128@2x.png");
-
-fn hotkey_event_key(key: Key) -> Option<String> {
-    match key {
-        Key::Enter => HotkeyBindings::normalize_key("Enter"),
-        Key::Character(key) => HotkeyBindings::normalize_key(&key),
-        _ => None,
-    }
-}
 
 /// Matches the dark theme's `--color-bg`. Set as each window's native
 /// background so the brief gap between the webview's first paint and the
@@ -278,11 +270,12 @@ fn AppLayout() -> Element {
             // `-1` just keeps it out of the Tab order.
             tabindex: "-1",
             onkeydown: move |event| {
-                let Some(key) = hotkey_event_key(event.key()) else {
+                let Some(key) = HotkeyBindings::event_key(event.key()) else {
                     return;
                 };
                 let modifiers = event.modifiers();
                 let Some(command) = hotkeys.command_for_key(
+                    HotkeyScope::Global,
                     &key,
                     modifiers.meta() || modifiers.ctrl(),
                     modifiers.shift(),
@@ -305,6 +298,9 @@ fn AppLayout() -> Element {
                             *sequence = sequence.wrapping_add(1);
                         });
                     }
+                    // Handled by the approval dialog itself.
+                    HotkeyCommand::ApproveAgentStatement
+                    | HotkeyCommand::RejectAgentStatement => {}
                 }
             },
             div { class: "{backdrop_class}", Outlet::<Route> {} }

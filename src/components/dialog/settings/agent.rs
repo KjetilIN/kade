@@ -21,8 +21,8 @@ pub(super) fn AgentPage(mut draft: Signal<SettingsState>) -> Element {
             }
             Toggle {
                 id: "settings-allow-destructive-queries".to_string(),
-                label: "Allow the agent to run destructive queries".to_string(),
-                description: "When on, the agent can run INSERT, UPDATE, DELETE and schema changes after you approve each one. When off, it can only suggest them for you to run yourself."
+                label: "Run destructive queries without asking".to_string(),
+                description: "When on, the agent runs INSERT, UPDATE, DELETE and schema changes without asking. When off, you approve or reject each one first."
                     .to_string(),
                 checked: draft.read().allow_agent_destructive_queries,
                 onchange: move |value: bool| {
@@ -42,7 +42,7 @@ pub(super) fn AgentPage(mut draft: Signal<SettingsState>) -> Element {
                     class: "flex flex-col gap-3 rounded-[6px] border border-error-border bg-error/10 p-4",
                     p { class: "text-[13px] font-medium text-error", "Allow destructive queries?" }
                     p { class: "text-[12px] text-fg-muted",
-                        "The agent will be able to change or delete data and alter the schema of the connected database. You'll be asked to approve every statement before it runs, but an approved change can't be undone."
+                        "The agent will change or delete data and alter the schema of the connected database without asking you first. Those changes can't be undone."
                     }
                     div { class: "flex justify-end gap-2",
                         button {

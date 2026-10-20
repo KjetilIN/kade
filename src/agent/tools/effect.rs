@@ -26,8 +26,12 @@ impl From<StatementKind> for ToolEffect {
 pub enum PermissionMode {
     #[default]
     ReadOnly,
-    /// The user allowed destructive queries in Settings > Agent (#127).
+    /// The default for a project's agent: it may propose writes, and each
+    /// one waits for the user's approval.
     AskBeforeWrite,
+    /// The user allowed destructive queries in Settings > Agent (#127):
+    /// writes run without asking.
+    AllowWrites,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,11 +42,11 @@ pub enum PermissionDecision {
     Deny,
 }
 
-/// Reads always run; anything that writes is denied in read-only mode and
-/// needs the user's approval otherwise.
+/// Reads always run. Writes are denied in read-only mode, wait for the
+/// user's approval in ask mode, and run straight away when allowed.
 pub const fn decide(effect: ToolEffect, mode: PermissionMode) -> PermissionDecision {
     match (effect, mode) {
-        (ToolEffect::ReadOnly, _) => PermissionDecision::Allow,
+        (ToolEffect::ReadOnly, _) | (_, PermissionMode::AllowWrites) => PermissionDecision::Allow,
         (_, PermissionMode::ReadOnly) => PermissionDecision::Deny,
         (_, PermissionMode::AskBeforeWrite) => PermissionDecision::Ask,
     }
@@ -77,7 +81,15 @@ mod tests {
     }
 
     #[test]
-    fn writes_need_approval_otherwise() {
+    fn writes_run_without_asking_once_allowed() {
+        assert_eq!(
+            decide(ToolEffect::Destructive, PermissionMode::AllowWrites),
+            PermissionDecision::Allow
+        );
+    }
+
+    #[test]
+    fn writes_need_approval_in_ask_mode() {
         assert_eq!(
             decide(ToolEffect::Destructive, PermissionMode::AskBeforeWrite),
             PermissionDecision::Ask

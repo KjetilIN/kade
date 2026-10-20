@@ -115,9 +115,9 @@ pub struct SettingsState {
     /// Whether a finished turn's tool calls fold into one "N steps" line.
     /// Off by default: they stay listed one by one.
     pub collapse_tool_calls: bool,
-    /// Whether the agent may run statements that write (INSERT/UPDATE/
-    /// DELETE/DDL), each after the user approves it. Off by default: the
-    /// agent can only suggest them (#127).
+    /// Whether the agent's statements that write (INSERT/UPDATE/DELETE/DDL)
+    /// run without asking. Off by default: each one waits for the user to
+    /// approve it in a dialog (#127, #128).
     pub allow_agent_destructive_queries: bool,
 }
 

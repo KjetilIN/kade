@@ -8,8 +8,8 @@ pub enum ToolType {
     SelectQuery,
     ReadSchema,
     ReadTableColumns,
-    /// Runs one statement that may write. Only offered when the user allowed
-    /// destructive queries, and every call waits for their approval.
+    /// Runs one statement that may write. Each call waits for the user's
+    /// approval unless they allowed destructive queries.
     ExecuteStatement,
 }
 
@@ -38,7 +38,8 @@ impl ToolType {
     /// How much this call can change — what permission checks are based on.
     /// `SelectQuery` is read-only by construction: it rejects non-read SQL
     /// and runs inside a read-only transaction. `ExecuteStatement` is at
-    /// least mutating whatever its SQL says, so every call asks first.
+    /// least mutating whatever its SQL says, so it never skips the
+    /// permission check.
     pub fn effect(self, args: &serde_json::Value) -> ToolEffect {
         match self {
             Self::SelectQuery | Self::ReadSchema | Self::ReadTableColumns => ToolEffect::ReadOnly,
@@ -78,9 +79,9 @@ impl ToolType {
             }
             Self::ExecuteStatement => {
                 "Run one SQL statement that changes data or the schema (INSERT, UPDATE, \
-                 DELETE, MERGE or DDL). The user sees the exact statement and must approve \
-                 it before it runs; if they decline, the result says so. Use select_query \
-                 for reads."
+                 DELETE, MERGE or DDL). Unless the user allowed destructive queries, they \
+                 see the exact statement and must approve it before it runs; if they \
+                 decline, the result says so. Use select_query for reads."
             }
         }
     }

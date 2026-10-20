@@ -24,7 +24,7 @@ pub struct TurnSettings {
     pub model_id: String,
     pub query_timeout: Duration,
     pub max_rows: usize,
-    /// Settings > Agent: whether the agent may run writes after approval.
+    /// Settings > Agent: whether the agent's writes run without asking.
     pub allow_destructive_queries: bool,
 }
 
@@ -131,9 +131,9 @@ impl AgentSession {
         agent.set_model(selection);
         agent.set_tool_limits(settings.query_timeout, settings.max_rows);
         agent.set_permission_mode(if settings.allow_destructive_queries {
-            PermissionMode::AskBeforeWrite
+            PermissionMode::AllowWrites
         } else {
-            PermissionMode::ReadOnly
+            PermissionMode::AskBeforeWrite
         });
 
         self.items.write().push(ChatItem::User(text.clone()));

@@ -36,10 +36,16 @@ const READ_ONLY_PROMPT: &str = "You can't change the database. When the user ask
 change, write the SQL (INSERT, UPDATE, DELETE or DDL) for them to run themselves in the \
 query editor, and say that you can't run it.";
 
-/// Appended to the system prompt when the user allowed destructive queries.
+/// Appended to the system prompt by default: writes wait for approval.
 const ASK_BEFORE_WRITE_PROMPT: &str = "To change data or the schema, call \
 execute_statement with one statement. The user sees the exact SQL and approves every call. \
 If they decline, don't run the same statement again — ask what they want instead.";
+
+/// Appended to the system prompt when the user allowed destructive queries.
+const ALLOW_WRITES_PROMPT: &str = "To change data or the schema, call execute_statement \
+with one statement. It runs straight away without asking the user, so only run changes \
+they clearly asked for, and confirm in chat first before deleting data or dropping \
+anything.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KadeAgentProvider {
@@ -475,8 +481,8 @@ impl KadeAgent {
         self.tools.set_limits(query_timeout, max_rows);
     }
 
-    /// Read-only, or asking before every write when the user allowed
-    /// destructive queries.
+    /// Asking before every write, or running writes straight away when the
+    /// user allowed destructive queries.
     pub const fn set_permission_mode(&mut self, mode: PermissionMode) {
         self.config.permission_mode = mode;
     }
@@ -621,6 +627,7 @@ impl KadeAgent {
         let write_policy = match mode {
             PermissionMode::ReadOnly => READ_ONLY_PROMPT,
             PermissionMode::AskBeforeWrite => ASK_BEFORE_WRITE_PROMPT,
+            PermissionMode::AllowWrites => ALLOW_WRITES_PROMPT,
         };
         let tools = ToolType::ALL
             .into_iter()
@@ -1186,6 +1193,39 @@ mod tests {
             1,
             "the turn pauses until the user answers"
         );
+    }
+
+    #[tokio::test]
+    async fn allowed_writes_run_without_asking() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::tool_call(
+                "a",
+                "execute_statement",
+                json!({ "sql": "DELETE FROM users" }),
+            ),
+            MockTurn::text("done"),
+        ]);
+        let mut agent = agent(
+            &model,
+            AgentConfig {
+                permission_mode: PermissionMode::AllowWrites,
+                ..AgentConfig::default()
+            },
+        );
+
+        let (result, events) = send(&mut agent, "delete all users").await;
+
+        assert!(result.is_ok());
+        assert!(model.requests()[0]
+            .system_instructions()
+            .unwrap()
+            .ends_with(ALLOW_WRITES_PROMPT));
+        assert!(!events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::ApprovalRequired { .. })));
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ToolCallStarted { name, .. } if name == "execute_statement")));
+        assert_eq!(agent.awaiting_approval().count(), 0);
     }
 
     #[tokio::test]
