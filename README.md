@@ -68,7 +68,7 @@ Ask questions about your data in plain language, or write SQL yourself, in one f
 1. Install [Rust](https://rustup.rs/) and the Dioxus CLI: `cargo install dioxus-cli`.
 2. Clone the repo and run `dx serve --platform desktop`.
 3. *(Optional)* Start the sample database: `docker compose -f docker/docker-compose.yml up -d` (see [Local database](docs/local-database.md)).
-4. Add an API key for the agent: Anthropic in **Settings → Providers → Anthropic** (or `ANTHROPIC_API_KEY`), or an [OpenCode Go](https://opencode.ai/docs/go/) subscription key in **Settings → Providers → OpenCode Go** (or `OPENCODE_API_KEY`).
+4. Add an API key for the agent: Anthropic in **Settings → Providers → Anthropic** (or `ANTHROPIC_API_KEY`), an [OpenCode Go](https://opencode.ai/docs/go/) subscription key in **Settings → Providers → OpenCode Go** (or `OPENCODE_API_KEY`), or an OpenAI key in **Settings → Providers → OpenAI** (or `OPENAI_API_KEY`).
 5. Create a project, switch the composer to **Agent** mode, pick a model with `/model` (`Cmd+M`), and ask a question.
 
 ## 🛠️ Development
