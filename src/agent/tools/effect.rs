@@ -1,6 +1,8 @@
 //! Restrictions live here rather than in separate agents: every tool has an
 //! effect, and the session's permission mode decides what to do with it.
 
+use crate::sql::classify::StatementKind;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ToolEffect {
     ReadOnly,
@@ -8,6 +10,16 @@ pub enum ToolEffect {
     Mutating,
     /// DDL, DROP, TRUNCATE — or anything that can't be classified.
     Destructive,
+}
+
+impl From<StatementKind> for ToolEffect {
+    fn from(kind: StatementKind) -> Self {
+        match kind {
+            StatementKind::ReadOnly => Self::ReadOnly,
+            StatementKind::Mutating => Self::Mutating,
+            StatementKind::Destructive => Self::Destructive,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
