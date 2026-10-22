@@ -352,6 +352,10 @@ pub fn ProjectPage(id: String) -> Element {
                             }
                         },
                         on_show_approval: move |()| show_approval(),
+                        project_id: project_id_for_input.clone(),
+                        connected,
+                        schema_loading: schema_loading(),
+                        schema: schema.clone(),
                         on_rerun: move |corrected: String| {
                             query.set(corrected.clone());
                             handle_input(

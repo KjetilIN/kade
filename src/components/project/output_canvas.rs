@@ -1,9 +1,12 @@
 use crate::agent::message::{NoticeAction, ToolCallId};
 use crate::agent::transcript::{ChatItem, TurnState};
 use crate::components::project::error_display::QueryErrorDisplay;
-use crate::components::project::AgentTranscript;
-use crate::components::{use_toast, HexagonMark, IconDownload, IconGrid, Spinner, ToastState};
+use crate::components::project::{AgentTranscript, SchemaDiagram};
+use crate::components::{
+    use_toast, HexagonMark, IconDiagram, IconDownload, IconGrid, Spinner, ToastState,
+};
 use crate::db::query_error::ClassifiedQueryError;
+use crate::db::schema::SchemaSnapshot;
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 use std::cmp::Ordering;
@@ -16,6 +19,7 @@ use std::rc::Rc;
 pub enum OutputView {
     Query,
     Agent,
+    Diagram,
 }
 
 const fn page_count(row_count: usize) -> usize {
@@ -757,7 +761,7 @@ enum AgentTabMarker {
     Unread,
 }
 
-/// `unseen` is set when a turn ends while the Query tab is showing. The
+/// `unseen` is set when a turn ends while another tab is showing. The
 /// turn states are exclusive, so at most one marker shows.
 const fn agent_tab_marker(state: &TurnState, unseen: bool) -> Option<AgentTabMarker> {
     match state {
@@ -1128,7 +1132,7 @@ pub fn OutputCanvas(
     agent_items: Vec<ChatItem>,
     agent_running: bool,
     agent_state: TurnState,
-    /// A turn ended while the Query tab was showing.
+    /// A turn ended while another tab was showing.
     agent_unseen: bool,
     agent_open_runs: Signal<HashSet<String>>,
     /// Fold a finished turn's tool calls into one "N steps" line.
@@ -1137,11 +1141,15 @@ pub fn OutputCanvas(
     on_agent_notice_action: EventHandler<NoticeAction>,
     /// Shows the Agent tab and scrolls to the call waiting for approval.
     on_show_approval: EventHandler<()>,
+    project_id: String,
+    connected: bool,
+    schema_loading: bool,
+    schema: Option<SchemaSnapshot>,
 ) -> Element {
-    let marker = if active_view() == OutputView::Query {
-        agent_tab_marker(&agent_state, agent_unseen)
-    } else {
+    let marker = if active_view() == OutputView::Agent {
         None
+    } else {
+        agent_tab_marker(&agent_state, agent_unseen)
     };
     let awaiting_approval = agent_state == TurnState::AwaitingApproval;
     let column_count = match &output {
@@ -1207,6 +1215,13 @@ pub fn OutputCanvas(
                     "Agent"
                     {render_agent_tab_marker(marker)}
                 }
+                button {
+                    r#type: "button",
+                    class: tab_class(active_view() == OutputView::Diagram),
+                    onclick: move |_| active_view.set(OutputView::Diagram),
+                    IconDiagram { class: "h-3.5 w-3.5" }
+                    "Diagram"
+                }
             }
             if awaiting_approval {
                 div {
@@ -1223,7 +1238,15 @@ pub fn OutputCanvas(
                     }
                 }
             }
-            div {
+            if active_view() == OutputView::Diagram {
+                SchemaDiagram {
+                    project_id,
+                    connected,
+                    schema_loading,
+                    schema,
+                }
+            } else {
+                div {
                 class: "output-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-4",
                 onclick: move |_| {
                     context_menu.set(None);
@@ -1252,7 +1275,9 @@ pub fn OutputCanvas(
                             on_notice_action: on_agent_notice_action,
                         }
                     },
+                    OutputView::Diagram => rsx! {},
                 }}
+                }
             }
         }
         {render_cell_detail(selected_cell)}

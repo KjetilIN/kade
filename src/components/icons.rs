@@ -41,6 +41,24 @@ pub fn IconGrid(class: String) -> Element {
 /// Filled circle with a literal white X — error toast icon. The white stroke
 /// is a hardcoded contrast mark inside the icon, not a themeable surface.
 #[component]
+pub fn IconDiagram(class: String) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            rect { x: "2", y: "3", width: "8", height: "6", rx: "1.5" }
+            rect { x: "14", y: "15", width: "8", height: "6", rx: "1.5" }
+            path { d: "M10 6h3a2 2 0 0 1 2 2v7" }
+        }
+    }
+}
+
+#[component]
 pub fn IconErrorCircle(class: String) -> Element {
     rsx! {
         svg {

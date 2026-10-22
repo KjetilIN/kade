@@ -26,9 +26,9 @@ pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
 mod icons;
 pub use icons::{
     HexagonMark, IconArrowUp, IconCheck, IconChevron, IconChevronDown, IconChevronUp,
-    IconCodeBrackets, IconDatabase, IconDownload, IconErrorCircle, IconEyeOff, IconEyeOpen,
-    IconFolder, IconGrid, IconKeyboard, IconList, IconPencil, IconPlug, IconPlus, IconRefresh,
-    IconSearch, IconSliders, IconStop, IconSun, IconWarningTriangle, IconX, Spinner,
+    IconCodeBrackets, IconDatabase, IconDiagram, IconDownload, IconErrorCircle, IconEyeOff,
+    IconEyeOpen, IconFolder, IconGrid, IconKeyboard, IconList, IconPencil, IconPlug, IconPlus,
+    IconRefresh, IconSearch, IconSliders, IconStop, IconSun, IconWarningTriangle, IconX, Spinner,
 };
 
 mod ui;
