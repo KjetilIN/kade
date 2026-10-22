@@ -2,7 +2,9 @@
 
 Each project's non-sensitive metadata (name, host, port, username, database)
 is stored at `~/.kade/projects/<id>/project.json`, and app settings at
-`~/.kade/settings.json`.
+`~/.kade/settings.json`. The schema diagram's table positions are kept next
+to the project in `~/.kade/projects/<id>/diagram.json` (keyed by
+`schema.table`; deleted with the project).
 
 Database passwords and the Anthropic API key are stored separately, in the
 OS-native credential store, under the service name `kade`. A project's
