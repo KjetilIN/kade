@@ -279,11 +279,13 @@ mod tests {
                     TableInfo {
                         name: "users".to_string(),
                         approx_row_count: Some(42),
+                        foreign_keys: Vec::new(),
                         ..TableInfo::default()
                     },
                     TableInfo {
                         name: "orders".to_string(),
                         approx_row_count: None,
+                        foreign_keys: Vec::new(),
                         ..TableInfo::default()
                     },
                 ],

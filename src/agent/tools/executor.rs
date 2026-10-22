@@ -333,6 +333,7 @@ mod tests {
                 },
             ],
             approx_row_count: Some(42),
+            foreign_keys: Vec::new(),
         };
         assert_eq!(
             describe_table("public", &table),
@@ -346,6 +347,7 @@ mod tests {
             name: "empty".to_string(),
             columns: Vec::new(),
             approx_row_count: None,
+            foreign_keys: Vec::new(),
         };
         assert_eq!(describe_table("app", &table), "app.empty");
     }
