@@ -6,10 +6,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::agent::core::KadeAgentProvider;
-use crate::agent::models::FetchedModel;
-
-use super::storage;
+use super::FetchedModel;
+use crate::agent::provider::KadeAgentProvider;
+use crate::state::storage;
 
 const FILENAME: &str = "model-cache.json";
 
@@ -80,20 +79,13 @@ pub fn key_fingerprint(api_key: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// Now, in Unix seconds.
-pub fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use std::fs;
 
     use super::*;
-    use crate::agent::providers::ModelWire;
+    use crate::agent::provider::ModelWire;
 
     fn entry(fetched_at: u64, key: &str) -> CachedModels {
         CachedModels {
@@ -134,19 +126,10 @@ mod tests {
         assert!(!key_fingerprint("sk-secret").contains("secret"));
     }
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "kade-model-cache-{name}-{}-{}",
-            std::process::id(),
-            now_secs()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        dir
-    }
-
     #[test]
     fn save_then_load_round_trips() {
-        let base = temp_dir("roundtrip");
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join(".kade");
         let mut cache = ModelCache::default();
         cache.insert(KadeAgentProvider::OpenAi, entry(42, "sk-a"));
         cache.save_to(&base).unwrap();
@@ -162,16 +145,15 @@ mod tests {
         let written = fs::read_to_string(base.join(FILENAME)).unwrap();
         assert!(written.contains("\"openai\""));
         assert!(!written.contains("sk-a"), "the key itself is never stored");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn a_missing_or_corrupt_cache_is_empty() {
-        let base = temp_dir("corrupt");
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join(".kade");
         assert_eq!(ModelCache::load_from(&base), ModelCache::default());
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join(FILENAME), "not json").unwrap();
         assert_eq!(ModelCache::load_from(&base), ModelCache::default());
-        let _ = fs::remove_dir_all(&base);
     }
 }

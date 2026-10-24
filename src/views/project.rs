@@ -6,10 +6,10 @@ use super::agent_session::{use_agent_session, AgentSession, TurnSettings};
 use super::diagram_session::{use_diagram_session, DiagramSession};
 use super::ModelLists;
 use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
-use crate::agent::core::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::agent::message::{NoticeAction, ToolCallId};
 use crate::agent::selection::selection_context;
 use crate::agent::transcript::{self, Block, ChatItem, ToolStatus};
+use crate::agent::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::components::{
     follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog,
     DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,

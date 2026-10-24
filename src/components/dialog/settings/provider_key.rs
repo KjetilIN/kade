@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 
-use crate::agent::core::{validate_api_key, ApiKeySource, KadeAgentProvider, ProviderKeySources};
+use crate::agent::{validate_api_key, ApiKeySource, KadeAgentProvider, ProviderKeySources};
 use crate::components::{
     Button, ButtonVariant, IconCheck, IconEyeOff, IconEyeOpen, IconX, INPUT_CLASS, LABEL_CLASS,
 };

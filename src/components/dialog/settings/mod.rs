@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::agent::core::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
+use crate::agent::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
 use crate::components::dialog::{
     ProviderKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
 };

@@ -1,17 +1,20 @@
 //! Each provider's model list, fetched live and merged with the curated
-//! catalog in `providers.rs` (#206). The catalog is the fallback when there's
-//! no key or the fetch fails, and the source of descriptions; the live list
-//! decides which models are actually offered.
+//! catalog in `provider/catalog.rs` (#206). The catalog is the fallback when
+//! there's no key or the fetch fails, and the source of descriptions; the
+//! live list decides which models are actually offered.
 //!
-//! Adding a provider means one arm in [`fetch_models`] and its own listing
-//! function; merging, filtering and caching are shared.
+//! Adding a provider means one arm in `KadeAgentProvider::list_models` and
+//! its own listing function; merging, filtering and caching are shared.
 
-use rig::http_client::DynHttpClient;
-use rig::providers::anthropic::AnthropicConfig;
+pub mod cache;
+mod fetch;
+mod selection;
 
-use crate::agent::core::KadeAgentProvider;
-use crate::agent::providers::{curated_models, CatalogModel, ModelWire};
-use crate::agent::{openai, opencode};
+pub use fetch::{fetch_models, FetchError};
+pub use selection::ModelSelection;
+
+use crate::agent::provider::catalog::{curated_models, CatalogModel};
+use crate::agent::provider::{KadeAgentProvider, ModelWire};
 
 /// One model a provider says it serves. `wire` is `None` when the listing
 /// doesn't say how to call it; the catalog or the provider's default fills
@@ -194,94 +197,9 @@ pub fn selectable_models(
         .collect()
 }
 
-#[derive(Debug)]
-pub enum FetchError {
-    Http(String),
-    /// The reply didn't have the expected shape.
-    Parse(String),
-}
-
-impl std::fmt::Display for FetchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Http(message) => write!(f, "request failed: {message}"),
-            Self::Parse(message) => write!(f, "unexpected reply: {message}"),
-        }
-    }
-}
-
-/// Fetches `provider`'s chat models over `http`. Every returned model has a
-/// wire: a listing that doesn't say one gets the provider's default.
-pub async fn fetch_models(
-    provider: KadeAgentProvider,
-    api_key: String,
-    http: DynHttpClient,
-) -> Result<Vec<FetchedModel>, FetchError> {
-    let models = match provider {
-        KadeAgentProvider::Anthropic => anthropic_models(api_key, http).await?,
-        KadeAgentProvider::OpenAi => openai::list_models(api_key, http).await?,
-        KadeAgentProvider::OpenCodeGo => opencode::list_models(api_key, http).await?,
-    };
-    Ok(models
-        .into_iter()
-        .filter(|model| is_agent_chat_model(provider, &model.id))
-        .map(|model| FetchedModel {
-            wire: Some(model.wire.unwrap_or_else(|| provider.default_wire())),
-            ..model
-        })
-        .collect())
-}
-
-/// Anthropic lists only its Claude models, all over Messages.
-async fn anthropic_models(
-    api_key: String,
-    http: DynHttpClient,
-) -> Result<Vec<FetchedModel>, FetchError> {
-    let list = AnthropicConfig::new(api_key)
-        .connect(http)
-        .list_models()
-        .await
-        .map_err(|error| FetchError::Http(error.to_string()))?;
-    Ok(list
-        .into_iter()
-        .map(|model| FetchedModel::new(model.id, Some(ModelWire::Anthropic)))
-        .collect())
-}
-
-/// Parts of OpenAI model ids that mark a model the agent can't chat with.
-const OPENAI_NON_CHAT: &[&str] = &[
-    "embedding",
-    "tts",
-    "whisper",
-    "dall-e",
-    "image",
-    "audio",
-    "realtime",
-    "transcribe",
-    "moderation",
-    "search",
-];
-
-/// Whether the agent can hold a tool-using conversation with this model.
-/// Listings include embedding, speech and image models too.
-fn is_agent_chat_model(provider: KadeAgentProvider, id: &str) -> bool {
-    match provider {
-        KadeAgentProvider::Anthropic => id.starts_with("claude-"),
-        KadeAgentProvider::OpenAi => {
-            (id.starts_with("gpt-") || id.starts_with('o'))
-                && !OPENAI_NON_CHAT.iter().any(|part| id.contains(part))
-        }
-        // OpenCode Go only lists coding models; ones Kade can't call are
-        // already dropped by its listing.
-        KadeAgentProvider::OpenCodeGo => true,
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use rig::test_utils::RecordingHttpClient;
-
     use super::*;
 
     fn fetched(ids: &[&str]) -> Vec<FetchedModel> {
@@ -400,81 +318,5 @@ mod tests {
         let entries = merge(curated_models(KadeAgentProvider::OpenCodeGo), Some(&live));
         assert_eq!(ids(&entries), ["minimax-m3"]);
         assert_eq!(entries[0].wire, ModelWire::OpenAiChat);
-    }
-
-    #[test]
-    fn openai_listings_keep_only_chat_models() {
-        for id in ["gpt-6-sol", "gpt-5.4-mini", "o4-mini"] {
-            assert!(is_agent_chat_model(KadeAgentProvider::OpenAi, id), "{id}");
-        }
-        for id in [
-            "text-embedding-3-large",
-            "gpt-4o-mini-tts",
-            "whisper-1",
-            "dall-e-3",
-            "gpt-image-1",
-            "gpt-4o-realtime-preview",
-            "gpt-4o-transcribe",
-            "omni-moderation-latest",
-            "gpt-4o-search-preview",
-            "gpt-4o-audio-preview",
-            "babbage-002",
-        ] {
-            assert!(!is_agent_chat_model(KadeAgentProvider::OpenAi, id), "{id}");
-        }
-    }
-
-    #[tokio::test]
-    async fn anthropic_lists_its_models_endpoint_with_the_key() {
-        let recorder = RecordingHttpClient::new(
-            serde_json::json!({
-                "data": [
-                    { "type": "model", "id": "claude-sonnet-5-5", "display_name": "Claude Sonnet 5.5", "created_at": "2026-09-01T00:00:00Z" },
-                    { "type": "model", "id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "created_at": "2026-09-01T00:00:00Z" }
-                ],
-                "has_more": false,
-                "first_id": "claude-sonnet-5-5",
-                "last_id": "claude-opus-5-5"
-            })
-            .to_string(),
-        );
-
-        let models = fetch_models(
-            KadeAgentProvider::Anthropic,
-            "sk-ant-test".into(),
-            DynHttpClient::new(recorder.clone()),
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(
-            models,
-            [
-                FetchedModel::new("claude-sonnet-5-5", Some(ModelWire::Anthropic)),
-                FetchedModel::new("claude-opus-5-5", Some(ModelWire::Anthropic)),
-            ]
-        );
-        let request = recorder.requests().into_iter().next().unwrap();
-        assert!(
-            request
-                .uri
-                .starts_with("https://api.anthropic.com/v1/models"),
-            "{}",
-            request.uri
-        );
-        assert_eq!(request.headers["x-api-key"], "sk-ant-test");
-    }
-
-    #[tokio::test]
-    async fn a_failed_listing_is_an_error() {
-        let recorder =
-            RecordingHttpClient::with_error(rig::http_client::StatusCode::UNAUTHORIZED, "bad key");
-        let result = fetch_models(
-            KadeAgentProvider::Anthropic,
-            "sk-ant-test".into(),
-            DynHttpClient::new(recorder),
-        )
-        .await;
-        assert!(result.is_err());
     }
 }

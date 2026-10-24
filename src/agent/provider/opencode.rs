@@ -12,9 +12,9 @@ use rig::providers::anthropic::{self, AnthropicConfig};
 use rig::providers::openai::{self, OpenAIConfig};
 use rig::wasm_compat::WasmBoxedFuture;
 
-use crate::agent::core::KadeAgentProvider;
+use super::catalog::curated_models;
+use super::{KadeAgentProvider, ModelWire};
 use crate::agent::models::{FetchError, FetchedModel};
-use crate::agent::providers::{curated_models, ModelWire};
 
 /// The Chat Completions root (`/chat/completions` is appended).
 const OPENAI_DIALECT: openai::wire::Dialect = openai::wire::Dialect::gateway(
@@ -43,11 +43,6 @@ const MODELS_DEV_PROVIDER: &str = "opencode-go";
 
 const USER_AGENT: &str = concat!("kade/", env!("CARGO_PKG_VERSION"));
 
-/// A fresh id for one conversation; a cleared conversation gets a new one.
-pub fn new_session_id() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
 /// Adds Kade's user agent and the conversation's session id to every
 /// request.
 struct SessionHeaders {
@@ -74,7 +69,7 @@ impl HttpMiddleware for SessionHeaders {
 }
 
 /// `http` with the session headers attached. An id that isn't a valid
-/// header value (never the case for `new_session_id`) just goes without
+/// header value (never the case for the agent's uuids) just goes without
 /// the session header.
 fn with_session_headers(http: DynHttpClient, session_id: &str) -> DynHttpClient {
     match HeaderValue::from_str(session_id) {
@@ -355,9 +350,56 @@ mod tests {
     }
 
     #[test]
-    fn session_ids_are_unique_header_values() {
-        let (a, b) = (new_session_id(), new_session_id());
-        assert_ne!(a, b);
-        assert!(HeaderValue::from_str(&a).is_ok());
+    fn listing_ids_reads_the_data_list() {
+        let listing =
+            serde_json::json!({ "data": [{ "id": "a" }, { "name": "no id" }, { "id": "b" }] });
+        assert_eq!(listing_ids(&listing).unwrap(), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_listing_without_data_is_a_parse_error() {
+        assert!(matches!(
+            listing_ids(&serde_json::json!({ "models": [] })),
+            Err(FetchError::Parse(_))
+        ));
+        assert!(matches!(
+            listing_ids(&serde_json::json!({ "data": "nope" })),
+            Err(FetchError::Parse(_))
+        ));
+    }
+
+    #[test]
+    fn models_dev_wires_fall_back_to_the_providers_sdk() {
+        let metadata = serde_json::json!({
+            "opencode-go": {
+                "npm": "@ai-sdk/openai-compatible",
+                "models": {
+                    "plain": {},
+                    "messages": { "provider": { "npm": "@ai-sdk/anthropic" } },
+                    "responses": { "provider": { "npm": "@ai-sdk/openai" } },
+                    "google": { "provider": { "npm": "@ai-sdk/google" } }
+                }
+            }
+        });
+        assert_eq!(
+            models_dev_wire(&metadata, "plain"),
+            Some(ModelWire::OpenAiChat)
+        );
+        assert_eq!(
+            models_dev_wire(&metadata, "messages"),
+            Some(ModelWire::Anthropic)
+        );
+        assert_eq!(
+            models_dev_wire(&metadata, "responses"),
+            Some(ModelWire::OpenAiResponses)
+        );
+        assert_eq!(models_dev_wire(&metadata, "google"), None);
+        assert_eq!(models_dev_wire(&metadata, "unlisted"), None);
+    }
+
+    #[test]
+    fn models_dev_without_any_sdk_gives_no_wire() {
+        let metadata = serde_json::json!({ "opencode-go": { "models": { "m": {} } } });
+        assert_eq!(models_dev_wire(&metadata, "m"), None);
     }
 }

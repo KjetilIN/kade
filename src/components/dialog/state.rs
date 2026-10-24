@@ -39,7 +39,7 @@ pub struct SettingsShowGeneration(pub Signal<u64>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTarget {
     /// Providers → this provider, with the API key field focused.
-    ProviderKey(crate::agent::core::KadeAgentProvider),
+    ProviderKey(crate::agent::KadeAgentProvider),
 }
 
 /// Set just before the Settings window is shown; the window takes it on
@@ -56,7 +56,7 @@ pub struct OpenSettingsRequest(pub Signal<u64>);
 /// Settings pages update it on Save/Remove, so the main window's composer
 /// reacts without a restart.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct ProviderKeyStatus(pub Signal<crate::agent::core::ProviderKeySources>);
+pub struct ProviderKeyStatus(pub Signal<crate::agent::ProviderKeySources>);
 
 /// Bumped by the root `onkeydown` dispatcher on `HotkeyCommand::RefreshSchema`.
 /// `SchemaBrowser` watches this rather than getting a dialog toggle like

@@ -3,11 +3,11 @@
 //! history after a turn, and updated from `AgentEvent`s while one runs.
 //! `blocks` then groups each turn's tool calls into one collapsible run.
 
-use crate::agent::core::AgentEvent;
 use crate::agent::message::{
     AgentNotice, KadeAgentMessage, NoticeTier, SelectionContext, ToolCallId,
 };
 use crate::agent::tools::output::ToolOutput;
+use crate::agent::AgentEvent;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolStatus {

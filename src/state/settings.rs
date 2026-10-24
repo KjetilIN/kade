@@ -1,8 +1,8 @@
 use super::storage::{self, LoadFailure};
 use super::HotkeyBindings;
-use crate::agent::core::KadeAgentProvider;
 use crate::agent::models::ModelRef;
-use crate::agent::providers::{find_model, DEFAULT_MODEL_ID};
+use crate::agent::provider::catalog::{find_model, DEFAULT_MODEL_ID};
+use crate::agent::KadeAgentProvider;
 use crate::theme::Theme;
 use std::path::Path;
 

@@ -6,8 +6,8 @@ use rig::http_client::DynHttpClient;
 use rig::operation::Completion;
 use rig::providers::openai::OpenAIConfig;
 
+use super::ModelWire;
 use crate::agent::models::{FetchError, FetchedModel};
-use crate::agent::providers::ModelWire;
 
 /// `model_id` on the shared reqwest transport.
 pub fn build_model(model_id: &str, api_key: String) -> DynModel<Completion> {
@@ -43,15 +43,9 @@ pub async fn list_models(
         .collect())
 }
 
+/// Scripted Responses replies, shared with the agent loop's tests.
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
-pub mod tests {
-    use rig::completion::CompletionRequest;
-    use rig::test_utils::RecordingHttpClient;
-
-    use super::*;
-    use crate::agent::tools::tool_types::ToolType;
-
+pub mod fixtures {
     /// A Responses reply whose only output is one call of `tool`.
     pub fn tool_call_reply(call_id: &str, tool: &str, arguments: &str) -> String {
         serde_json::json!({
@@ -90,6 +84,17 @@ pub mod tests {
         })
         .to_string()
     }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use rig::completion::CompletionRequest;
+    use rig::test_utils::RecordingHttpClient;
+
+    use super::fixtures::{text_reply, tool_call_reply};
+    use super::*;
+    use crate::agent::tools::tool_types::ToolType;
 
     #[tokio::test]
     async fn requests_go_to_the_responses_endpoint_with_the_key_and_tools() {
@@ -134,7 +139,7 @@ pub mod tests {
         );
 
         let models = crate::agent::models::fetch_models(
-            crate::agent::core::KadeAgentProvider::OpenAi,
+            crate::agent::provider::KadeAgentProvider::OpenAi,
             "sk-test".into(),
             DynHttpClient::new(recorder.clone()),
         )

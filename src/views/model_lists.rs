@@ -6,9 +6,10 @@
 
 use dioxus::prelude::*;
 
-use crate::agent::core::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
+use crate::agent::models::cache::{key_fingerprint, CachedModels, ModelCache};
 use crate::agent::models::{fetch_models, ProviderModels};
-use crate::state::{key_fingerprint, now_secs, CachedModels, ModelCache};
+use crate::agent::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
+use crate::state::now_secs;
 
 #[derive(Clone, Copy)]
 pub struct ModelLists(pub Signal<Vec<ProviderModels>>);
@@ -127,7 +128,7 @@ fn set_refreshing(lists: ModelLists, provider: KadeAgentProvider, refreshing: bo
 mod tests {
     use super::*;
     use crate::agent::models::{FetchedModel, ListSource};
-    use crate::agent::providers::ModelWire;
+    use crate::agent::provider::catalog::ModelWire;
 
     #[test]
     fn providers_without_a_cached_list_start_from_the_catalog() {

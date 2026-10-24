@@ -1,10 +1,10 @@
 //! The curated provider/model catalog: the fallback model list when a
 //! provider's live one isn't available, and the source of descriptions for
-//! it (see `models.rs`). Each model records which wire format its provider
+//! it (see `agent::models`). Each model records which wire format its provider
 //! serves it over, since OpenCode Go mixes OpenAI- and Anthropic-shaped
 //! endpoints and OpenAI's own models go over its Responses API.
 
-use crate::agent::core::KadeAgentProvider;
+use super::KadeAgentProvider;
 
 /// The API shape a model is called through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -13,7 +13,7 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 
-use agent::core::ProviderKeySources;
+use agent::ProviderKeySources;
 use components::{
     use_dialog, DialogHost, DialogKind, DialogState, LockState, ModelPickerRequest,
     OpenSettingsRequest, ProviderKeyStatus, RefreshSchemaRequest, RenameTarget, SchemaBrowserOpen,

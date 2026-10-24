@@ -15,6 +15,13 @@ pub fn base_dir() -> PathBuf {
     resolve_base_dir(dirs::home_dir())
 }
 
+/// Now, in Unix seconds: the timestamps kade writes to its files.
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
 /// Ensures `dir` exists, then returns `dir.join(filename)`.
 /// Directory-creation failures are surfaced on stderr but do not change the
 /// returned path, so load/save keep failing gracefully as before.
@@ -70,7 +77,7 @@ impl SaveFailure {
     }
 }
 
-pub(super) fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
+pub fn load_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<LoadFailure>) {
     let contents = match fs::read_to_string(path) {
         Ok(s) => s,
         // Missing file = fresh install, not a failure.
@@ -193,11 +200,7 @@ pub fn load_projects_from<T: DeserializeOwned>(
 }
 
 /// Writes `value` to `<base>/<filename>`, creating the base dir.
-pub(super) fn save_file_in<T: Serialize>(
-    base: &Path,
-    filename: &str,
-    value: &T,
-) -> std::io::Result<()> {
+pub fn save_file_in<T: Serialize>(base: &Path, filename: &str, value: &T) -> std::io::Result<()> {
     save_in(base, filename, value)
 }
 

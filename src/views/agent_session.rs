@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 
-use crate::agent::core::{AgentConfig, AgentError, KadeAgent, ModelSelection};
 use crate::agent::message::{AgentNotice, SelectionContext, ToolCallId};
 use crate::agent::tools::effect::PermissionMode;
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
+use crate::agent::{AgentConfig, AgentError, KadeAgent, ModelSelection};
 use crate::state::diagram::DomainGroup;
 use crate::state::notes::Note;
 use crate::state::ProjectStateManager;

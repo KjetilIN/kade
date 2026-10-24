@@ -3,8 +3,8 @@
 //! request (`KadeAgentHistoryManager::to_request_history`), so a provider or
 //! rig change never ripples into the UI.
 
-use crate::agent::core::KadeAgentProvider;
 use crate::agent::tools::output::ToolOutput;
+use crate::agent::KadeAgentProvider;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MessageId(pub u64);

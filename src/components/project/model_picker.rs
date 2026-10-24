@@ -2,10 +2,10 @@ use dioxus::prelude::*;
 
 use super::input::{next_suggestion_index, prev_suggestion_index};
 use crate::agent::commands::{is_command, parse_slash_command, SlashCommand};
-use crate::agent::core::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
 use crate::agent::models::{
     filter_providers, selectable_models, ListSource, ModelRef, ProviderModels,
 };
+use crate::agent::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
 use crate::components::{IconCheck, IconCodeBrackets, ProviderKeyStatus};
 use crate::views::ModelLists;
 

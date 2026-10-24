@@ -1,11 +1,8 @@
-mod storage;
-pub use storage::SaveFailure;
+pub mod storage;
+pub use storage::{now_secs, SaveFailure};
 
 mod project;
 pub use project::{ProjectState, ProjectStateManager};
-
-mod model_cache;
-pub use model_cache::{key_fingerprint, now_secs, CachedModels, ModelCache};
 
 mod keymap;
 pub use keymap::{HotkeyBindings, HotkeyCommand, HotkeyScope};
