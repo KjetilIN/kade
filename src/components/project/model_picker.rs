@@ -6,8 +6,9 @@ use crate::agent::models::{
     filter_providers, selectable_models, ListSource, ModelRef, ProviderModels,
 };
 use crate::agent::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
-use crate::components::{IconCheck, IconCodeBrackets, ProviderKeyStatus};
-use crate::views::ModelLists;
+use crate::components::{IconCheck, IconCodeBrackets};
+use crate::contexts::ProviderKeyStatus;
+use crate::session::ModelLists;
 
 pub(super) const AGENT_INPUT_ID: &str = "agent-input";
 const PICKER_INPUT_ID: &str = "model-picker-input";

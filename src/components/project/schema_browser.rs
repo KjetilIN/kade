@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use dioxus::prelude::*;
 
@@ -6,11 +6,9 @@ use super::schema_tree::{
     filter_tree, format_row_estimate, qualified_table_identifier, quote_identifier,
     tree_from_snapshot, tree_is_empty, ColumnNode, SchemaNode, TableNode,
 };
-use crate::components::{use_toast, IconButton, IconChevron, IconRefresh, RefreshSchemaRequest};
+use crate::components::{use_toast, IconButton, IconChevron, IconRefresh};
+use crate::contexts::{use_on_trigger, RefreshSchemaRequest, SchemaBrowserOpen};
 use crate::state::ProjectStateManager;
-
-#[derive(Clone, Copy)]
-pub struct SchemaBrowserOpen(pub Signal<HashMap<String, bool>>);
 
 /// Re-fetches the schema for `project_id` and, on success, writes it back
 /// into `projects`. Returns the error message on failure (the caller
@@ -64,23 +62,18 @@ pub fn SchemaBrowser(
     });
 
     let refresh_schema_request = use_context::<RefreshSchemaRequest>().0;
-    let mut last_refresh_schema_request = use_signal(|| *refresh_schema_request.read());
     let shortcut_project_id = project_id.clone();
-    use_effect(move || {
-        let request = refresh_schema_request();
-        if request != last_refresh_schema_request() {
-            last_refresh_schema_request.set(request);
-            if connected {
-                let project_id = shortcut_project_id.clone();
-                let mut toast = toast;
-                spawn(async move {
-                    refreshing.set(true);
-                    if let Err(error) = do_refresh(&project_id, projects).await {
-                        toast.warning(format!("Could not fetch database schema: {error}"));
-                    }
-                    refreshing.set(false);
-                });
-            }
+    use_on_trigger(refresh_schema_request, move || {
+        if connected {
+            let project_id = shortcut_project_id.clone();
+            let mut toast = toast;
+            spawn(async move {
+                refreshing.set(true);
+                if let Err(error) = do_refresh(&project_id, projects).await {
+                    toast.warning(format!("Could not fetch database schema: {error}"));
+                }
+                refreshing.set(false);
+            });
         }
     });
 

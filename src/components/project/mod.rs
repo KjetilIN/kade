@@ -1,6 +1,6 @@
 mod input;
 mod model_picker;
-pub use input::{AgentLock, InputModel, InputSection, InputSubmission};
+pub use input::{AgentLock, InputMode, InputSection, InputSubmission};
 
 mod error_display;
 
@@ -17,7 +17,7 @@ mod schema_diagram;
 pub use schema_diagram::{MiniDiagram, SchemaDiagram};
 
 mod schema_browser;
-pub use schema_browser::{SchemaBrowser, SchemaBrowserOpen};
+pub use schema_browser::SchemaBrowser;
 
 mod confirm_unsafe_query;
 pub use confirm_unsafe_query::ConfirmUnsafeQueryDialog;

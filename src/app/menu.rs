@@ -4,8 +4,8 @@ use dioxus::desktop::{
 };
 use dioxus::prelude::*;
 
+use crate::app::Route;
 use crate::components::{use_dialog, DialogKind};
-use crate::Route;
 
 const MENU_ID_HOME: &str = "kade.home";
 const MENU_ID_OPEN_PROJECT: &str = "kade.open_project";

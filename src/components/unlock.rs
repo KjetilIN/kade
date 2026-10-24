@@ -6,22 +6,11 @@
 use dioxus::prelude::*;
 
 use crate::agent::{KadeAgentProvider, ProviderKeySources};
-use crate::components::{HexagonMark, ProviderKeyStatus, Spinner, ToastState};
+use crate::components::{HexagonMark, Spinner, ToastState};
+use crate::contexts::{LockState, ProviderKeyStatus, VaultLock};
 use crate::secrets::auth::{authenticate, AuthError, PROMPTS};
 use crate::secrets::{unlock, StoreError};
 use crate::state::ProjectStateManager;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LockState {
-    /// Waiting for the user, with why the last attempt didn't unlock.
-    Locked(Option<String>),
-    Unlocking,
-    Unlocked,
-}
-
-/// Whether kade has been unlocked this launch. Provided by `App`.
-#[derive(Clone, Copy)]
-pub struct VaultLock(pub Signal<LockState>);
 
 /// Every credential id that may still have its own store entry from before
 /// the vault: each project's password and each provider's key.

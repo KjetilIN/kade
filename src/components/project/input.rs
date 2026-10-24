@@ -13,7 +13,8 @@ use crate::agent::message::NoticeTier;
 use crate::agent::models::ModelRef;
 use crate::agent::transcript::TurnState;
 use crate::agent::{missing_key_message, KadeAgentProvider};
-use crate::components::{use_toast, ModelPickerRequest};
+use crate::components::use_toast;
+use crate::contexts::{use_on_trigger, ModelPickerRequest};
 use crate::db::schema::SchemaSnapshot;
 use crate::sql::autocomplete;
 use crate::sql::highlight::{apply_error_marker, highlighted_spans};
@@ -33,7 +34,7 @@ const PARSE_DEBOUNCE: Duration = Duration::from_millis(400);
 const MINIMIZED_WRAP_THRESHOLD: usize = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InputModel {
+pub enum InputMode {
     Sql,
     Agent,
 }
@@ -141,7 +142,7 @@ const STOP_BUTTON_CLASS: &str = "flex items-center justify-center rounded-[6px] 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSubmission {
     pub value: String,
-    pub model: InputModel,
+    pub mode: InputMode,
 }
 
 /// Parses `text` and, if it doesn't parse cleanly, returns the error's span
@@ -182,7 +183,7 @@ fn would_overflow_minimized_pill(text: &str) -> bool {
 fn submit_current_input(
     mut input_value: Signal<String>,
     mut is_expanded: Signal<bool>,
-    model: InputModel,
+    mode: InputMode,
     on_submit: Option<EventHandler<InputSubmission>>,
 ) {
     let value = input_value().trim().to_string();
@@ -191,12 +192,12 @@ fn submit_current_input(
     }
 
     if let Some(handler) = on_submit.as_ref() {
-        handler.call(InputSubmission { value, model });
+        handler.call(InputSubmission { value, mode });
     }
 
     // Agent mode clears so a follow-up starts fresh; SQL mode keeps the
     // query visible so re-expanding shows it ready to tweak and re-run.
-    if model == InputModel::Agent {
+    if mode == InputMode::Agent {
         input_value.set(String::new());
     }
     is_expanded.set(false);
@@ -260,7 +261,7 @@ pub fn InputSection(
     let on_agent_stop = on_agent_stop.unwrap_or_default();
     let on_open_settings = on_open_settings.unwrap_or_default();
     let mut input_value = use_signal(String::new);
-    let mut model = use_signal(|| InputModel::Sql);
+    let mut model = use_signal(|| InputMode::Sql);
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut is_expanded = use_signal(|| true);
     let mut selected_suggestion = use_signal(|| 0_usize);
@@ -273,7 +274,7 @@ pub fn InputSection(
 
     // Agent mode only: SQL text never starts a slash command.
     let mut open_model_picker = move || {
-        if *model.peek() != InputModel::Agent {
+        if *model.peek() != InputMode::Agent {
             return;
         }
         if !is_command(&input_value.peek(), SlashCommand::Model) {
@@ -311,15 +312,7 @@ pub fn InputSection(
     };
 
     // The `SwitchModel` hotkey bumps this from the app root's dispatcher.
-    let model_picker_request = use_context::<ModelPickerRequest>().0;
-    let mut last_model_picker_request = use_signal(|| *model_picker_request.peek());
-    use_effect(move || {
-        let request = model_picker_request();
-        if request != *last_model_picker_request.peek() {
-            last_model_picker_request.set(request);
-            open_model_picker();
-        }
-    });
+    use_on_trigger(use_context::<ModelPickerRequest>().0, open_model_picker);
 
     // Clicking a table/column in the schema browser (#85) requests an
     // insert via this signal rather than a direct caret-position splice —
@@ -339,7 +332,7 @@ pub fn InputSection(
             }
             value.push_str(&text);
         });
-        model.set(InputModel::Sql);
+        model.set(InputMode::Sql);
         is_expanded.set(true);
         insert_request.set(None);
         schedule_parse_check(input_value(), parse_generation, error_marker);
@@ -361,8 +354,8 @@ pub fn InputSection(
     let selected = settings.read().selected();
     let selected_model = selected.id.clone();
     let has_command = parse_slash_command(&input_value()).is_some();
-    let locked = model() == InputModel::Agent && agent_lock != AgentLock::Open;
-    let working = model() == InputModel::Agent && matches!(agent_lock, AgentLock::Working { .. });
+    let locked = model() == InputMode::Agent && agent_lock != AgentLock::Open;
+    let working = model() == InputMode::Agent && matches!(agent_lock, AgentLock::Working { .. });
     let suggestions = if suggestions_dismissed() {
         Vec::new()
     } else {
@@ -409,15 +402,15 @@ pub fn InputSection(
                             button {
                                 r#type: "button",
                                 aria_label: "SQL mode",
-                                class: expanded_mode_button_class(model() == InputModel::Sql),
-                                onclick: move |_| model.set(InputModel::Sql),
+                                class: expanded_mode_button_class(model() == InputMode::Sql),
+                                onclick: move |_| model.set(InputMode::Sql),
                                 IconCodeBrackets { class: "h-3.5 w-3.5" }
                             }
                             button {
                                 r#type: "button",
                                 aria_label: "Agent mode",
-                                class: expanded_mode_button_class(model() == InputModel::Agent),
-                                onclick: move |_| model.set(InputModel::Agent),
+                                class: expanded_mode_button_class(model() == InputMode::Agent),
+                                onclick: move |_| model.set(InputMode::Agent),
                                 HexagonMark { class: "h-3.5 w-3.5" }
                             }
                         }
@@ -430,7 +423,7 @@ pub fn InputSection(
                             "{selected_model}"
                         }
                     }
-                    if model() == InputModel::Sql {
+                    if model() == InputMode::Sql {
                         div {
                             class: "relative flex items-stretch gap-3 font-mono text-sm",
                             div {
@@ -616,15 +609,15 @@ pub fn InputSection(
                         button {
                             r#type: "button",
                             aria_label: "SQL mode",
-                            class: minimized_mode_button_class(model() == InputModel::Sql),
-                            onclick: move |_| model.set(InputModel::Sql),
+                            class: minimized_mode_button_class(model() == InputMode::Sql),
+                            onclick: move |_| model.set(InputMode::Sql),
                             IconCodeBrackets { class: "h-3.5 w-3.5" }
                         }
                         button {
                             r#type: "button",
                             aria_label: "Agent mode",
-                            class: minimized_mode_button_class(model() == InputModel::Agent),
-                            onclick: move |_| model.set(InputModel::Agent),
+                            class: minimized_mode_button_class(model() == InputMode::Agent),
+                            onclick: move |_| model.set(InputMode::Agent),
                             HexagonMark { class: "h-3.5 w-3.5" }
                         }
                     }
@@ -636,7 +629,7 @@ pub fn InputSection(
                         onclick: move |_| open_model_picker(),
                         span { class: "h-1.5 w-1.5 rounded-full bg-accent" }
                     }
-                    if model() == InputModel::Sql {
+                    if model() == InputMode::Sql {
                         div {
                             class: "relative min-w-0 flex-1",
                             div {

@@ -14,8 +14,8 @@ use crate::components::project::{AgentTranscript, SchemaDiagram};
 use crate::components::use_toast;
 use crate::db::result::{QueryOutput, QueryStats};
 use crate::db::schema::SchemaSnapshot;
+use crate::session::diagram::use_diagram;
 use crate::state::HotkeyBindings;
-use crate::views::diagram_session::use_diagram;
 use results_table::{render_query_output, render_table_overlays, use_table_controls};
 use tabs::OutputTabs;
 

@@ -1,12 +1,12 @@
 use dioxus::prelude::*;
 
 use crate::agent::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
-use crate::components::dialog::{
-    ProviderKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
-};
 use crate::components::{
     Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
     IconKeyboard, IconList, IconPlug, IconSearch, IconSliders, IconSun,
+};
+use crate::contexts::{
+    ProviderKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
 };
 use crate::state::SettingsState;
 
@@ -138,7 +138,7 @@ fn SettingsPanel(
     let mut agent_open = use_signal(|| false);
 
     use_effect(move || {
-        show_generation.0.read();
+        show_generation.0.track();
         save_error.set(None);
         provider_keys.set(ProviderKeySources::load());
         // `peek`: only a reopen should apply a target, not setting one.

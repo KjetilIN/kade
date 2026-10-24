@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
 
+use crate::app::Route;
 use crate::components::dialog::{use_dialog, Dialog, DialogKind, RenameTarget};
 use crate::components::IconPencil;
 use crate::state::ProjectStateManager;
-use crate::Route;
 
 #[component]
 pub fn OpenProjectDialog() -> Element {

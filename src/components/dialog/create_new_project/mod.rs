@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use dioxus::prelude::*;
 
+use crate::app::Route;
 use crate::components::dialog::{use_dialog, Dialog, DialogKind};
 use crate::components::use_toast;
 use crate::components::{
@@ -9,7 +10,6 @@ use crate::components::{
 };
 use crate::db::driver::{DatabaseDriverType, SqlDriver};
 use crate::state::ProjectStateManager;
-use crate::Route;
 
 mod connection;
 mod fields;

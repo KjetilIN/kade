@@ -12,13 +12,13 @@ use crate::components::{
 };
 use crate::db::profile::{self, Profile};
 use crate::db::schema::{SchemaSnapshot, TableInfo};
+use crate::session::diagram::{toggle, use_diagram, AskRequest, DiagramSession};
 use crate::state::diagram::{
     card_height, edge_geometry, table_key, tables, DiagramLayout, EdgeGeometry, Point,
     CARD_PADDING, CARD_WIDTH, GROUP_LABEL_HEIGHT, HEADER_HEIGHT, ROW_HEIGHT,
 };
 use crate::state::notes::{Note, NoteAuthor};
 use crate::state::{now_secs, ProjectStateManager, SettingsState};
-use crate::views::diagram_session::{toggle, use_diagram, AskRequest, DiagramSession};
 
 const MIN_ZOOM: f64 = 0.2;
 const MAX_ZOOM: f64 = 2.0;

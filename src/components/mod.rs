@@ -5,19 +5,17 @@ mod nav;
 pub use nav::Nav;
 
 mod unlock;
-pub use unlock::{LockState, UnlockScreen, VaultLock};
+pub use unlock::UnlockScreen;
 
 mod project;
 pub use project::{
-    tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission,
-    OutputCanvas, OutputView, SchemaBrowser, SchemaBrowserOpen,
+    tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputMode, InputSection, InputSubmission,
+    OutputCanvas, OutputView, SchemaBrowser,
 };
 
 mod dialog;
 pub use dialog::{
-    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, ModelPickerRequest,
-    OpenSettingsRequest, ProviderKeyStatus, RefreshSchemaRequest, RenameTarget,
-    SettingsShowGeneration, SettingsTarget, SettingsTargetRequest, SettingsWindowHandle,
+    use_dialog, DeleteProjectDialog, DialogHost, DialogKind, DialogState, RenameTarget,
     SettingsWindowRoot, SettingsWindowRootProps,
 };
 
