@@ -1,6 +1,6 @@
 //! Asks the operating system to confirm it's the user — Touch ID or the
 //! login password on macOS, Windows Hello on Windows — before kade unlocks
-//! its secrets at launch (see `credentials::unlock`).
+//! its secrets at launch (see `secrets::unlock`).
 //!
 //! Linux has no prompt here (its polkit backend needs an installed policy
 //! file), so unlocking there is just the vault read. The e2e build skips

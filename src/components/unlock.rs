@@ -7,8 +7,9 @@ use dioxus::prelude::*;
 
 use crate::agent::core::{KadeAgentProvider, ProviderKeySources};
 use crate::components::{HexagonMark, ProviderKeyStatus, Spinner, ToastState};
-use crate::state::unlock::{authenticate, AuthError, PROMPTS};
-use crate::state::{unlock, ProjectStateManager, StoreError};
+use crate::secrets::auth::{authenticate, AuthError, PROMPTS};
+use crate::secrets::{unlock, StoreError};
+use crate::state::ProjectStateManager;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LockState {

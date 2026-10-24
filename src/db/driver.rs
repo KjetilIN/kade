@@ -60,7 +60,7 @@ pub struct ConnectionInfo {
     #[serde(default)]
     pub password: String,
     /// Identifier for this connection's password in the OS credential
-    /// store (see `state::credentials`). Empty when no password has been
+    /// store (see `secrets`). Empty when no password has been
     /// stored there — either a fresh connection not yet persisted, or one
     /// whose credential-store save failed.
     #[serde(default)]
@@ -100,11 +100,11 @@ impl ConnectionInfo {
         if self.password.is_empty() || !self.credential_id.is_empty() {
             return;
         }
-        match crate::state::save_credential(credential_id_hint, &self.password) {
+        match crate::secrets::save_credential(credential_id_hint, &self.password) {
             Ok(()) => self.credential_id = credential_id_hint.to_string(),
-            Err(message) => {
+            Err(error) => {
                 eprintln!(
-                    "kade: failed to save credential for project {credential_id_hint}: {message}"
+                    "kade: failed to save credential for project {credential_id_hint}: {error}"
                 );
             }
         }
@@ -121,8 +121,8 @@ impl ConnectionInfo {
         if self.credential_id.is_empty() {
             return Ok(String::new());
         }
-        crate::state::load_credential(&self.credential_id)
-            .map_err(|message| sqlx::Error::Configuration(Box::new(std::io::Error::other(message))))
+        crate::secrets::load_credential(&self.credential_id)
+            .map_err(|error| sqlx::Error::Configuration(Box::new(error)))
     }
 
     fn connection_string(&self, driver: DatabaseDriverType) -> Result<String, sqlx::Error> {

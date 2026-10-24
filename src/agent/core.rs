@@ -28,7 +28,7 @@ use crate::agent::tools::effect::{decide, PermissionDecision, PermissionMode};
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::output::ToolOutput;
 use crate::agent::tools::tool_types::ToolType;
-use crate::state::{delete_credential, load_credential, save_credential};
+use crate::secrets::{delete_credential, load_credential, save_credential, CredentialError};
 
 const DEFAULT_SYSTEM_PROMPT: &str = "You are Kade's database assistant, connected to the \
 user's Postgres database. Use read_schema to see which tables exist, read_table_columns to \
@@ -143,11 +143,11 @@ impl KadeAgentProvider {
             .or_else(|| load_credential(self.credential_id()).ok())
     }
 
-    pub fn save_api_key(self, api_key: &str) -> Result<(), String> {
+    pub fn save_api_key(self, api_key: &str) -> Result<(), CredentialError> {
         save_credential(self.credential_id(), api_key)
     }
 
-    pub fn delete_api_key(self) -> Result<(), String> {
+    pub fn delete_api_key(self) -> Result<(), CredentialError> {
         delete_credential(self.credential_id())
     }
 

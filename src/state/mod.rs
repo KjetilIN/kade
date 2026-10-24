@@ -1,10 +1,6 @@
 mod storage;
 pub use storage::SaveFailure;
 
-mod credentials;
-pub mod unlock;
-pub use credentials::{delete_credential, load_credential, save_credential, unlock, StoreError};
-
 mod project;
 pub use project::{ProjectState, ProjectStateManager};
 

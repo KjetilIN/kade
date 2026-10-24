@@ -28,6 +28,7 @@ mod agent;
 mod components;
 mod db;
 mod menu;
+mod secrets;
 mod sql;
 mod state;
 mod theme;
