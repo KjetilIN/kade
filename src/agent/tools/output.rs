@@ -1,4 +1,5 @@
 use crate::db::profile::Profile;
+use crate::db::schema::SchemaSnapshot;
 use crate::db::schema_graph::JoinPath;
 use crate::state::diagram::DomainGroup;
 use crate::state::notes::Note;
@@ -24,9 +25,10 @@ pub struct ToolOutput {
 pub enum UiAction {
     /// Highlight a join path on the diagram.
     ShowJoinPath(JoinPath),
-    /// Open the diagram on just these tables, with a caption.
-    ShowView {
-        tables: Vec<String>,
+    /// Draw these tables as a small diagram in the chat. `tables` is the
+    /// schema cut down to them, as it was when the call ran.
+    ShowTables {
+        tables: SchemaSnapshot,
         caption: String,
     },
     /// Replace the diagram's domain groups and lay them out.
@@ -34,7 +36,7 @@ pub enum UiAction {
     /// Save a note the user approved.
     SaveNote(Note),
     /// Show a freshly computed cardinality and data-health profile.
-    Profile(Profile),
+    Profile(Box<Profile>),
 }
 
 impl ToolOutput {

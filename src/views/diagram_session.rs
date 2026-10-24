@@ -7,13 +7,14 @@ use std::collections::HashSet;
 
 use dioxus::prelude::*;
 
-use crate::agent::message::{SelectionContext, ToolCallId};
+use crate::agent::message::ToolCallId;
 use crate::agent::tools::output::UiAction;
 use crate::db::profile::Profile;
 use crate::db::schema::SchemaSnapshot;
 use crate::db::schema_graph::{subset, JoinPath};
 use crate::state::diagram::{DiagramLayout, Point, SavedView};
-use crate::state::notes::ProjectNotes;
+use crate::state::notes::{Note, ProjectNotes};
+use crate::state::now_secs;
 use crate::state::profile_cache;
 
 /// The diagram narrowed to a few tables (#214): opened by the agent's
@@ -28,11 +29,11 @@ pub struct ActiveView {
     pub saved_as: Option<String>,
 }
 
-/// A question about diagram tables for the agent (#212). `prompt: None`
-/// means "Custom…": put a draft in the composer instead of sending.
+/// A question about diagram tables for the agent (#212), sent with the
+/// tables' columns and relations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskRequest {
-    pub prompt: Option<String>,
+    pub prompt: String,
     pub tables: Vec<String>,
 }
 
@@ -53,16 +54,7 @@ pub struct DiagramSession {
     pub fit_requested: Signal<bool>,
     pub join_path: Signal<Option<JoinPath>>,
     pub view: Signal<Option<ActiveView>>,
-    /// The step of the agent's trail being replayed; `None` shows the whole
-    /// latest run.
-    pub replay: Signal<Option<usize>>,
     pub ask: Signal<Option<AskRequest>>,
-    /// Tables attached to the next agent message by "Custom…".
-    pub attached: Signal<Option<SelectionContext>>,
-    /// A draft "Custom…" puts in the composer.
-    pub agent_draft: Signal<Option<String>>,
-    /// A tool call to show in the Agent tab, set from the trail.
-    pub show_call: Signal<Option<ToolCallId>>,
     /// Tool calls whose `UiAction` was applied, so each applies once.
     applied: Signal<HashSet<ToolCallId>>,
 }
@@ -84,11 +76,7 @@ pub fn use_diagram_session(project_id: &str) -> DiagramSession {
         fit_requested: use_signal(|| true),
         join_path: use_signal(|| None),
         view: use_signal(|| None),
-        replay: use_signal(|| None),
         ask: use_signal(|| None),
-        attached: use_signal(|| None),
-        agent_draft: use_signal(|| None),
-        show_call: use_signal(|| None),
         applied: use_signal(HashSet::new),
     };
     use_context_provider(|| session)
@@ -232,10 +220,8 @@ impl DiagramSession {
                 self.join_path.set(Some(path));
                 Ok(Applied::Quietly)
             }
-            UiAction::ShowView { tables, caption } => {
-                self.open_view(tables, caption, None, snapshot);
-                Ok(Applied::ShowDiagram)
-            }
+            // Drawn in the chat by the transcript; nothing to apply.
+            UiAction::ShowTables { .. } => Ok(Applied::Quietly),
             UiAction::SetGroups(groups) => {
                 self.layout.with_mut(|layout| {
                     layout.groups = groups;
@@ -248,10 +234,14 @@ impl DiagramSession {
                 self.save_layout().map(|()| Applied::ShowDiagram)
             }
             UiAction::SaveNote(note) => {
+                let note = Note {
+                    created_at: now_secs(),
+                    ..note
+                };
                 self.notes.with_mut(|notes| notes.add(note));
                 self.save_notes().map(|()| Applied::Quietly)
             }
-            UiAction::Profile(profile) => self.set_profile(profile).map(|()| Applied::Quietly),
+            UiAction::Profile(profile) => self.set_profile(*profile).map(|()| Applied::Quietly),
         }
     }
 }

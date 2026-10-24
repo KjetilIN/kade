@@ -8,12 +8,15 @@ use std::collections::HashSet;
 use dioxus::prelude::*;
 
 use crate::agent::message::{NoticeAction, ToolCallId};
+use crate::agent::tools::output::UiAction;
 use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{blocks, pending_step, sql_of, Block, ChatItem, Run, ToolStatus};
 use crate::components::project::code_block::CodeBlock;
 use crate::components::project::markdown::MarkdownText;
 use crate::components::project::notice_banner::NoticeBanner;
+use crate::components::project::MiniDiagram;
 use crate::components::{Button, ButtonVariant, IconCheck, IconChevron, IconX, Spinner};
+use crate::db::schema::SchemaSnapshot;
 use crate::sql::classify::{affected_tables, classify_sql, StatementKind};
 use crate::state::{HotkeyBindings, HotkeyCommand};
 
@@ -116,6 +119,9 @@ pub fn AgentTranscript(
     hotkeys: HotkeyBindings,
     on_approve: EventHandler<(ToolCallId, bool)>,
     on_notice_action: EventHandler<NoticeAction>,
+    /// "Open in diagram" on a diagram drawn in the chat: its tables and
+    /// caption.
+    on_open_tables: EventHandler<(Vec<String>, String)>,
 ) -> Element {
     let blocks = blocks(&items);
     let thinking = pending_step(&items, running);
@@ -181,6 +187,7 @@ pub fn AgentTranscript(
                         // A live or paused run can't be collapsed.
                         let collapsible = collapse_tool_calls && !live && !pending;
                         let open = !collapsible || open_runs.read().contains(&run.key);
+                        let diagrams = diagrams_in(&run.items);
                         rsx! {
                             RunGroup {
                                 key: "{run.key}",
@@ -190,6 +197,24 @@ pub fn AgentTranscript(
                                 open_runs,
                                 hotkeys: hotkeys.clone(),
                                 on_approve,
+                            }
+                            // Shown under the run even when it's collapsed:
+                            // the diagram is part of the answer.
+                            for (call_id, tables, caption) in diagrams {
+                                {
+                                    let keys: Vec<String> = crate::state::diagram::tables(&tables)
+                                        .map(|(key, _, _)| key)
+                                        .collect();
+                                    let open_caption = caption.clone();
+                                    rsx! {
+                                        MiniDiagram {
+                                            key: "diagram-{call_id.0}",
+                                            tables,
+                                            caption,
+                                            on_open: move |()| on_open_tables.call((keys.clone(), open_caption.clone())),
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -284,6 +309,26 @@ fn RunGroup(
             }
         }
     }
+}
+
+/// The diagrams `show_in_diagram` drew in a run (#214), in order.
+fn diagrams_in(items: &[ChatItem]) -> Vec<(ToolCallId, SchemaSnapshot, String)> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            ChatItem::Tool {
+                call_id,
+                status: ToolStatus::Done(output),
+                ..
+            } => match &output.ui {
+                Some(UiAction::ShowTables { tables, caption }) => {
+                    Some((call_id.clone(), tables.clone(), caption.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// Where a `propose_note` call would pin its note, and the note.
@@ -638,5 +683,29 @@ mod tests {
             "Changes rows"
         );
         assert_eq!(kind_label(classify_sql("DROP TABLE users")), "Destructive");
+    }
+
+    #[test]
+    fn diagrams_come_from_finished_show_in_diagram_calls() {
+        let shown = ToolOutput::ok("shown", false).with_ui(UiAction::ShowTables {
+            tables: SchemaSnapshot::default(),
+            caption: "Orders".into(),
+        });
+        let tool = |id: &str, status: ToolStatus| ChatItem::Tool {
+            call_id: ToolCallId(id.into()),
+            name: ToolType::ShowInDiagram.name().into(),
+            args: json!({}),
+            status,
+        };
+        let items = vec![
+            tool("a", ToolStatus::Running),
+            tool("b", ToolStatus::Done(shown)),
+            tool("c", ToolStatus::Done(ToolOutput::error("nope"))),
+            ChatItem::Assistant("text".into()),
+        ];
+        let found = diagrams_in(&items);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, ToolCallId("b".into()));
+        assert_eq!(found[0].2, "Orders");
     }
 }

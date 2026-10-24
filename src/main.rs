@@ -95,7 +95,16 @@ async fn create_settings_window(
     dioxus::desktop::window().new_window(dom, config).await
 }
 
+/// The log filter used when `RUST_LOG` isn't set. Dioxus's default logger
+/// logs at DEBUG in debug builds, where the HTTP/2 stack behind the model
+/// list and agent requests logs every frame it receives.
+const DEFAULT_LOG_FILTER: &str = "debug,h2=info,hyper=info,reqwest=info,rustls=info";
+
 fn main() {
+    if cfg!(debug_assertions) && std::env::var_os("RUST_LOG").is_none() {
+        std::env::set_var("RUST_LOG", DEFAULT_LOG_FILTER);
+    }
+
     let window = WindowBuilder::new()
         .with_title("Kade")
         .with_inner_size(LogicalSize::new(1200.0, 800.0))

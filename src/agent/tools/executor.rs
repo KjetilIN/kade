@@ -14,7 +14,7 @@ use crate::db::profile;
 use crate::db::schema::{SchemaSnapshot, TableInfo};
 use crate::db::schema_graph::{
     column_list, describe_hop, incoming, join_paths, relations, resolve_table_key, resolve_tables,
-    table_key, tables_of, to_join_path, Relation,
+    subset, table_key, tables_of, to_join_path, Relation,
 };
 use crate::sql::classify::{classify_sql, StatementKind};
 use crate::sql::statements::split_statements;
@@ -37,6 +37,8 @@ pub struct ToolExecutor {
     /// The project's saved notes, added to results about the tables they're
     /// on (#218).
     notes: Vec<Note>,
+    /// The diagram's named groups of tables (#217), for `read_groups`.
+    groups: Vec<DomainGroup>,
     /// The last schema a tool fetched, reused to match a query's tables
     /// against notes without another round trip.
     schema: Option<SchemaSnapshot>,
@@ -49,6 +51,7 @@ impl ToolExecutor {
             query_timeout,
             max_rows,
             notes: Vec::new(),
+            groups: Vec::new(),
             schema: None,
         }
     }
@@ -57,6 +60,11 @@ impl ToolExecutor {
     /// each turn.
     pub fn set_notes(&mut self, notes: Vec<Note>) {
         self.notes = notes;
+    }
+
+    /// The diagram's groups, refreshed before each turn.
+    pub fn set_groups(&mut self, groups: Vec<DomainGroup>) {
+        self.groups = groups;
     }
 
     pub const fn set_limits(&mut self, query_timeout: Duration, max_rows: usize) {
@@ -130,6 +138,16 @@ impl ToolExecutor {
                 (_, None) => missing("text"),
             },
             ToolType::ProfileSchema => self.profile_schema().await,
+            ToolType::ReadGroups => {
+                let groups = self.groups.clone();
+                self.with_schema(|snapshot| read_groups(snapshot, &groups, text("group")))
+                    .await
+            }
+            ToolType::ReadNotes => {
+                let notes = self.notes.clone();
+                self.with_schema(|snapshot| read_notes(snapshot, &notes, text("table")))
+                    .await
+            }
         }
     }
 
@@ -181,7 +199,7 @@ impl ToolExecutor {
         };
         let profile =
             profile::run(&mut self.driver, &snapshot, self.query_timeout, now_secs()).await;
-        ToolOutput::ok(profile.summary(), false).with_ui(UiAction::Profile(profile))
+        ToolOutput::ok(profile.summary(), false).with_ui(UiAction::Profile(Box::new(profile)))
     }
 
     /// Runs one statement as-is through the same path as the query editor.
@@ -450,12 +468,16 @@ fn show_in_diagram(snapshot: &SchemaSnapshot, tables: &[Value], caption: &str) -
         ));
     }
     let caption = caption.trim().to_string();
+    let wanted: std::collections::HashSet<String> = keys.iter().cloned().collect();
     ToolOutput::ok(
-        format!("The user now sees a diagram of {}.", keys.join(", ")),
+        format!(
+            "A diagram of {} is now shown in the chat, under this step.",
+            keys.join(", ")
+        ),
         false,
     )
-    .with_ui(UiAction::ShowView {
-        tables: keys,
+    .with_ui(UiAction::ShowTables {
+        tables: subset(snapshot, &wanted),
         caption,
     })
 }
@@ -561,8 +583,118 @@ fn propose_note(
             target,
             text: text.to_string(),
             author: NoteAuthor::Agent,
+            // Stamped when the user saves it.
+            created_at: 0,
         },
     ))
+}
+
+/// The diagram's groups with their tables, or the one named `wanted`.
+/// Tables dropped since they were grouped are left out.
+fn read_groups(
+    snapshot: &SchemaSnapshot,
+    groups: &[DomainGroup],
+    wanted: Option<&str>,
+) -> ToolOutput {
+    let present: Vec<String> = tables_of(snapshot)
+        .map(|(schema, table)| table_key(schema, &table.name))
+        .collect();
+    let line = |group: &DomainGroup| {
+        let tables: Vec<&str> = group
+            .tables
+            .iter()
+            .filter(|key| present.contains(key))
+            .map(String::as_str)
+            .collect();
+        if tables.is_empty() {
+            format!("{}: (no tables)", group.name)
+        } else {
+            format!("{}: {}", group.name, tables.join(", "))
+        }
+    };
+    if groups.is_empty() {
+        return ToolOutput::ok("No groups have been made on the diagram yet.", false);
+    }
+    if let Some(wanted) = wanted.map(str::trim).filter(|w| !w.is_empty()) {
+        return groups
+            .iter()
+            .find(|g| g.name.eq_ignore_ascii_case(wanted))
+            .map_or_else(
+                || {
+                    let names: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
+                    ToolOutput::error(format!(
+                        "There's no group named `{wanted}`. The groups are: {}.",
+                        names.join(", ")
+                    ))
+                },
+                |group| ToolOutput::ok(line(group), false),
+            );
+    }
+    let mut lines: Vec<String> = groups.iter().map(line).collect();
+    let ungrouped: Vec<&str> = present
+        .iter()
+        .filter(|key| !groups.iter().any(|g| g.tables.contains(key)))
+        .map(String::as_str)
+        .collect();
+    if !ungrouped.is_empty() {
+        lines.push(format!("Not in a group: {}", ungrouped.join(", ")));
+    }
+    ToolOutput::ok(lines.join("\n"), false)
+}
+
+/// Every note longer than this in total is left out of a full listing.
+const MAX_NOTES_LISTING_CHARS: usize = 4000;
+
+/// The notes on one table (`wanted`), or all of them, grouped by table.
+fn read_notes(snapshot: &SchemaSnapshot, notes: &[Note], wanted: Option<&str>) -> ToolOutput {
+    let only = match wanted.map(str::trim).filter(|w| !w.is_empty()) {
+        Some(wanted) => match resolve_table_key(snapshot, wanted) {
+            Ok(key) => Some(key),
+            Err(error) => return ToolOutput::error(error),
+        },
+        None => None,
+    };
+    let mut tables: Vec<&str> = Vec::new();
+    for note in notes {
+        if only.as_deref().is_none_or(|key| key == note.table()) && !tables.contains(&note.table())
+        {
+            tables.push(note.table());
+        }
+    }
+    if tables.is_empty() {
+        let text = only.map_or_else(
+            || "No notes saved yet.".to_string(),
+            |key| format!("No notes on {key}."),
+        );
+        return ToolOutput::ok(text, false);
+    }
+    let mut text = String::new();
+    let mut left_out = 0;
+    for table in tables {
+        let mut block = format!("{table}:\n");
+        let mut count = 0;
+        for note in notes.iter().filter(|note| note.table() == table) {
+            let author = match note.author {
+                NoteAuthor::User => "user",
+                NoteAuthor::Agent => "agent",
+            };
+            let _ = writeln!(block, "- {} ({author}): {}", note.target, note.text);
+            count += 1;
+        }
+        if text.len() + block.len() > MAX_NOTES_LISTING_CHARS && !text.is_empty() {
+            left_out += count;
+        } else {
+            text.push_str(&block);
+        }
+    }
+    if left_out > 0 {
+        let noun = if left_out == 1 { "note" } else { "notes" };
+        let _ = write!(
+            text,
+            "({left_out} more {noun} left out; pass `table` to narrow)"
+        );
+    }
+    ToolOutput::ok(text.trim_end().to_string(), false)
 }
 
 #[cfg(test)]
@@ -688,6 +820,7 @@ mod tests {
             target: target.to_string(),
             text: text.to_string(),
             author: NoteAuthor::User,
+            created_at: 0,
         }
     }
 
@@ -793,13 +926,13 @@ mod tests {
             &[json!("orders"), json!("public.ORDERS"), json!("customers")],
             " Who ordered ",
         );
-        assert_eq!(
-            output.ui,
-            Some(UiAction::ShowView {
-                tables: vec!["public.orders".into(), "public.customers".into()],
-                caption: "Who ordered".into(),
-            })
-        );
+        let Some(UiAction::ShowTables { tables, caption }) = output.ui else {
+            panic!("no diagram: {output:?}");
+        };
+        assert_eq!(caption, "Who ordered");
+        let mut names: Vec<_> = tables_of(&tables).map(|(_, t)| t.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["customers", "orders"]);
         let bad = show_in_diagram(&shop(), &[json!("orders"), json!("nope"), json!(3)], "x");
         assert!(bad.is_error);
         assert!(bad.content.contains("`nope`") && bad.content.contains("must be strings"));
@@ -845,6 +978,7 @@ mod tests {
                 target: "public.orders.customer_id".into(),
                 text: "who placed it".into(),
                 author: NoteAuthor::Agent,
+                created_at: 0,
             }))
         );
         let on_table = propose_note(&shop(), "orders", Some(" "), "x");
@@ -871,5 +1005,112 @@ mod tests {
                 tool.name()
             );
         }
+    }
+
+    fn group(name: &str, tables: &[&str]) -> DomainGroup {
+        DomainGroup {
+            name: name.to_string(),
+            tables: tables.iter().map(|t| (*t).to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn read_groups_lists_groups_and_the_rest() {
+        let snapshot = shop();
+        assert_eq!(
+            read_groups(&snapshot, &[], None).content,
+            "No groups have been made on the diagram yet."
+        );
+        let groups = [
+            group(
+                "Sales",
+                &["public.orders", "public.order_items", "public.gone"],
+            ),
+            group("Catalog", &["public.products", "public.categories"]),
+        ];
+        let all = read_groups(&snapshot, &groups, None);
+        assert!(!all.is_error);
+        assert_eq!(
+            all.content,
+            "Sales: public.orders, public.order_items\n\
+             Catalog: public.products, public.categories\n\
+             Not in a group: public.customers, public.addresses, public.tags"
+        );
+        assert_eq!(
+            read_groups(&snapshot, &groups, Some("sales")).content,
+            "Sales: public.orders, public.order_items"
+        );
+        let unknown = read_groups(&snapshot, &groups, Some("Billing"));
+        assert!(unknown.is_error);
+        assert!(
+            unknown.content.contains("Sales, Catalog"),
+            "{}",
+            unknown.content
+        );
+    }
+
+    fn note_by(target: &str, text: &str, author: NoteAuthor) -> Note {
+        Note {
+            target: target.to_string(),
+            text: text.to_string(),
+            author,
+            created_at: 0,
+        }
+    }
+
+    #[test]
+    fn read_notes_lists_all_or_one_table() {
+        let snapshot = shop();
+        assert_eq!(
+            read_notes(&snapshot, &[], None).content,
+            "No notes saved yet."
+        );
+        let notes = [
+            note_by("public.orders.id", "never reused", NoteAuthor::User),
+            note_by(
+                "public.customers",
+                "test accounts have @example.com",
+                NoteAuthor::Agent,
+            ),
+            note_by(
+                "public.orders",
+                "soft-deleted via deleted_at",
+                NoteAuthor::User,
+            ),
+        ];
+        assert_eq!(
+            read_notes(&snapshot, &notes, None).content,
+            "public.orders:\n\
+             - public.orders.id (user): never reused\n\
+             - public.orders (user): soft-deleted via deleted_at\n\
+             public.customers:\n\
+             - public.customers (agent): test accounts have @example.com"
+        );
+        let orders = read_notes(&snapshot, &notes, Some("ORDERS"));
+        assert!(!orders.content.contains("customers"), "{}", orders.content);
+        assert!(orders.content.contains("never reused"));
+        assert_eq!(
+            read_notes(&snapshot, &notes, Some("tags")).content,
+            "No notes on public.tags."
+        );
+        assert!(read_notes(&snapshot, &notes, Some("nope")).is_error);
+    }
+
+    #[test]
+    fn read_notes_caps_a_long_listing() {
+        let snapshot = shop();
+        let long = "x".repeat(MAX_NOTES_LISTING_CHARS / 2);
+        let notes = [
+            note_by("public.orders", &long, NoteAuthor::User),
+            note_by("public.customers", &long, NoteAuthor::User),
+            note_by("public.tags", "short", NoteAuthor::User),
+        ];
+        let listing = read_notes(&snapshot, &notes, None).content;
+        assert!(listing.starts_with("public.orders:"), "{listing}");
+        assert!(
+            listing.ends_with("(1 more note left out; pass `table` to narrow)"),
+            "{listing}"
+        );
+        assert!(listing.contains("public.tags"), "{listing}");
     }
 }

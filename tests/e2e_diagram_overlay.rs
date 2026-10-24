@@ -58,7 +58,7 @@ async fn diagram_overlay() {
     assert!(dom::displayed(&client, Locator::Css("#schema-diagram-overlay")).await);
     assert!(dom::not_exists(&client, Locator::Css("[data-cardinality]")).await);
 
-    eprintln!("== the first Overlay click profiles the data and labels the edges ==");
+    eprintln!("== turning Relations on profiles the data and labels the edges ==");
     dom::click(&client, Locator::Css("#schema-diagram-overlay")).await;
     // payments.order_id is UNIQUE in the seed schema; orders have many per customer.
     assert_eq!(wait_for_label(&client, PAYMENTS_EDGE).await, "1:1");
@@ -67,12 +67,15 @@ async fn diagram_overlay() {
     let pressed = dom::attr(
         &client,
         Locator::Css("#schema-diagram-overlay"),
-        "aria-pressed",
+        "aria-checked",
     )
     .await;
     assert_eq!(pressed.as_deref(), Some("true"));
-    let profiled = dom::text_of(&client, Locator::Css("#schema-diagram-profile")).await;
-    assert!(profiled.starts_with("Profiled"), "{profiled}");
+    let profiled = dom::wait_for_text(&client, Locator::Css("#schema-diagram-profile-age"), |t| {
+        t.ends_with("ago") || t == "just now"
+    })
+    .await;
+    assert_eq!(profiled, "just now");
     let cache = home
         .path()
         .join(".kade/projects/kade-e2e-connected/profile.json");
@@ -85,7 +88,7 @@ async fn diagram_overlay() {
     let pressed = dom::attr(
         &client,
         Locator::Css("#schema-diagram-overlay"),
-        "aria-pressed",
+        "aria-checked",
     )
     .await;
     assert_eq!(pressed.as_deref(), Some("false"));

@@ -25,6 +25,9 @@ pub struct Note {
     pub target: String,
     pub text: String,
     pub author: NoteAuthor,
+    /// Seconds since the epoch; 0 for notes saved before this was kept.
+    #[serde(default)]
+    pub created_at: u64,
 }
 
 impl Note {
@@ -116,6 +119,16 @@ impl ProjectNotes {
         }
     }
 
+    /// The notes on `table` and its columns with their index, newest first.
+    /// Notes with the same time (or none) keep the latest added first.
+    pub fn newest_first<'a>(&'a self, table: &'a str) -> Vec<(usize, &'a Note)> {
+        let mut found: Vec<_> = self.for_table(table).collect();
+        found.sort_by(|(a_index, a), (b_index, b)| {
+            b.created_at.cmp(&a.created_at).then(b_index.cmp(a_index))
+        });
+        found
+    }
+
     /// The notes on `table` and its columns, with their index.
     pub fn for_table<'a>(&'a self, table: &'a str) -> impl Iterator<Item = (usize, &'a Note)> {
         self.notes
@@ -159,7 +172,33 @@ mod tests {
             target: target.to_string(),
             text: text.to_string(),
             author: NoteAuthor::User,
+            created_at: 0,
         }
+    }
+
+    #[test]
+    fn newest_first_orders_by_time_then_by_when_added() {
+        let mut notes = ProjectNotes::default();
+        for (text, at) in [("old", 10), ("legacy", 0), ("new", 30), ("also new", 30)] {
+            notes.add(Note {
+                created_at: at,
+                ..note("public.orders", text)
+            });
+        }
+        notes.add(note("public.users", "elsewhere"));
+        let order: Vec<&str> = notes
+            .newest_first("public.orders")
+            .into_iter()
+            .map(|(_, n)| n.text.as_str())
+            .collect();
+        assert_eq!(order, ["also new", "new", "old", "legacy"]);
+    }
+
+    #[test]
+    fn notes_saved_without_a_time_still_load() {
+        let old = r#"{"notes":[{"target":"public.orders","text":"x","author":"User"}]}"#;
+        let notes: ProjectNotes = serde_json::from_str(old).unwrap();
+        assert_eq!(notes.notes[0].created_at, 0);
     }
 
     #[test]

@@ -38,8 +38,13 @@ aggregates). When you show SQL to the user, make it correct for Postgres. Be con
 Don't narrate your steps or announce which tool you're about to call: call tools without \
 commentary, and only write text for the final answer or when you need to ask the user \
 something. The user also sees the schema as a diagram: use find_join_path before joining \
-across several tables, show_in_diagram when a picture answers best, and propose_note to \
-save a fact you verified about a table for later conversations.";
+across several tables, show_in_diagram to draw a few tables in the chat when a picture answers best, and propose_note to \
+save a fact you verified about a table for later conversations. The user can organise \
+tables into named groups and pin notes to tables and columns: when they mention a group or \
+domain by name, call read_groups; call read_notes to check what's been noted, and when a \
+note informs your answer, say so. For questions about data quality or what the data \
+looks like, call profile_schema first and answer from its summary; it already checks every \
+table, so only run your own queries to dig into one specific finding.";
 
 /// Appended to the system prompt in read-only mode.
 const READ_ONLY_PROMPT: &str = "You can't change the database. When the user asks for a \
@@ -295,7 +300,7 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
-            max_iterations: 10,
+            max_iterations: 25,
             system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
             permission_mode: PermissionMode::ReadOnly,
             max_context_chars: 200_000,
@@ -546,6 +551,11 @@ impl KadeAgent {
     /// The project's saved notes, handed to the agent with tool results.
     pub fn set_notes(&mut self, notes: Vec<crate::state::notes::Note>) {
         self.tools.set_notes(notes);
+    }
+
+    /// The diagram's named groups of tables, for `read_groups`.
+    pub fn set_groups(&mut self, groups: Vec<crate::state::diagram::DomainGroup>) {
+        self.tools.set_groups(groups);
     }
 
     pub const fn set_tool_limits(&mut self, query_timeout: std::time::Duration, max_rows: usize) {

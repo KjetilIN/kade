@@ -8,6 +8,7 @@ use crate::components::{
 use crate::db::query_error::ClassifiedQueryError;
 use crate::db::schema::SchemaSnapshot;
 use crate::state::HotkeyBindings;
+use crate::views::diagram_session::use_diagram;
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 use std::cmp::Ordering;
@@ -1154,6 +1155,8 @@ pub fn OutputCanvas(
         agent_tab_marker(&agent_state, agent_unseen)
     };
     let awaiting_approval = agent_state == TurnState::AwaitingApproval;
+    let diagram = use_diagram();
+    let open_schema = schema.clone();
     let column_count = match &output {
         QueryOutput::Message(_) | QueryOutput::Error(_) => 0,
         QueryOutput::Table { columns, .. } => columns.len(),
@@ -1246,8 +1249,6 @@ pub fn OutputCanvas(
                     connected,
                     schema_loading,
                     schema,
-                    agent_items,
-                    agent_running,
                 }
             } else {
                 div {
@@ -1278,6 +1279,10 @@ pub fn OutputCanvas(
                             hotkeys: agent_hotkeys,
                             on_approve: on_agent_approve,
                             on_notice_action: on_agent_notice_action,
+                            on_open_tables: move |(tables, caption): (Vec<String>, String)| {
+                                diagram.open_view(tables, caption, None, open_schema.as_ref());
+                                active_view.set(OutputView::Diagram);
+                            },
                         }
                     },
                     OutputView::Diagram => rsx! {},

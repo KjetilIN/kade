@@ -37,6 +37,7 @@ fn turn_settings(
         max_rows: settings.default_row_limit as usize,
         allow_destructive_queries: settings.allow_agent_destructive_queries,
         notes: diagram.notes.peek().notes.clone(),
+        groups: diagram.layout.peek().groups.clone(),
     }
 }
 
@@ -311,26 +312,16 @@ pub fn ProjectPage(id: String) -> Element {
             .and_then(|project| project.schema().cloned())
             .unwrap_or_default();
         let context = selection_context(&snapshot, &request.tables);
-        if let Some(prompt) = request.prompt {
-            output_view.set(OutputView::Agent);
-            let settings = turn_settings(&settings.peek(), &model_lists, &diagram);
-            agent.send(projects, &ask_project, prompt, Some(context), &settings);
-            follow_agent_transcript();
-        } else {
-            let mut attached = diagram.attached;
-            let mut draft = diagram.agent_draft;
-            attached.set(Some(context));
-            draft.set(Some(String::new()));
-        }
-    });
-    // A step of the agent's trail picked on the diagram (#211).
-    use_effect(move || {
-        let mut show_call = diagram.show_call;
-        let Some(call_id) = show_call() else {
-            return;
-        };
-        show_call.set(None);
-        show_tool_call(output_view, agent, &call_id);
+        output_view.set(OutputView::Agent);
+        let settings = turn_settings(&settings.peek(), &model_lists, &diagram);
+        agent.send(
+            projects,
+            &ask_project,
+            request.prompt,
+            Some(context),
+            &settings,
+        );
+        follow_agent_transcript();
     });
     // A statement waiting for approval is answered in the chat, so bring
     // the Agent tab up once for each new one (#128).
@@ -532,8 +523,6 @@ pub fn ProjectPage(id: String) -> Element {
                 InputSection {
                     insert_request,
                     schema,
-                    agent_draft: diagram.agent_draft,
-                    attachment: diagram.attached,
                     agent_lock,
                     on_agent_stop: move |()| agent.stop(),
                     on_open_settings: open_provider_settings,
@@ -551,13 +540,11 @@ pub fn ProjectPage(id: String) -> Element {
                             } else {
                                 output_view.set(OutputView::Agent);
                                 let turn = turn_settings(&settings.read(), &model_lists, &diagram);
-                                let mut attached = diagram.attached;
-                                let context = attached.take();
                                 agent.send(
                                     projects,
                                     &project_id_for_input,
                                     input.value,
-                                    context,
+                                    None,
                                     &turn,
                                 );
                                 follow_agent_transcript();

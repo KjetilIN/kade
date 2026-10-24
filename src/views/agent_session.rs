@@ -16,6 +16,7 @@ use crate::agent::tools::effect::PermissionMode;
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
+use crate::state::diagram::DomainGroup;
 use crate::state::notes::Note;
 use crate::state::ProjectStateManager;
 
@@ -30,6 +31,8 @@ pub struct TurnSettings {
     pub allow_destructive_queries: bool,
     /// The project's saved table and column notes.
     pub notes: Vec<Note>,
+    /// The diagram's named groups of tables.
+    pub groups: Vec<DomainGroup>,
 }
 
 #[derive(Clone, Copy)]
@@ -130,6 +133,7 @@ impl AgentSession {
         agent.set_model(selection);
         agent.set_tool_limits(settings.query_timeout, settings.max_rows);
         agent.set_notes(settings.notes.clone());
+        agent.set_groups(settings.groups.clone());
         agent.set_permission_mode(if settings.allow_destructive_queries {
             PermissionMode::AllowWrites
         } else {

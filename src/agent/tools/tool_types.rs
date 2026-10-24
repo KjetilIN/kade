@@ -13,7 +13,7 @@ pub enum ToolType {
     ExecuteStatement,
     /// Shortest foreign-key path between two tables, drawn on the diagram.
     FindJoinPath,
-    /// Opens the diagram on a chosen set of tables with a caption.
+    /// Draws a chosen set of tables as a small diagram in the chat.
     ShowInDiagram,
     /// Clusters the tables into named domains on the diagram.
     GroupDomains,
@@ -23,10 +23,14 @@ pub enum ToolType {
     ProposeNote,
     /// Profiles cardinality and data health with read-only queries.
     ProfileSchema,
+    /// Lists the diagram's named groups of tables.
+    ReadGroups,
+    /// Lists the notes pinned to tables and columns.
+    ReadNotes,
 }
 
 impl ToolType {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::SelectQuery,
         Self::ReadSchema,
         Self::ReadTableColumns,
@@ -36,6 +40,8 @@ impl ToolType {
         Self::GroupDomains,
         Self::ProposeNote,
         Self::ProfileSchema,
+        Self::ReadGroups,
+        Self::ReadNotes,
     ];
 
     /// The name the model calls this tool by.
@@ -50,6 +56,8 @@ impl ToolType {
             Self::GroupDomains => "group_domains",
             Self::ProposeNote => "propose_note",
             Self::ProfileSchema => "profile_schema",
+            Self::ReadGroups => "read_groups",
+            Self::ReadNotes => "read_notes",
         }
     }
 
@@ -71,7 +79,9 @@ impl ToolType {
             | Self::ShowInDiagram
             | Self::GroupDomains
             | Self::ProposeNote
-            | Self::ProfileSchema => ToolEffect::ReadOnly,
+            | Self::ProfileSchema
+            | Self::ReadGroups
+            | Self::ReadNotes => ToolEffect::ReadOnly,
             Self::ExecuteStatement => {
                 let sql = args.get("sql").and_then(serde_json::Value::as_str);
                 sql.map_or(ToolEffect::Mutating, |sql| classify_sql(sql).into())
@@ -130,9 +140,11 @@ impl ToolType {
                  across more than one hop. The path is drawn on the user's diagram."
             }
             Self::ShowInDiagram => {
-                "Answer visually: switch the user to the schema diagram, showing only the \
-                 given tables, laid out automatically, with a one-line caption. Use it when \
-                 a picture of a few related tables answers the question better than text."
+                "Answer visually: draw the given tables, their columns and the foreign keys \
+                 between them as a small diagram in the chat, with a one-line caption. Use \
+                 it when a picture of a few related tables answers the question better than \
+                 text. The diagram appears where you call it, so refer to it in your answer \
+                 rather than repeating it in words."
             }
             Self::GroupDomains => {
                 "Group the schema's tables into named domains (e.g. Identity, Catalog, \
@@ -147,11 +159,28 @@ impl ToolType {
                  that table. Only propose facts you verified."
             }
             Self::ProfileSchema => {
-                "Profile how the data actually behaves with read-only, sampled queries: \
-                 the observed cardinality of every foreign key (1:1 or 1:N with the average \
-                 per parent), orphaned references, mostly-null columns and repeated values \
-                 in columns that look unique. Results also appear as an overlay on the \
-                 diagram. It can take a while on large schemas."
+                "Profile how the data actually behaves with read-only, sampled queries. Per \
+                 table: row count and the range of amount and date columns. Per status-like \
+                 column: its most common values. Per foreign key: observed cardinality (1:1 \
+                 or 1:N with the average per parent), orphans, and rows created before the \
+                 row they reference. Per column: mostly-null columns, repeats in columns \
+                 that look unique, negative amounts, past dates in the future and blank \
+                 text. Results also appear on the user's diagram. Use it first for questions \
+                 about data quality or what the data looks like: one call covers every \
+                 table, so answer from its summary together with the schema, and query \
+                 further only to dig into one specific finding."
+            }
+            Self::ReadGroups => {
+                "List the named groups the tables are organised into on the user's \
+                 diagram (e.g. Sales, Product Management), with each group's tables, and \
+                 the tables in no group. Call it when the user refers to a group or domain \
+                 by name. Pass `group` for just one."
+            }
+            Self::ReadNotes => {
+                "Read the notes pinned to tables and columns, such as \"amounts are in \
+                 cents\". Pass `table` for one table's notes, or leave it out to list them \
+                 all. When a note informs your answer, mention it (e.g. \"per the note on \
+                 orders.total_amount, …\")."
             }
         }
     }
@@ -268,6 +297,24 @@ impl ToolType {
             Self::ProfileSchema => json!({
                 "type": "object",
                 "properties": {}
+            }),
+            Self::ReadGroups => json!({
+                "type": "object",
+                "properties": {
+                    "group": {
+                        "type": "string",
+                        "description": "One group's name; leave out to list every group."
+                    }
+                }
+            }),
+            Self::ReadNotes => json!({
+                "type": "object",
+                "properties": {
+                    "table": {
+                        "type": "string",
+                        "description": "Only this table's notes, optionally schema-qualified; leave out to list all."
+                    }
+                }
             }),
         }
     }

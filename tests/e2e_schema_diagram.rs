@@ -303,30 +303,30 @@ async fn schema_diagram_tab() {
 
     eprintln!("== right-click opens the menu for the selection ==");
     mouse_on(&client, ORDERS, "contextmenu", false).await;
-    let heading = dom::wait_for_text(&client, Locator::Css("#schema-diagram-menu"), |t| {
-        t.contains("2 tables")
+    let menu = dom::wait_for_text(&client, Locator::Css("#schema-diagram-menu"), |t| {
+        t.to_lowercase().contains("2 tables selected")
     })
     .await;
-    assert!(heading.contains("Explain how these relate"), "{heading}");
+    assert!(
+        menu.contains("customers · orders") || menu.contains("orders · customers"),
+        "{menu}"
+    );
+    assert!(menu.contains("Explain how these relate"), "{menu}");
+    assert!(dom::displayed(&client, Locator::Css("#schema-diagram-ask")).await);
 
-    eprintln!("== Custom… drafts an agent message with the tables attached ==");
-    dom::click(
-        &client,
-        Locator::XPath(&locator::text_exact("button", "Custom…")),
-    )
-    .await;
-    let chip = dom::wait_for_text(&client, Locator::Css("#composer-attachment"), |t| {
-        t.contains("2 tables")
-    })
-    .await;
-    assert!(chip.contains("2 tables attached"), "{chip}");
-    assert!(dom::displayed(&client, Locator::Css("#agent-input")).await);
-    dom::click(
-        &client,
-        Locator::XPath(&locator::aria("Remove attached tables")),
-    )
-    .await;
-    assert!(dom::not_exists(&client, Locator::Css("#composer-attachment")).await);
+    eprintln!("== Escape in the ask field closes the menu ==");
+    client
+        .execute(
+            "document.getElementById('schema-diagram-ask').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !dom::not_exists(&client, Locator::Css("#schema-diagram-menu")).await {
+        assert!(Instant::now() < deadline, "Escape never closed the menu");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     eprintln!("== Show only these opens a view that can be saved ==");
     mouse_on(&client, ORDERS, "contextmenu", false).await;

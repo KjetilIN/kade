@@ -1,5 +1,5 @@
-//! Finds the tables a SQL statement reads or writes, for showing which
-//! tables the agent touched (#211). A light scan rather than a parse: it
+//! Finds the tables a SQL statement reads or writes, for matching the
+//! agent's queries against notes. A light scan rather than a parse: it
 //! reads the names after `FROM`, `JOIN`, `UPDATE`, `INTO` and `TABLE` (and
 //! after commas in a `FROM` list), skips strings, comments and subqueries in
 //! table position, and leaves out names the statement defines itself with

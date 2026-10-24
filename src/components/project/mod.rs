@@ -19,7 +19,7 @@ pub use output_canvas::{OutputCanvas, OutputView, QueryOutput, QueryStats};
 mod schema_tree;
 
 mod schema_diagram;
-pub use schema_diagram::SchemaDiagram;
+pub use schema_diagram::{MiniDiagram, SchemaDiagram};
 
 mod schema_browser;
 pub use schema_browser::{SchemaBrowser, SchemaBrowserOpen};
