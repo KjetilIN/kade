@@ -1,8 +1,13 @@
+//! The user's projects: a named database connection each, saved one per
+//! folder under `~/.kade/projects/`.
+
+use std::collections::HashMap;
+use std::{fs, path::Path, time::Duration};
+
 use super::storage::{self, LoadFailure, SaveFailure};
 use crate::db::driver::SqlDriver;
 use crate::db::error::QueryError;
 use crate::db::schema::SchemaSnapshot;
-use std::{fs, path::Path, time::Duration};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectState {
@@ -90,25 +95,42 @@ impl ProjectState {
     }
 }
 
+/// Why a project couldn't be renamed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenameError {
+    EmptyName,
+    /// Another project already has this name (ignoring case).
+    NameTaken(String),
+    ProjectNotFound,
+}
+
+impl std::fmt::Display for RenameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyName => write!(f, "Project name cannot be empty."),
+            Self::NameTaken(name) => write!(f, "A project named \"{name}\" already exists."),
+            Self::ProjectNotFound => write!(f, "Project not found."),
+        }
+    }
+}
+
+impl std::error::Error for RenameError {}
+
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ProjectStateManager {
-    id_to_state: std::collections::HashMap<String, ProjectState>,
+    id_to_state: HashMap<String, ProjectState>,
 }
 
 impl ProjectStateManager {
-    #[allow(dead_code)]
-    pub fn new() -> Self {
-        Self {
-            id_to_state: std::collections::HashMap::new(),
-        }
-    }
     pub fn add_project(&mut self, project: ProjectState) {
         self.id_to_state.insert(project.id.clone(), project);
     }
     pub fn get_project(&self, id: &str) -> Option<&ProjectState> {
         self.id_to_state.get(id)
     }
-    #[allow(dead_code)]
+    /// Forgets a project in memory only; see `delete_project` for the app's
+    /// path.
+    #[cfg(test)]
     pub fn remove_project(&mut self, id: &str) {
         self.id_to_state.remove(id);
     }
@@ -128,27 +150,26 @@ impl ProjectStateManager {
     /// Renames a project. The id (and so its on-disk folder) is stable; only
     /// the display name changes. Names are trimmed, must be non-empty, and
     /// must not match (case-insensitively) another project's name.
-    pub fn rename_project(&mut self, id: &str, new_name: &str) -> Result<(), String> {
+    pub fn rename_project(&mut self, id: &str, new_name: &str) -> Result<(), RenameError> {
         let new_name = new_name.trim();
         if new_name.is_empty() {
-            return Err("Project name cannot be empty.".to_string());
+            return Err(RenameError::EmptyName);
         }
         let conflict = self
             .id_to_state
             .values()
             .any(|p| p.id != id && p.name.to_lowercase() == new_name.to_lowercase());
         if conflict {
-            return Err(format!("A project named \"{new_name}\" already exists."));
+            return Err(RenameError::NameTaken(new_name.to_string()));
         }
-        self.id_to_state.get_mut(id).map_or_else(
-            || Err("Project not found.".to_string()),
-            |project| {
-                project.set_name(new_name.to_string());
-                Ok(())
-            },
-        )
+        let project = self
+            .id_to_state
+            .get_mut(id)
+            .ok_or(RenameError::ProjectNotFound)?;
+        project.set_name(new_name.to_string());
+        Ok(())
     }
-    pub const fn list_projects(&self) -> &std::collections::HashMap<String, ProjectState> {
+    pub const fn list_projects(&self) -> &HashMap<String, ProjectState> {
         &self.id_to_state
     }
 }
@@ -176,7 +197,7 @@ impl ProjectStateManager {
         let (loaded, scan_failures) = storage::load_projects_from::<ProjectState>(base);
         failures.extend(scan_failures);
 
-        let mut manager = Self::new();
+        let mut manager = Self::default();
         for (folder, project) in loaded {
             if project.id() != folder {
                 failures.push(LoadFailure {
@@ -243,18 +264,15 @@ impl ProjectStateManager {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::*;
     use std::path::PathBuf;
 
-    fn unique_temp_dir(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "kade-project-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ))
+    use super::*;
+
+    /// A fresh `~/.kade` that's deleted when the guard drops.
+    fn temp_base() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join(".kade");
+        (dir, base)
     }
 
     fn project_json(id: &str, name: &str) -> String {
@@ -277,7 +295,7 @@ mod tests {
 
     #[test]
     fn rename_project_updates_name_and_trims() {
-        let mut m = ProjectStateManager::new();
+        let mut m = ProjectStateManager::default();
         m.add_project(project("a", "Alpha"));
         assert_eq!(m.rename_project("a", "  Beta  "), Ok(()));
         assert_eq!(m.get_project("a").unwrap().name(), "Beta");
@@ -286,7 +304,7 @@ mod tests {
 
     #[test]
     fn rename_project_rejects_empty_and_conflicts() {
-        let mut m = ProjectStateManager::new();
+        let mut m = ProjectStateManager::default();
         m.add_project(project("a", "Alpha"));
         m.add_project(project("b", "Beta"));
         assert!(m.rename_project("a", "   ").is_err());
@@ -305,7 +323,7 @@ mod tests {
     }
 
     fn write_legacy(base: &Path, projects: &[ProjectState]) -> PathBuf {
-        let mut manager = ProjectStateManager::new();
+        let mut manager = ProjectStateManager::default();
         for p in projects {
             manager.add_project(p.clone());
         }
@@ -317,7 +335,7 @@ mod tests {
 
     #[test]
     fn manager_add_get_update_remove_list() {
-        let mut manager = ProjectStateManager::new();
+        let mut manager = ProjectStateManager::default();
         assert!(manager.list_projects().is_empty());
 
         manager.add_project(project("a", "Alpha"));
@@ -335,8 +353,8 @@ mod tests {
 
     #[test]
     fn delete_project_removes_folder_and_memory_entry() {
-        let base = unique_temp_dir("delete");
-        let mut manager = ProjectStateManager::new();
+        let (_dir, base) = temp_base();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("p1", "One"));
         manager.add_project(project("p2", "Two"));
         manager.save_to(&base);
@@ -349,13 +367,12 @@ mod tests {
         assert!(failures.is_empty());
         assert_eq!(loaded.list_projects().len(), 1);
         assert!(loaded.get_project("p2").is_some());
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn delete_project_with_invalid_id_keeps_state() {
-        let base = unique_temp_dir("delete-bad");
-        let mut manager = ProjectStateManager::new();
+        let (_dir, base) = temp_base();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("../escape", "Evil"));
 
         assert!(manager.delete_project_in(&base, "../escape").is_err());
@@ -364,7 +381,7 @@ mod tests {
 
     #[test]
     fn fresh_install_loads_empty_without_failures() {
-        let base = unique_temp_dir("fresh");
+        let (_dir, base) = temp_base();
         let (manager, failures) = ProjectStateManager::load_from(&base);
         assert!(manager.list_projects().is_empty());
         assert!(failures.is_empty());
@@ -372,8 +389,8 @@ mod tests {
 
     #[test]
     fn save_writes_one_folder_per_project() {
-        let base = unique_temp_dir("save");
-        let mut manager = ProjectStateManager::new();
+        let (_dir, base) = temp_base();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("p1", "One"));
         manager.add_project(project("p2", "Two"));
 
@@ -382,13 +399,12 @@ mod tests {
         assert!(storage::project_file(&base, "p1").is_file());
         assert!(storage::project_file(&base, "p2").is_file());
         assert!(!base.join(LEGACY_FILENAME).exists());
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn save_then_load_round_trips_all_fields() {
-        let base = unique_temp_dir("roundtrip");
-        let mut manager = ProjectStateManager::new();
+        let (_dir, base) = temp_base();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("p1", "One"));
         manager.add_project(project("p2", "Two"));
         manager.save_to(&base);
@@ -407,13 +423,12 @@ mod tests {
         let text = fs::read_to_string(storage::project_file(&base, "p1")).unwrap();
         assert!(!text.contains("secret"));
         assert!(text.contains("credential_id"));
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn loaded_projects_are_not_connected() {
-        let base = unique_temp_dir("notconnected");
-        let mut manager = ProjectStateManager::new();
+        let (_dir, base) = temp_base();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("p1", "One"));
         manager.save_to(&base);
 
@@ -421,13 +436,12 @@ mod tests {
 
         assert!(!loaded.get_project("p1").unwrap().is_connected());
         assert_eq!(loaded.get_project("p1").unwrap().database_name(), "db");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn saving_again_updates_only_that_project_file() {
-        let base = unique_temp_dir("resave");
-        let mut manager = ProjectStateManager::new();
+        let (_dir, base) = temp_base();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("p1", "One"));
         manager.add_project(project("p2", "Two"));
         manager.save_to(&base);
@@ -439,31 +453,29 @@ mod tests {
         assert!(failures.is_empty());
         assert_eq!(loaded.get_project("p1").unwrap().name(), "Changed");
         assert_eq!(loaded.get_project("p2").unwrap().name(), "Two");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn save_reports_write_failure_with_the_target_path() {
         // Regression test for issue #28: a save failure must be surfaced to
         // the caller (not just logged), carrying the path that failed.
-        let base = unique_temp_dir("save-fail-reported");
+        let (_dir, base) = temp_base();
         // Create a directory where the project file would be written, so
         // fs::write fails on every platform without relying on permissions.
         fs::create_dir_all(storage::project_file(&base, "p1")).unwrap();
-        let mut manager = ProjectStateManager::new();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("p1", "One"));
 
         let failure = manager.save_to(&base);
 
         let failure = failure.expect("expected a save failure to be reported");
         assert_eq!(failure.path, storage::project_file(&base, "p1"));
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn save_skips_invalid_id_but_saves_others() {
-        let base = unique_temp_dir("badid");
-        let mut manager = ProjectStateManager::new();
+        let (_dir, base) = temp_base();
+        let mut manager = ProjectStateManager::default();
         manager.add_project(project("../escape", "Evil"));
         manager.add_project(project("ok", "Fine"));
 
@@ -478,12 +490,11 @@ mod tests {
         assert!(!base.join("projects").join("..").join("escape").exists());
         let (loaded, _) = ProjectStateManager::load_from(&base);
         assert_eq!(loaded.list_projects().len(), 1);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn corrupt_project_is_skipped_and_reported_others_load() {
-        let base = unique_temp_dir("corrupt");
+        let (_dir, base) = temp_base();
         write_project_file(&base, "good", &project_json("good", "Good"));
         let bad = write_project_file(&base, "bad", "{ nope");
 
@@ -494,24 +505,22 @@ mod tests {
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].path, bad);
         assert_eq!(fs::read_to_string(&bad).unwrap(), "{ nope");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn project_with_wrong_shape_is_reported() {
-        let base = unique_temp_dir("shape");
+        let (_dir, base) = temp_base();
         write_project_file(&base, "p1", r#"{"id":"p1"}"#);
 
         let (loaded, failures) = ProjectStateManager::load_from(&base);
 
         assert!(loaded.list_projects().is_empty());
         assert_eq!(failures.len(), 1);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn id_that_differs_from_folder_name_is_skipped_and_reported() {
-        let base = unique_temp_dir("mismatch");
+        let (_dir, base) = temp_base();
         let path = write_project_file(&base, "folder", &project_json("other", "X"));
 
         let (loaded, failures) = ProjectStateManager::load_from(&base);
@@ -520,12 +529,11 @@ mod tests {
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].path, path);
         assert!(failures[0].message.contains("does not match"));
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn empty_folder_is_reported_not_fatal() {
-        let base = unique_temp_dir("hollow");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(storage::project_dir(&base, "hollow")).unwrap();
         write_project_file(&base, "good", &project_json("good", "Good"));
 
@@ -533,12 +541,11 @@ mod tests {
 
         assert_eq!(loaded.list_projects().len(), 1);
         assert_eq!(failures.len(), 1);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn legacy_file_is_migrated_then_deleted() {
-        let base = unique_temp_dir("migrate");
+        let (_dir, base) = temp_base();
         let legacy = write_legacy(&base, &[project("p1", "One"), project("p2", "Two")]);
 
         let (loaded, failures) = ProjectStateManager::load_from(&base);
@@ -549,12 +556,11 @@ mod tests {
         assert!(storage::project_file(&base, "p1").is_file());
         assert!(storage::project_file(&base, "p2").is_file());
         assert!(!legacy.exists());
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn migration_is_not_repeated_after_legacy_deleted() {
-        let base = unique_temp_dir("migrate-once");
+        let (_dir, base) = temp_base();
         write_legacy(&base, &[project("p1", "One")]);
         let _ = ProjectStateManager::load_from(&base);
 
@@ -562,12 +568,11 @@ mod tests {
 
         assert!(failures.is_empty());
         assert_eq!(loaded.list_projects().len(), 1);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn migration_does_not_overwrite_existing_per_project_file() {
-        let base = unique_temp_dir("migrate-keep");
+        let (_dir, base) = temp_base();
         write_project_file(&base, "p1", &project_json("p1", "Newer"));
         let legacy = write_legacy(&base, &[project("p1", "Older")]);
 
@@ -576,12 +581,11 @@ mod tests {
         assert!(failures.is_empty());
         assert_eq!(loaded.get_project("p1").unwrap().name(), "Newer");
         assert!(!legacy.exists());
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn corrupt_legacy_file_is_kept_and_reported() {
-        let base = unique_temp_dir("migrate-corrupt");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         let legacy = base.join(LEGACY_FILENAME);
         fs::write(&legacy, "{ nope").unwrap();
@@ -593,12 +597,11 @@ mod tests {
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].path, legacy);
         assert_eq!(fs::read_to_string(&legacy).unwrap(), "{ nope");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn legacy_with_invalid_id_is_kept_so_no_data_is_lost() {
-        let base = unique_temp_dir("migrate-badid");
+        let (_dir, base) = temp_base();
         let legacy = write_legacy(&base, &[project("../escape", "Evil")]);
 
         let (loaded, failures) = ProjectStateManager::load_from(&base);
@@ -607,12 +610,11 @@ mod tests {
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].path, legacy);
         assert!(legacy.exists());
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn empty_legacy_file_content_is_migrated_and_deleted() {
-        let base = unique_temp_dir("migrate-empty");
+        let (_dir, base) = temp_base();
         let legacy = write_legacy(&base, &[]);
 
         let (loaded, failures) = ProjectStateManager::load_from(&base);
@@ -620,6 +622,21 @@ mod tests {
         assert!(loaded.list_projects().is_empty());
         assert!(failures.is_empty());
         assert!(!legacy.exists());
-        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rename_errors_keep_their_wording() {
+        assert_eq!(
+            RenameError::EmptyName.to_string(),
+            "Project name cannot be empty."
+        );
+        assert_eq!(
+            RenameError::NameTaken("Beta".into()).to_string(),
+            "A project named \"Beta\" already exists."
+        );
+        assert_eq!(
+            RenameError::ProjectNotFound.to_string(),
+            "Project not found."
+        );
     }
 }

@@ -65,25 +65,11 @@ impl ProjectNotes {
     }
 
     fn load_from(base: &Path, project_id: &str) -> Self {
-        if !storage::is_valid_project_id(project_id) {
-            return Self::default();
-        }
-        let path = storage::project_dir(base, project_id).join(FILENAME);
-        let (notes, failure) = storage::load_from(&path);
-        if let Some(failure) = failure {
-            eprintln!("kade: ignoring the saved notes: {}", failure.message);
-        }
-        notes
+        storage::load_project_file(base, project_id, FILENAME, "the saved notes")
     }
 
     fn save_to(&self, base: &Path, project_id: &str) -> std::io::Result<()> {
-        if !storage::is_valid_project_id(project_id) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("invalid project id {project_id:?}"),
-            ));
-        }
-        storage::save_file_in(&storage::project_dir(base, project_id), FILENAME, self)
+        storage::save_project_file(base, project_id, FILENAME, self)
     }
 
     /// Adds a note, ignoring blank text and exact duplicates.

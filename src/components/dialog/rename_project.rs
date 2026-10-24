@@ -46,7 +46,7 @@ pub fn RenameProjectDialog() -> Element {
                             projects.with_mut(ProjectStateManager::save);
                             close();
                         }
-                        Err(message) => error.set(Some(message)),
+                        Err(rename_error) => error.set(Some(rename_error.to_string())),
                     }
                 },
                 div { class: "flex flex-col gap-2",

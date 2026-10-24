@@ -1,98 +1,21 @@
+//! `~/.kade/settings.json`: the user's preferences, edited in the Settings
+//! window.
+
+mod appearance;
+mod limits;
+
+use std::path::Path;
+
+pub use appearance::{AccentColor, ThemeMode};
+pub use limits::*;
+
 use super::storage::{self, LoadFailure};
 use super::HotkeyBindings;
 use crate::agent::models::ModelRef;
 use crate::agent::provider::catalog::{find_model, DEFAULT_MODEL_ID};
 use crate::agent::KadeAgentProvider;
-use crate::theme::Theme;
-use std::path::Path;
 
 const FILENAME: &str = "settings.json";
-
-pub const MIN_FONT_SIZE: u8 = 10;
-pub const MAX_FONT_SIZE: u8 = 24;
-pub const DEFAULT_FONT_SIZE: u8 = 14;
-
-pub const MIN_EDITOR_FONT_SIZE: u8 = 10;
-pub const MAX_EDITOR_FONT_SIZE: u8 = 24;
-pub const DEFAULT_EDITOR_FONT_SIZE: u8 = 14;
-pub const DEFAULT_EDITOR_FONT_FAMILY: &str = "Space Mono";
-
-pub const MIN_TAB_WIDTH: u8 = 1;
-pub const MAX_TAB_WIDTH: u8 = 8;
-pub const DEFAULT_TAB_WIDTH: u8 = 4;
-
-pub const MIN_QUERY_TIMEOUT_SECS: u16 = 1;
-pub const MAX_QUERY_TIMEOUT_SECS: u16 = 300;
-pub const DEFAULT_QUERY_TIMEOUT_SECS: u16 = 30;
-
-pub const MIN_DEFAULT_ROW_LIMIT: u32 = 10;
-pub const MAX_DEFAULT_ROW_LIMIT: u32 = 10_000;
-pub const DEFAULT_DEFAULT_ROW_LIMIT: u32 = 1_000;
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ThemeMode {
-    #[default]
-    Dark,
-    Light,
-}
-
-/// Accent color presets offered on the General page.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum AccentColor {
-    #[default]
-    Amber,
-    Steel,
-    Green,
-    Rust,
-}
-
-impl AccentColor {
-    pub const ALL: [Self; 4] = [Self::Amber, Self::Steel, Self::Green, Self::Rust];
-
-    const fn palette(self) -> AccentPalette {
-        match self {
-            Self::Amber => AccentPalette {
-                dark: "#E8A33D",
-                light: "#A85D00",
-            },
-            Self::Steel => AccentPalette {
-                dark: "#5B8AA6",
-                light: "#43677B",
-            },
-            Self::Green => AccentPalette {
-                dark: "#7FA876",
-                light: "#4D7045",
-            },
-            Self::Rust => AccentPalette {
-                dark: "#C9634A",
-                light: "#92351F",
-            },
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Amber => "Amber",
-            Self::Steel => "Steel",
-            Self::Green => "Green",
-            Self::Rust => "Rust",
-        }
-    }
-
-    pub const fn hex(self, theme: ThemeMode) -> &'static str {
-        let palette = self.palette();
-        match theme {
-            ThemeMode::Dark => palette.dark,
-            ThemeMode::Light => palette.light,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct AccentPalette {
-    dark: &'static str,
-    light: &'static str,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -114,11 +37,12 @@ pub struct SettingsState {
     /// Id of the agent model picked via `/model`. It may be a model only the
     /// provider's live list knows (#206), so it's paired with the provider.
     pub selected_model: String,
-    /// Slug of `selected_model`'s provider (`KadeAgentProvider::slug`).
-    /// Settings saved before it existed get it from the catalog on load, so
-    /// a missing field reads as empty rather than the default provider.
-    #[serde(default)]
-    pub selected_provider: String,
+    /// `selected_model`'s provider, saved as its slug
+    /// (`KadeAgentProvider::slug`). Settings saved before it existed get it
+    /// from the catalog on load, so a missing or unknown slug reads as
+    /// `None` rather than the default provider.
+    #[serde(default, with = "provider_slug")]
+    pub selected_provider: Option<KadeAgentProvider>,
     /// Whether a finished turn's tool calls fold into one "N steps" line.
     /// Off by default: they stay listed one by one.
     pub collapse_tool_calls: bool,
@@ -141,7 +65,7 @@ impl Default for SettingsState {
             default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
             hotkeys: HotkeyBindings::default(),
             selected_model: DEFAULT_MODEL_ID.to_string(),
-            selected_provider: KadeAgentProvider::Anthropic.slug().to_string(),
+            selected_provider: Some(KadeAgentProvider::Anthropic),
             collapse_tool_calls: false,
             allow_agent_destructive_queries: false,
         }
@@ -172,9 +96,8 @@ impl SettingsState {
     /// Applies text typed into the font size field. Unparseable input is
     /// ignored (the field keeps its last valid value); valid input is clamped.
     pub fn set_font_size_from_input(&mut self, input: &str) {
-        if let Ok(size) = input.trim().parse::<i64>() {
-            let clamped = size.clamp(i64::from(MIN_FONT_SIZE), i64::from(MAX_FONT_SIZE));
-            self.font_size = u8::try_from(clamped).unwrap_or(DEFAULT_FONT_SIZE);
+        if let Some(size) = parse_clamped(input, MIN_FONT_SIZE, MAX_FONT_SIZE) {
+            self.font_size = size;
         }
     }
 
@@ -184,7 +107,7 @@ impl SettingsState {
 
     /// The model picked via `/model`, with its provider.
     pub fn selected(&self) -> ModelRef {
-        KadeAgentProvider::from_slug(&self.selected_provider).map_or_else(
+        self.selected_provider.map_or_else(
             || ModelRef::new(KadeAgentProvider::Anthropic, DEFAULT_MODEL_ID),
             |provider| ModelRef::new(provider, self.selected_model.clone()),
         )
@@ -192,7 +115,7 @@ impl SettingsState {
 
     pub fn set_selected_model(&mut self, model: &ModelRef) {
         self.selected_model.clone_from(&model.id);
-        self.selected_provider = model.provider.slug().to_string();
+        self.selected_provider = Some(model.provider);
     }
 
     /// Fills in the provider of a selection saved before it was stored, from
@@ -200,13 +123,13 @@ impl SettingsState {
     /// id the catalog doesn't know and no provider) goes back to the default.
     /// A live-only id with a known provider is kept as is.
     fn normalize_selected_model(&mut self) {
-        let provider = KadeAgentProvider::from_slug(&self.selected_provider).or_else(|| {
+        let provider = self.selected_provider.or_else(|| {
             let (provider, _) = find_model(&self.selected_model)?;
             KadeAgentProvider::from_catalog_name(provider.name)
         });
         match provider {
             Some(provider) if !self.selected_model.trim().is_empty() => {
-                self.selected_provider = provider.slug().to_string();
+                self.selected_provider = Some(provider);
             }
             _ => {
                 let default = Self::default();
@@ -220,27 +143,10 @@ impl SettingsState {
         self.theme = theme;
     }
 
-    /// Inline style applied to the app root so the settings take effect live.
-    pub fn root_style(&self) -> String {
-        let theme = match self.theme {
-            ThemeMode::Dark => Theme::dark(),
-            ThemeMode::Light => Theme::light(),
-        };
-        format!(
-            "font-size: {}px; {}",
-            self.font_size,
-            theme.css_variables(self.accent.hex(self.theme))
-        )
-    }
-
     /// Mirrors `set_font_size_from_input`, for the editor's own font size.
     pub fn set_editor_font_size_from_input(&mut self, input: &str) {
-        if let Ok(size) = input.trim().parse::<i64>() {
-            let clamped = size.clamp(
-                i64::from(MIN_EDITOR_FONT_SIZE),
-                i64::from(MAX_EDITOR_FONT_SIZE),
-            );
-            self.editor_font_size = u8::try_from(clamped).unwrap_or(DEFAULT_EDITOR_FONT_SIZE);
+        if let Some(size) = parse_clamped(input, MIN_EDITOR_FONT_SIZE, MAX_EDITOR_FONT_SIZE) {
+            self.editor_font_size = size;
         }
     }
 
@@ -251,49 +157,30 @@ impl SettingsState {
     /// Unparseable/out-of-range input is ignored, same as the font-size
     /// fields above.
     pub fn set_tab_width_from_input(&mut self, input: &str) {
-        if let Ok(width) = input.trim().parse::<i64>() {
-            let clamped = width.clamp(i64::from(MIN_TAB_WIDTH), i64::from(MAX_TAB_WIDTH));
-            self.tab_width = u8::try_from(clamped).unwrap_or(DEFAULT_TAB_WIDTH);
+        if let Some(width) = parse_clamped(input, MIN_TAB_WIDTH, MAX_TAB_WIDTH) {
+            self.tab_width = width;
         }
-    }
-
-    /// Inline style applied to the SQL editor's textarea and its
-    /// syntax-highlight overlay, which must share identical font metrics to
-    /// stay pixel-aligned.
-    pub fn editor_style(&self) -> String {
-        format!(
-            "font-size: {}px; font-family: '{}', var(--font-mono);",
-            self.editor_font_size, self.editor_font_family
-        )
     }
 
     /// Unparseable/out-of-range input is ignored, same as the other numeric
     /// settings fields.
     pub fn set_query_timeout_from_input(&mut self, input: &str) {
-        if let Ok(secs) = input.trim().parse::<i64>() {
-            let clamped = secs.clamp(
-                i64::from(MIN_QUERY_TIMEOUT_SECS),
-                i64::from(MAX_QUERY_TIMEOUT_SECS),
-            );
-            self.query_timeout_secs = u16::try_from(clamped).unwrap_or(DEFAULT_QUERY_TIMEOUT_SECS);
+        if let Some(secs) = parse_clamped(input, MIN_QUERY_TIMEOUT_SECS, MAX_QUERY_TIMEOUT_SECS) {
+            self.query_timeout_secs = secs;
         }
     }
 
     pub const fn query_timeout(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.query_timeout_secs as u64)
         // `as` is lossless here (u16 -> u64); `u64::from` isn't `const fn`
         // for this pair, so the cast is kept instead of dropping `const`.
+        std::time::Duration::from_secs(self.query_timeout_secs as u64)
     }
 
     /// Unparseable/out-of-range input is ignored, same as the other numeric
     /// settings fields.
     pub fn set_default_row_limit_from_input(&mut self, input: &str) {
-        if let Ok(limit) = input.trim().parse::<i64>() {
-            let clamped = limit.clamp(
-                i64::from(MIN_DEFAULT_ROW_LIMIT),
-                i64::from(MAX_DEFAULT_ROW_LIMIT),
-            );
-            self.default_row_limit = u32::try_from(clamped).unwrap_or(DEFAULT_DEFAULT_ROW_LIMIT);
+        if let Some(limit) = parse_clamped(input, MIN_DEFAULT_ROW_LIMIT, MAX_DEFAULT_ROW_LIMIT) {
+            self.default_row_limit = limit;
         }
     }
 }
@@ -301,23 +188,20 @@ impl SettingsState {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::*;
-    use std::{fs, path::PathBuf};
+    use std::fs;
 
-    fn unique_temp_dir(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "kade-settings-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ))
+    use super::*;
+
+    /// A fresh `~/.kade` that's deleted when the guard drops.
+    fn temp_base() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join(".kade");
+        (dir, base)
     }
 
     #[test]
     fn first_run_returns_defaults_without_failure() {
-        let base = unique_temp_dir("fresh");
+        let (_dir, base) = temp_base();
         let (settings, failure) = SettingsState::load_from(&base);
         assert_eq!(settings, SettingsState::default());
         assert_eq!(settings.font_size, DEFAULT_FONT_SIZE);
@@ -328,7 +212,7 @@ mod tests {
 
     #[test]
     fn save_then_load_round_trips() {
-        let base = unique_temp_dir("roundtrip");
+        let (_dir, base) = temp_base();
         let mut settings = SettingsState {
             font_size: 18,
             accent: AccentColor::Steel,
@@ -348,12 +232,11 @@ mod tests {
         assert_eq!(failure, None);
         assert_eq!(loaded, settings);
         assert!(base.join(FILENAME).is_file());
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn settings_saved_before_a_field_existed_load_its_default() {
-        let base = unique_temp_dir("older");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join(FILENAME), r#"{ "font_size": 16 }"#).unwrap();
 
@@ -363,12 +246,11 @@ mod tests {
         assert_eq!(settings.font_size, 16);
         assert!(!settings.collapse_tool_calls);
         assert!(!settings.allow_agent_destructive_queries);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn corrupt_file_falls_back_to_defaults_and_is_left_untouched() {
-        let base = unique_temp_dir("corrupt");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         let path = base.join(FILENAME);
         fs::write(&path, "{ nope").unwrap();
@@ -378,12 +260,11 @@ mod tests {
         assert_eq!(settings, SettingsState::default());
         assert_eq!(failure.expect("expected failure").path, path);
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ nope");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn empty_file_is_reported_as_failure() {
-        let base = unique_temp_dir("empty");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join(FILENAME), "").unwrap();
 
@@ -391,12 +272,11 @@ mod tests {
 
         assert_eq!(settings, SettingsState::default());
         assert!(failure.is_some());
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn missing_fields_use_defaults() {
-        let base = unique_temp_dir("partial");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join(FILENAME), r#"{"font_size":16}"#).unwrap();
 
@@ -408,12 +288,11 @@ mod tests {
         assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(settings.hotkeys, HotkeyBindings::default());
         assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn unselectable_saved_model_falls_back_to_default() {
-        let base = unique_temp_dir("stale-model");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join(FILENAME), r#"{"selected_model":"gpt-5"}"#).unwrap();
 
@@ -421,12 +300,11 @@ mod tests {
 
         assert_eq!(failure, None);
         assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn a_selection_saved_without_its_provider_gets_it_from_the_catalog() {
-        let base = unique_temp_dir("no-provider");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join(FILENAME), r#"{"selected_model":"kimi-k3"}"#).unwrap();
 
@@ -436,12 +314,11 @@ mod tests {
             settings.selected(),
             ModelRef::new(KadeAgentProvider::OpenCodeGo, "kimi-k3")
         );
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn a_live_only_model_survives_loading() {
-        let base = unique_temp_dir("live-only");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         fs::write(
             base.join(FILENAME),
@@ -455,12 +332,11 @@ mod tests {
             settings.selected(),
             ModelRef::new(KadeAgentProvider::OpenAi, "gpt-7-nova")
         );
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn an_unknown_provider_falls_back_to_the_default() {
-        let base = unique_temp_dir("unknown-provider");
+        let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
         fs::write(
             base.join(FILENAME),
@@ -472,7 +348,6 @@ mod tests {
 
         assert_eq!(settings.selected(), SettingsState::default().selected());
         assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -503,15 +378,6 @@ mod tests {
             settings.set_font_size_from_input(bad);
             assert_eq!(settings.font_size, 17, "{bad:?}");
         }
-    }
-
-    #[test]
-    fn set_accent_updates_accent_and_root_style() {
-        let mut settings = SettingsState::default();
-        settings.set_accent(AccentColor::Rust);
-        assert_eq!(settings.accent, AccentColor::Rust);
-        assert!(settings.root_style().contains("#C9634A"));
-        assert!(settings.root_style().contains("14px"));
     }
 
     #[test]
@@ -613,36 +479,95 @@ mod tests {
     }
 
     #[test]
-    fn editor_style_includes_font_size_and_family() {
+    fn the_provider_is_saved_as_its_slug() {
         let mut settings = SettingsState::default();
-        settings.set_editor_font_size_from_input("18");
-        settings.set_editor_font_family("Fira Code");
-        let style = settings.editor_style();
-        assert!(style.contains("18px"));
-        assert!(style.contains("Fira Code"));
+        settings.set_selected_model(&ModelRef::new(KadeAgentProvider::OpenCodeGo, "kimi-k3"));
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["selected_provider"], "opencode-go");
+        assert_eq!(json["selected_model"], "kimi-k3");
     }
 
     #[test]
-    fn accent_palettes_keep_dark_values_and_use_distinct_light_values() {
-        assert_eq!(AccentColor::Amber.hex(ThemeMode::Dark), "#E8A33D");
-        assert_eq!(AccentColor::Steel.hex(ThemeMode::Dark), "#5B8AA6");
-        assert_eq!(AccentColor::Green.hex(ThemeMode::Dark), "#7FA876");
-        assert_eq!(AccentColor::Rust.hex(ThemeMode::Dark), "#C9634A");
-        assert_eq!(AccentColor::Amber.hex(ThemeMode::Light), "#A85D00");
-        assert_eq!(AccentColor::Steel.hex(ThemeMode::Light), "#43677B");
-        assert_eq!(AccentColor::Green.hex(ThemeMode::Light), "#4D7045");
-        assert_eq!(AccentColor::Rust.hex(ThemeMode::Light), "#92351F");
-    }
+    fn a_settings_file_in_todays_format_loads_unchanged() {
+        let (_dir, base) = temp_base();
+        fs::create_dir_all(&base).unwrap();
+        fs::write(
+            base.join(FILENAME),
+            r#"{
+                "font_size": 15,
+                "accent": "Green",
+                "theme": "Light",
+                "editor_font_size": 13,
+                "editor_font_family": "Fira Code",
+                "tab_width": 2,
+                "query_timeout_secs": 45,
+                "default_row_limit": 200,
+                "selected_model": "gpt-6-sol",
+                "selected_provider": "openai",
+                "collapse_tool_calls": true,
+                "allow_agent_destructive_queries": true
+            }"#,
+        )
+        .unwrap();
 
-    #[test]
-    fn theme_state_updates_the_root_accent_variant() {
-        let mut settings = SettingsState::default();
-        settings.set_accent(AccentColor::Amber);
-        settings.set_theme(ThemeMode::Light);
+        let (settings, failure) = SettingsState::load_from(&base);
 
+        assert_eq!(failure, None);
+        assert_eq!(settings.font_size, 15);
+        assert_eq!(settings.accent, AccentColor::Green);
         assert_eq!(settings.theme, ThemeMode::Light);
-        assert!(settings.root_style().contains("#A85D00"));
-        assert!(settings.root_style().contains("--color-bg: #FAF7F0"));
-        assert!(settings.root_style().contains("--color-steel: #43677B"));
+        assert_eq!(settings.editor_font_family, "Fira Code");
+        assert_eq!(settings.tab_width, 2);
+        assert_eq!(settings.query_timeout_secs, 45);
+        assert_eq!(settings.default_row_limit, 200);
+        assert_eq!(
+            settings.selected(),
+            ModelRef::new(KadeAgentProvider::OpenAi, "gpt-6-sol")
+        );
+        assert!(settings.collapse_tool_calls);
+        assert!(settings.allow_agent_destructive_queries);
+    }
+
+    #[test]
+    fn an_empty_provider_slug_is_filled_in_from_the_catalog() {
+        let (_dir, base) = temp_base();
+        fs::create_dir_all(&base).unwrap();
+        fs::write(
+            base.join(FILENAME),
+            r#"{"selected_model":"glm-5.3","selected_provider":""}"#,
+        )
+        .unwrap();
+
+        let (settings, _) = SettingsState::load_from(&base);
+
+        assert_eq!(
+            settings.selected_provider,
+            Some(KadeAgentProvider::OpenCodeGo)
+        );
+    }
+}
+
+/// (De)serializes the selected provider as its slug, so settings files keep
+/// the shape they had when it was a plain string: an empty or unknown slug
+/// reads as `None`, and `None` is written as `""`.
+mod provider_slug {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use crate::agent::KadeAgentProvider;
+
+    // serde's `with` hands the field over by reference.
+    #[allow(clippy::ref_option, clippy::trivially_copy_pass_by_ref)]
+    pub fn serialize<S: Serializer>(
+        provider: &Option<KadeAgentProvider>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(provider.map_or("", KadeAgentProvider::slug))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<KadeAgentProvider>, D::Error> {
+        let slug = String::deserialize(deserializer)?;
+        Ok(KadeAgentProvider::from_slug(&slug))
     }
 }

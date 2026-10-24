@@ -1,4 +1,9 @@
+//! The color themes, and the inline styles that apply the user's
+//! appearance settings.
+
 use std::path::PathBuf;
+
+use crate::state::{SettingsState, ThemeMode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SurfaceTokens {
@@ -218,6 +223,31 @@ impl Theme {
     }
 }
 
+impl SettingsState {
+    /// Inline style applied to the app root so the settings take effect live.
+    pub fn root_style(&self) -> String {
+        let theme = match self.theme {
+            ThemeMode::Dark => Theme::dark(),
+            ThemeMode::Light => Theme::light(),
+        };
+        format!(
+            "font-size: {}px; {}",
+            self.font_size,
+            theme.css_variables(self.accent.hex(self.theme))
+        )
+    }
+
+    /// Inline style applied to the SQL editor's textarea and its
+    /// syntax-highlight overlay, which must share identical font metrics to
+    /// stay pixel-aligned.
+    pub fn editor_style(&self) -> String {
+        format!(
+            "font-size: {}px; font-family: '{}', var(--font-mono);",
+            self.editor_font_size, self.editor_font_family
+        )
+    }
+}
+
 /// Where a theme's token data comes from. `Custom` is the extension point
 /// for user-authored themes (a future milestone's custom-theme UX: a theme
 /// file dropped in the app's config directory, picked up the same way
@@ -235,6 +265,7 @@ pub enum ThemeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::AccentColor;
 
     fn all_token_strings(tokens: &ThemeTokens) -> Vec<&str> {
         vec![
@@ -323,8 +354,6 @@ mod tests {
 
     #[test]
     fn light_theme_meets_text_and_boundary_contrast_targets() {
-        use crate::state::{AccentColor, ThemeMode};
-
         let theme = Theme::light();
         let background = theme.tokens.surface.bg.as_str();
         let text_tokens = [
@@ -406,5 +435,36 @@ mod tests {
             panic!("expected a Custom variant");
         };
         assert_eq!(path, PathBuf::from("/tmp/my-theme.json"));
+    }
+
+    #[test]
+    fn set_accent_updates_accent_and_root_style() {
+        let mut settings = SettingsState::default();
+        settings.set_accent(AccentColor::Rust);
+        assert_eq!(settings.accent, AccentColor::Rust);
+        assert!(settings.root_style().contains("#C9634A"));
+        assert!(settings.root_style().contains("14px"));
+    }
+
+    #[test]
+    fn editor_style_includes_font_size_and_family() {
+        let mut settings = SettingsState::default();
+        settings.set_editor_font_size_from_input("18");
+        settings.set_editor_font_family("Fira Code");
+        let style = settings.editor_style();
+        assert!(style.contains("18px"));
+        assert!(style.contains("Fira Code"));
+    }
+
+    #[test]
+    fn theme_state_updates_the_root_accent_variant() {
+        let mut settings = SettingsState::default();
+        settings.set_accent(AccentColor::Amber);
+        settings.set_theme(ThemeMode::Light);
+
+        assert_eq!(settings.theme, ThemeMode::Light);
+        assert!(settings.root_style().contains("#A85D00"));
+        assert!(settings.root_style().contains("--color-bg: #FAF7F0"));
+        assert!(settings.root_style().contains("--color-steel: #43677B"));
     }
 }

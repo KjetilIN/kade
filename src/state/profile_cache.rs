@@ -24,28 +24,15 @@ pub fn save(project_id: &str, profile: &Profile) -> std::io::Result<()> {
 }
 
 fn load_from(base: &Path, project_id: &str) -> Option<Profile> {
-    if !storage::is_valid_project_id(project_id) {
-        return None;
-    }
-    let path = storage::project_dir(base, project_id).join(FILENAME);
-    let (cache, failure): (Cache, _) = storage::load_from(&path);
-    if let Some(failure) = failure {
-        eprintln!("kade: ignoring the cached profile: {}", failure.message);
-    }
+    let cache: Cache = storage::load_project_file(base, project_id, FILENAME, "the cached profile");
     cache.profile
 }
 
 fn save_to(base: &Path, project_id: &str, profile: &Profile) -> std::io::Result<()> {
-    if !storage::is_valid_project_id(project_id) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("invalid project id {project_id:?}"),
-        ));
-    }
     let cache = Cache {
         profile: Some(profile.clone()),
     };
-    storage::save_file_in(&storage::project_dir(base, project_id), FILENAME, &cache)
+    storage::save_project_file(base, project_id, FILENAME, &cache)
 }
 
 #[cfg(test)]

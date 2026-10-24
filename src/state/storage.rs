@@ -130,25 +130,56 @@ pub fn project_file(base: &Path, id: &str) -> PathBuf {
     project_dir(base, id).join(PROJECT_FILE)
 }
 
+/// The error for an id [`is_valid_project_id`] rejects.
+fn invalid_project_id(id: &str) -> std::io::Error {
+    std::io::Error::new(
+        ErrorKind::InvalidInput,
+        format!("invalid project id {id:?}"),
+    )
+}
+
 /// Writes `value` to `<base>/projects/<id>/project.json`, creating the folder.
 pub fn save_project_in<T: Serialize>(base: &Path, id: &str, value: &T) -> std::io::Result<()> {
+    save_project_file(base, id, PROJECT_FILE, value)
+}
+
+/// Writes `value` to `<base>/projects/<id>/<filename>`, creating the folder.
+pub fn save_project_file<T: Serialize>(
+    base: &Path,
+    id: &str,
+    filename: &str,
+    value: &T,
+) -> std::io::Result<()> {
     if !is_valid_project_id(id) {
-        return Err(std::io::Error::new(
-            ErrorKind::InvalidInput,
-            format!("invalid project id {id:?}"),
-        ));
+        return Err(invalid_project_id(id));
     }
-    save_in(&project_dir(base, id), PROJECT_FILE, value)
+    save_in(&project_dir(base, id), filename, value)
+}
+
+/// Reads `<base>/projects/<id>/<filename>`. A missing file, an invalid id
+/// or an unreadable file gives the default; an unreadable one is also
+/// logged, naming it as `what` ("the saved notes").
+pub fn load_project_file<T: DeserializeOwned + Default>(
+    base: &Path,
+    id: &str,
+    filename: &str,
+    what: &str,
+) -> T {
+    if !is_valid_project_id(id) {
+        return T::default();
+    }
+    let (value, failure) = load_from(&project_dir(base, id).join(filename));
+    if let Some(failure) = failure {
+        eprintln!("kade: ignoring {what}: {}", failure.message);
+    }
+    value
 }
 
 /// Removes `<base>/projects/<id>/` and everything in it. A folder that is
 /// already gone counts as success.
 pub fn delete_project_in(base: &Path, id: &str) -> std::io::Result<()> {
     if !is_valid_project_id(id) {
-        return Err(std::io::Error::new(
-            ErrorKind::InvalidInput,
-            format!("invalid project id {id:?}"),
-        ));
+        return Err(invalid_project_id(id));
     }
     match fs::remove_dir_all(project_dir(base, id)) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
@@ -591,5 +622,37 @@ mod tests {
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].path, base.join("projects"));
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn project_files_round_trip_and_default_when_missing_or_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let missing: Vec<u32> = load_project_file(base, "p1", "x.json", "the test data");
+        assert!(missing.is_empty());
+
+        save_project_file(base, "p1", "x.json", &vec![1_u32, 2]).unwrap();
+        assert!(project_dir(base, "p1").join("x.json").is_file());
+        let loaded: Vec<u32> = load_project_file(base, "p1", "x.json", "the test data");
+        assert_eq!(loaded, [1, 2]);
+
+        let invalid: Vec<u32> = load_project_file(base, "../p1", "x.json", "the test data");
+        assert!(invalid.is_empty());
+        let error = save_project_file(base, "../p1", "x.json", &1).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn an_unreadable_project_file_gives_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(project_dir(dir.path(), "p1")).unwrap();
+        fs::write(project_dir(dir.path(), "p1").join("x.json"), "{ nope").unwrap();
+        let loaded: Vec<u32> = load_project_file(dir.path(), "p1", "x.json", "the test data");
+        assert!(loaded.is_empty());
+    }
+
+    #[test]
+    fn now_is_after_2020() {
+        assert!(now_secs() > 1_577_836_800);
     }
 }
