@@ -255,6 +255,7 @@ mod tests {
                             },
                         ],
                         approx_row_count: None,
+                        foreign_keys: Vec::new(),
                     },
                     TableInfo {
                         name: "orders".to_string(),
@@ -264,6 +265,7 @@ mod tests {
                             is_primary_key: false,
                         }],
                         approx_row_count: None,
+                        foreign_keys: Vec::new(),
                     },
                 ],
             }],

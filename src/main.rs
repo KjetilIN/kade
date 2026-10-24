@@ -15,10 +15,10 @@ use dioxus::prelude::*;
 
 use agent::core::ProviderKeySources;
 use components::{
-    use_dialog, DialogHost, DialogKind, DialogState, ModelPickerRequest, OpenSettingsRequest,
-    ProviderKeyStatus, RefreshSchemaRequest, RenameTarget, SchemaBrowserOpen,
+    use_dialog, DialogHost, DialogKind, DialogState, LockState, ModelPickerRequest,
+    OpenSettingsRequest, ProviderKeyStatus, RefreshSchemaRequest, RenameTarget, SchemaBrowserOpen,
     SettingsShowGeneration, SettingsTargetRequest, SettingsWindowHandle, SettingsWindowRoot,
-    SettingsWindowRootProps, ToastHost, ToastQueue, ToastState,
+    SettingsWindowRootProps, ToastHost, ToastQueue, ToastState, UnlockScreen, VaultLock,
 };
 use menu::{build_menu, use_menu_events};
 use state::{HotkeyBindings, HotkeyCommand, HotkeyScope, ProjectStateManager, SettingsState};
@@ -95,7 +95,16 @@ async fn create_settings_window(
     dioxus::desktop::window().new_window(dom, config).await
 }
 
+/// The log filter used when `RUST_LOG` isn't set. Dioxus's default logger
+/// logs at DEBUG in debug builds, where the HTTP/2 stack behind the model
+/// list and agent requests logs every frame it receives.
+const DEFAULT_LOG_FILTER: &str = "debug,h2=info,hyper=info,reqwest=info,rustls=info";
+
 fn main() {
+    if cfg!(debug_assertions) && std::env::var_os("RUST_LOG").is_none() {
+        std::env::set_var("RUST_LOG", DEFAULT_LOG_FILTER);
+    }
+
     let window = WindowBuilder::new()
         .with_title("Kade")
         .with_inner_size(LogicalSize::new(1200.0, 800.0))
@@ -135,6 +144,10 @@ fn App() -> Element {
     });
     let window_handle = use_context_provider(|| SettingsWindowHandle(Signal::new(None)));
     let show_generation = use_context_provider(|| SettingsShowGeneration(Signal::new(0_u64)));
+    // Locked until `UnlockScreen` reads the credential vault: no keychain
+    // access before that, so keys show as missing (unless set in the
+    // environment) until then.
+    use_context_provider(|| VaultLock(Signal::new(LockState::Locked(None))));
     let provider_keys =
         use_context_provider(|| ProviderKeyStatus(Signal::new(ProviderKeySources::load())));
     use_model_lists_provider(provider_keys.0);
@@ -207,6 +220,7 @@ fn AppLayout() -> Element {
     let provider_keys = use_context::<ProviderKeyStatus>();
     let settings_target = use_context::<SettingsTargetRequest>();
     let open_settings_request = use_context::<OpenSettingsRequest>().0;
+    let unlocked = *use_context::<VaultLock>().0.read() == LockState::Unlocked;
 
     // In release builds the Settings window already exists (created once,
     // hidden, at app startup — see `App`), so this just reveals/focuses it.
@@ -271,6 +285,9 @@ fn AppLayout() -> Element {
             // `-1` just keeps it out of the Tab order.
             tabindex: "-1",
             onkeydown: move |event| {
+                if !unlocked {
+                    return;
+                }
                 let Some(key) = HotkeyBindings::event_key(event.key()) else {
                     return;
                 };
@@ -304,8 +321,12 @@ fn AppLayout() -> Element {
                     | HotkeyCommand::RejectAgentStatement => {}
                 }
             },
-            div { class: "{backdrop_class}", Outlet::<Route> {} }
-            DialogHost {}
+            if unlocked {
+                div { class: "{backdrop_class}", Outlet::<Route> {} }
+                DialogHost {}
+            } else {
+                UnlockScreen {}
+            }
             ToastHost {}
         }
     }

@@ -10,5 +10,7 @@ pub mod models;
 pub mod openai;
 pub mod opencode;
 pub mod providers;
+pub mod selection;
 pub mod tools;
+pub mod touched;
 pub mod transcript;

@@ -72,10 +72,21 @@ impl AgentNotice {
     }
 }
 
+/// Schema the user attached to a message by selecting tables on the
+/// diagram (#212): sent to the model after the message, and shown as a chip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionContext {
+    /// `schema.table` keys.
+    pub tables: Vec<String>,
+    /// The tables' columns and the keys between them, as the model sees it.
+    pub text: String,
+}
+
 #[derive(Debug, Clone)]
 pub enum KadeAgentMessage {
     User {
         text: String,
+        context: Option<SelectionContext>,
     },
     AssistantText {
         text: String,
@@ -101,7 +112,10 @@ impl KadeAgentMessage {
     /// Rough size of what this message adds to the model's context.
     pub fn context_chars(&self) -> usize {
         match self {
-            Self::User { text } | Self::AssistantText { text } => text.len(),
+            Self::User { text, context } => {
+                text.len() + context.as_ref().map_or(0, |context| context.text.len())
+            }
+            Self::AssistantText { text } => text.len(),
             Self::ToolCall { name, args, .. } => name.len() + args.to_string().len(),
             Self::ToolResult { output, .. } => output.content.len(),
             Self::Error { .. } => 0,
@@ -119,6 +133,7 @@ mod tests {
     fn context_chars_counts_what_the_model_sees() {
         let text = KadeAgentMessage::User {
             text: "hello".into(),
+            context: None,
         };
         assert_eq!(text.context_chars(), 5);
 

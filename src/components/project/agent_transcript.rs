@@ -8,12 +8,15 @@ use std::collections::HashSet;
 use dioxus::prelude::*;
 
 use crate::agent::message::{NoticeAction, ToolCallId};
+use crate::agent::tools::output::UiAction;
 use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{blocks, pending_step, sql_of, Block, ChatItem, Run, ToolStatus};
 use crate::components::project::code_block::CodeBlock;
 use crate::components::project::markdown::MarkdownText;
 use crate::components::project::notice_banner::NoticeBanner;
+use crate::components::project::MiniDiagram;
 use crate::components::{Button, ButtonVariant, IconCheck, IconChevron, IconX, Spinner};
+use crate::db::schema::SchemaSnapshot;
 use crate::sql::classify::{affected_tables, classify_sql, StatementKind};
 use crate::state::{HotkeyBindings, HotkeyCommand};
 
@@ -116,6 +119,9 @@ pub fn AgentTranscript(
     hotkeys: HotkeyBindings,
     on_approve: EventHandler<(ToolCallId, bool)>,
     on_notice_action: EventHandler<NoticeAction>,
+    /// "Open in diagram" on a diagram drawn in the chat: its tables and
+    /// caption.
+    on_open_tables: EventHandler<(Vec<String>, String)>,
 ) -> Element {
     let blocks = blocks(&items);
     let thinking = pending_step(&items, running);
@@ -143,6 +149,30 @@ pub fn AgentTranscript(
                             }
                         }
                     },
+                    Block::Context(context) => {
+                        let count = context.tables.len();
+                        let names = context
+                            .tables
+                            .iter()
+                            .map(|table| table.strip_prefix("public.").unwrap_or(table))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        rsx! {
+                            details {
+                                key: "{index}",
+                                class: "agent-context -mt-2 self-end text-right text-[11px] text-fg-muted",
+                                summary { class: "cursor-pointer list-none",
+                                    span { class: "rounded-full border border-accent-border px-2 py-0.5 text-accent",
+                                        if count == 1 { "1 table from the diagram" } else { "{count} tables from the diagram" }
+                                    }
+                                    span { class: "ml-2 text-fg-faint", "{names}" }
+                                }
+                                pre { class: "mt-2 max-w-[80%] whitespace-pre-wrap rounded border border-border bg-bg p-2 text-left font-mono text-fg-muted",
+                                    "{context.text}"
+                                }
+                            }
+                        }
+                    }
                     Block::Assistant(text) => rsx! {
                         MarkdownText { key: "{index}", text }
                     },
@@ -157,6 +187,7 @@ pub fn AgentTranscript(
                         // A live or paused run can't be collapsed.
                         let collapsible = collapse_tool_calls && !live && !pending;
                         let open = !collapsible || open_runs.read().contains(&run.key);
+                        let diagrams = diagrams_in(&run.items);
                         rsx! {
                             RunGroup {
                                 key: "{run.key}",
@@ -166,6 +197,24 @@ pub fn AgentTranscript(
                                 open_runs,
                                 hotkeys: hotkeys.clone(),
                                 on_approve,
+                            }
+                            // Shown under the run even when it's collapsed:
+                            // the diagram is part of the answer.
+                            for (call_id, tables, caption) in diagrams {
+                                {
+                                    let keys: Vec<String> = crate::state::diagram::tables(&tables)
+                                        .map(|(key, _, _)| key)
+                                        .collect();
+                                    let open_caption = caption.clone();
+                                    rsx! {
+                                        MiniDiagram {
+                                            key: "diagram-{call_id.0}",
+                                            tables,
+                                            caption,
+                                            on_open: move |()| on_open_tables.call((keys.clone(), open_caption.clone())),
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -223,6 +272,15 @@ fn RunGroup(
                                     && name == ToolType::ExecuteStatement.name())
                                     .then(|| sql_of(&args).map(str::to_string))
                                     .flatten();
+                                let note = (status == ToolStatus::AwaitingApproval
+                                    && name == ToolType::ProposeNote.name())
+                                    .then(|| note_of(&args))
+                                    .flatten();
+                                if let Some((target, text)) = note {
+                                    rsx! {
+                                        NoteApproval { key: "{call_id.0}", call_id, target, text, on_approve }
+                                    }
+                                } else {
                                 match statement {
                                     Some(sql) => rsx! {
                                         StatementApproval {
@@ -237,6 +295,7 @@ fn RunGroup(
                                         ToolRow { key: "{call_id.0}", call_id, name, args, status, on_approve }
                                     },
                                 }
+                                }
                             }
                             ChatItem::Assistant(text) => rsx! {
                                 div { key: "{index}", class: "text-fg-muted",
@@ -246,6 +305,79 @@ fn RunGroup(
                             _ => rsx! {},
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// The diagrams `show_in_diagram` drew in a run (#214), in order.
+fn diagrams_in(items: &[ChatItem]) -> Vec<(ToolCallId, SchemaSnapshot, String)> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            ChatItem::Tool {
+                call_id,
+                status: ToolStatus::Done(output),
+                ..
+            } => match &output.ui {
+                Some(UiAction::ShowTables { tables, caption }) => {
+                    Some((call_id.clone(), tables.clone(), caption.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// Where a `propose_note` call would pin its note, and the note.
+fn note_of(args: &serde_json::Value) -> Option<(String, String)> {
+    let table = args.get("table")?.as_str()?;
+    let text = args.get("text")?.as_str()?;
+    let target = match args.get("column").and_then(serde_json::Value::as_str) {
+        Some(column) if !column.trim().is_empty() => format!("{table}.{column}"),
+        _ => table.to_string(),
+    };
+    Some((target, text.to_string()))
+}
+
+/// A note the agent wants to save, waiting for the user (#218).
+#[component]
+fn NoteApproval(
+    call_id: ToolCallId,
+    target: String,
+    text: String,
+    on_approve: EventHandler<(ToolCallId, bool)>,
+) -> Element {
+    let approve_id = call_id.clone();
+    let deny_id = call_id.clone();
+    rsx! {
+        div {
+            id: tool_row_id(&call_id),
+            class: "note-approval flex flex-col gap-2 rounded-[6px] border border-accent-border bg-surface p-3 text-xs",
+            p { class: "text-fg-muted",
+                "The agent wants to save a note on "
+                span { class: "font-mono text-accent", "{target}" }
+            }
+            p { class: "whitespace-pre-wrap text-fg", "{text}" }
+            p { class: "text-[11px] text-fg-faint", "Saved notes show on the diagram and are shared with the agent in later conversations." }
+            div { class: "flex gap-2",
+                Button {
+                    variant: ButtonVariant::Primary,
+                    button_type: "button",
+                    disabled: false,
+                    small: true,
+                    onclick: move |_| on_approve.call((approve_id.clone(), true)),
+                    "Save note"
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    button_type: "button",
+                    disabled: false,
+                    small: true,
+                    onclick: move |_| on_approve.call((deny_id.clone(), false)),
+                    "Discard"
                 }
             }
         }
@@ -551,5 +683,29 @@ mod tests {
             "Changes rows"
         );
         assert_eq!(kind_label(classify_sql("DROP TABLE users")), "Destructive");
+    }
+
+    #[test]
+    fn diagrams_come_from_finished_show_in_diagram_calls() {
+        let shown = ToolOutput::ok("shown", false).with_ui(UiAction::ShowTables {
+            tables: SchemaSnapshot::default(),
+            caption: "Orders".into(),
+        });
+        let tool = |id: &str, status: ToolStatus| ChatItem::Tool {
+            call_id: ToolCallId(id.into()),
+            name: ToolType::ShowInDiagram.name().into(),
+            args: json!({}),
+            status,
+        };
+        let items = vec![
+            tool("a", ToolStatus::Running),
+            tool("b", ToolStatus::Done(shown)),
+            tool("c", ToolStatus::Done(ToolOutput::error("nope"))),
+            ChatItem::Assistant("text".into()),
+        ];
+        let found = diagrams_in(&items);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, ToolCallId("b".into()));
+        assert_eq!(found[0].2, "Orders");
     }
 }

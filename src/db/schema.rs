@@ -12,6 +12,26 @@ pub struct TableInfo {
     pub name: String,
     pub columns: Vec<ColumnInfo>,
     pub approx_row_count: Option<i64>,
+    pub foreign_keys: Vec<ForeignKeyInfo>,
+}
+
+impl TableInfo {
+    pub fn is_foreign_key_column(&self, column: &str) -> bool {
+        self.foreign_keys
+            .iter()
+            .any(|key| key.columns.iter().any(|name| name == column))
+    }
+}
+
+/// `columns[i]` references `ref_columns[i]`; composite keys keep the
+/// constraint's own column order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForeignKeyInfo {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub ref_schema: String,
+    pub ref_table: String,
+    pub ref_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,13 +88,102 @@ WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
 ORDER BY c.table_schema, c.table_name, c.ordinal_position
 ";
 
+// Read from `pg_constraint` rather than `information_schema`: the latter's
+// `constraint_column_usage` only lists referenced columns the role owns, and
+// loses the pairing between FK and referenced columns for composite keys.
+// Static like `SCHEMA_QUERY` — nothing is spliced in.
+const FOREIGN_KEY_QUERY: &str = r"
+SELECT
+    con.conname AS constraint_name,
+    src_ns.nspname AS table_schema,
+    src.relname AS table_name,
+    src_att.attname AS column_name,
+    ref_ns.nspname AS ref_schema,
+    ref.relname AS ref_table,
+    ref_att.attname AS ref_column
+FROM pg_constraint con
+JOIN pg_class src ON src.oid = con.conrelid
+JOIN pg_namespace src_ns ON src_ns.oid = src.relnamespace
+JOIN pg_class ref ON ref.oid = con.confrelid
+JOIN pg_namespace ref_ns ON ref_ns.oid = ref.relnamespace
+CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(src_attnum, ref_attnum, position)
+JOIN pg_attribute src_att ON src_att.attrelid = con.conrelid AND src_att.attnum = k.src_attnum
+JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = k.ref_attnum
+WHERE con.contype = 'f'
+    AND src_ns.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY src_ns.nspname, src.relname, con.conname, k.position
+";
+
 /// Fetches every schema/table/column (with primary-key flags) the connected
-/// role can see. A failure here (e.g. the connection drops mid-query) fails
-/// the whole fetch; per-table privilege gaps don't, since Postgres already
-/// filters those out of `information_schema` rather than erroring.
+/// role can see, plus each table's foreign keys. A failure here (e.g. the
+/// connection drops mid-query) fails the whole fetch; per-table privilege
+/// gaps don't, since Postgres already filters those out of
+/// `information_schema` rather than erroring.
 pub async fn fetch_schema(pool: &PgPool) -> Result<SchemaSnapshot, sqlx::Error> {
     let rows = sqlx::query(SCHEMA_QUERY).fetch_all(pool).await?;
-    Ok(build_snapshot(&rows))
+    let mut snapshot = build_snapshot(&rows);
+    let key_rows = sqlx::query(FOREIGN_KEY_QUERY).fetch_all(pool).await?;
+    attach_foreign_keys(
+        &mut snapshot,
+        key_rows.iter().map(ForeignKeyRow::from_row).collect(),
+    );
+    Ok(snapshot)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ForeignKeyRow {
+    constraint: String,
+    schema: String,
+    table: String,
+    column: String,
+    ref_schema: String,
+    ref_table: String,
+    ref_column: String,
+}
+
+impl ForeignKeyRow {
+    fn from_row(row: &sqlx::postgres::PgRow) -> Self {
+        let get = |name: &str| row.try_get::<String, _>(name).unwrap_or_default();
+        Self {
+            constraint: get("constraint_name"),
+            schema: get("table_schema"),
+            table: get("table_name"),
+            column: get("column_name"),
+            ref_schema: get("ref_schema"),
+            ref_table: get("ref_table"),
+            ref_column: get("ref_column"),
+        }
+    }
+}
+
+/// Folds one row per FK column into one `ForeignKeyInfo` per constraint,
+/// relying on rows of a constraint arriving together and in key order (the
+/// query's ORDER BY). Keys on tables missing from the snapshot (the role
+/// can't see them) are dropped; keys *to* a hidden table are kept.
+fn attach_foreign_keys(snapshot: &mut SchemaSnapshot, rows: Vec<ForeignKeyRow>) {
+    for row in rows {
+        let Some(table) = snapshot
+            .schemas
+            .iter_mut()
+            .find(|schema| schema.name == row.schema)
+            .and_then(|schema| schema.tables.iter_mut().find(|t| t.name == row.table))
+        else {
+            continue;
+        };
+        match table.foreign_keys.last_mut() {
+            Some(key) if key.name == row.constraint => {
+                key.columns.push(row.column);
+                key.ref_columns.push(row.ref_column);
+            }
+            _ => table.foreign_keys.push(ForeignKeyInfo {
+                name: row.constraint,
+                columns: vec![row.column],
+                ref_schema: row.ref_schema,
+                ref_table: row.ref_table,
+                ref_columns: vec![row.ref_column],
+            }),
+        }
+    }
 }
 
 fn build_snapshot(rows: &[sqlx::postgres::PgRow]) -> SchemaSnapshot {
@@ -125,6 +234,7 @@ fn table_mut<'a>(schema: &'a mut SchemaInfo, name: &str) -> &'a mut TableInfo {
                 name: name.to_string(),
                 columns: Vec::new(),
                 approx_row_count: None,
+                foreign_keys: Vec::new(),
             });
             schema.tables.len() - 1
         });
@@ -150,8 +260,7 @@ mod tests {
         let first = schema_mut(&mut snapshot, "public");
         first.tables.push(TableInfo {
             name: "users".to_string(),
-            columns: vec![],
-            approx_row_count: None,
+            ..TableInfo::default()
         });
 
         let second = schema_mut(&mut snapshot, "public");
@@ -230,5 +339,158 @@ mod tests {
         assert!(SCHEMA_QUERY.contains("'information_schema'"));
         assert!(SCHEMA_QUERY.contains("pg_class"));
         assert!(SCHEMA_QUERY.contains("reltuples"));
+    }
+
+    fn table_snapshot(tables: &[(&str, &str)]) -> SchemaSnapshot {
+        let mut snapshot = SchemaSnapshot::default();
+        for (schema, table) in tables {
+            table_mut(schema_mut(&mut snapshot, schema), table);
+        }
+        snapshot
+    }
+
+    fn key_row(
+        constraint: &str,
+        (schema, table, column): (&str, &str, &str),
+        (ref_schema, ref_table, ref_column): (&str, &str, &str),
+    ) -> ForeignKeyRow {
+        ForeignKeyRow {
+            constraint: constraint.to_string(),
+            schema: schema.to_string(),
+            table: table.to_string(),
+            column: column.to_string(),
+            ref_schema: ref_schema.to_string(),
+            ref_table: ref_table.to_string(),
+            ref_column: ref_column.to_string(),
+        }
+    }
+
+    fn table<'a>(snapshot: &'a SchemaSnapshot, schema: &str, table: &str) -> &'a TableInfo {
+        snapshot
+            .schemas
+            .iter()
+            .find(|s| s.name == schema)
+            .and_then(|s| s.tables.iter().find(|t| t.name == table))
+            .unwrap()
+    }
+
+    #[test]
+    fn foreign_keys_attach_to_their_table() {
+        let mut snapshot = table_snapshot(&[("public", "customers"), ("public", "orders")]);
+        attach_foreign_keys(
+            &mut snapshot,
+            vec![key_row(
+                "orders_customer_id_fkey",
+                ("public", "orders", "customer_id"),
+                ("public", "customers", "id"),
+            )],
+        );
+
+        let orders = table(&snapshot, "public", "orders");
+        assert_eq!(
+            orders.foreign_keys,
+            vec![ForeignKeyInfo {
+                name: "orders_customer_id_fkey".to_string(),
+                columns: vec!["customer_id".to_string()],
+                ref_schema: "public".to_string(),
+                ref_table: "customers".to_string(),
+                ref_columns: vec!["id".to_string()],
+            }]
+        );
+        assert!(orders.is_foreign_key_column("customer_id"));
+        assert!(!orders.is_foreign_key_column("id"));
+        assert!(table(&snapshot, "public", "customers")
+            .foreign_keys
+            .is_empty());
+    }
+
+    #[test]
+    fn composite_foreign_key_rows_become_one_key_in_order() {
+        let mut snapshot = table_snapshot(&[("public", "lines"), ("public", "shipments")]);
+        attach_foreign_keys(
+            &mut snapshot,
+            vec![
+                key_row(
+                    "lines_shipment_fkey",
+                    ("public", "lines", "shipment_year"),
+                    ("public", "shipments", "year"),
+                ),
+                key_row(
+                    "lines_shipment_fkey",
+                    ("public", "lines", "shipment_no"),
+                    ("public", "shipments", "no"),
+                ),
+            ],
+        );
+
+        let keys = &table(&snapshot, "public", "lines").foreign_keys;
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].columns, ["shipment_year", "shipment_no"]);
+        assert_eq!(keys[0].ref_columns, ["year", "no"]);
+    }
+
+    #[test]
+    fn two_keys_on_one_table_stay_separate() {
+        let mut snapshot = table_snapshot(&[("public", "addresses"), ("public", "orders")]);
+        attach_foreign_keys(
+            &mut snapshot,
+            vec![
+                key_row(
+                    "orders_billing_fkey",
+                    ("public", "orders", "billing_address_id"),
+                    ("public", "addresses", "id"),
+                ),
+                key_row(
+                    "orders_shipping_fkey",
+                    ("public", "orders", "shipping_address_id"),
+                    ("public", "addresses", "id"),
+                ),
+            ],
+        );
+
+        assert_eq!(table(&snapshot, "public", "orders").foreign_keys.len(), 2);
+    }
+
+    #[test]
+    fn cross_schema_and_hidden_tables() {
+        let mut snapshot = table_snapshot(&[("public", "orders"), ("billing", "invoices")]);
+        attach_foreign_keys(
+            &mut snapshot,
+            vec![
+                key_row(
+                    "invoices_order_fkey",
+                    ("billing", "invoices", "order_id"),
+                    ("public", "orders", "id"),
+                ),
+                key_row(
+                    "secret_order_fkey",
+                    ("public", "secret", "order_id"),
+                    ("public", "orders", "id"),
+                ),
+                key_row(
+                    "orders_audit_fkey",
+                    ("public", "orders", "audit_id"),
+                    ("audit", "log", "id"),
+                ),
+            ],
+        );
+
+        let invoice_key = &table(&snapshot, "billing", "invoices").foreign_keys[0];
+        assert_eq!(invoice_key.ref_schema, "public");
+        // A key *from* a table the role can't see is dropped; one *to* such a
+        // table stays, since the referencing column is still visible.
+        assert_eq!(table(&snapshot, "public", "orders").foreign_keys.len(), 1);
+        assert_eq!(
+            table(&snapshot, "public", "orders").foreign_keys[0].ref_table,
+            "log"
+        );
+    }
+
+    #[test]
+    fn foreign_key_query_reads_constraints_in_key_order() {
+        assert!(FOREIGN_KEY_QUERY.contains("contype = 'f'"));
+        assert!(FOREIGN_KEY_QUERY.contains("WITH ORDINALITY"));
+        assert!(FOREIGN_KEY_QUERY.contains("'pg_catalog'"));
+        assert!(FOREIGN_KEY_QUERY.contains("k.position"));
     }
 }

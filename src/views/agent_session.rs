@@ -11,11 +11,13 @@ use std::time::Duration;
 use dioxus::prelude::*;
 
 use crate::agent::core::{AgentConfig, AgentError, KadeAgent, ModelSelection};
-use crate::agent::message::{AgentNotice, ToolCallId};
+use crate::agent::message::{AgentNotice, SelectionContext, ToolCallId};
 use crate::agent::tools::effect::PermissionMode;
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
+use crate::state::diagram::DomainGroup;
+use crate::state::notes::Note;
 use crate::state::ProjectStateManager;
 
 /// Settings a turn reads, captured when the message is sent.
@@ -27,6 +29,10 @@ pub struct TurnSettings {
     pub max_rows: usize,
     /// Settings > Agent: whether the agent's writes run without asking.
     pub allow_destructive_queries: bool,
+    /// The project's saved table and column notes.
+    pub notes: Vec<Note>,
+    /// The diagram's named groups of tables.
+    pub groups: Vec<DomainGroup>,
 }
 
 #[derive(Clone, Copy)]
@@ -92,12 +98,14 @@ impl AgentSession {
         })
     }
 
-    /// Sends `text` as a new user turn. Ignored while a turn is running.
+    /// Sends `text`, with any tables attached from the diagram, as a new
+    /// user turn. Ignored while a turn is running.
     pub fn send(
         mut self,
         projects: Signal<ProjectStateManager>,
         project_id: &str,
         text: String,
+        context: Option<SelectionContext>,
         settings: &TurnSettings,
     ) {
         if (self.running)() {
@@ -124,6 +132,8 @@ impl AgentSession {
         agent.refresh_api_key();
         agent.set_model(selection);
         agent.set_tool_limits(settings.query_timeout, settings.max_rows);
+        agent.set_notes(settings.notes.clone());
+        agent.set_groups(settings.groups.clone());
         agent.set_permission_mode(if settings.allow_destructive_queries {
             PermissionMode::AllowWrites
         } else {
@@ -131,11 +141,14 @@ impl AgentSession {
         });
 
         self.items.write().push(ChatItem::User(text.clone()));
+        if let Some(context) = context.clone() {
+            self.items.write().push(ChatItem::Context(context));
+        }
         self.start(&agent);
         spawn(async move {
             let mut items = self.items;
             let result = agent
-                .send(text, |event| {
+                .send(text, context, |event| {
                     items.with_mut(|items| transcript::apply_event(items, event));
                 })
                 .await;
