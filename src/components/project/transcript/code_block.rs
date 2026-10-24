@@ -4,7 +4,8 @@
 
 use dioxus::prelude::*;
 
-use crate::sql::highlight::{highlighted_spans, DEFAULT_SYNTAX_CLASS};
+use crate::components::syntax::syntax_class;
+use crate::sql::highlight::{highlighted_spans, Syntax};
 
 #[component]
 pub fn CodeBlock(code: String, sql: bool) -> Element {
@@ -13,7 +14,7 @@ pub fn CodeBlock(code: String, sql: bool) -> Element {
     let spans = if sql {
         highlighted_spans(code)
     } else {
-        vec![(code.to_string(), DEFAULT_SYNTAX_CLASS)]
+        vec![(code.to_string(), Syntax::Plain)]
     };
     rsx! {
         div { class: "flex gap-3 overflow-x-auto rounded-lg border border-border bg-bg p-3 font-mono text-xs leading-[1.7]",
@@ -23,8 +24,8 @@ pub fn CodeBlock(code: String, sql: bool) -> Element {
                 }
             }
             pre { class: "m-0 flex-1 whitespace-pre font-mono",
-                for (text, class) in spans {
-                    span { class, "{text}" }
+                for (text, syntax) in spans {
+                    span { class: syntax_class(syntax), "{text}" }
                 }
             }
         }

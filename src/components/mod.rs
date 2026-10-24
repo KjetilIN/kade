@@ -32,6 +32,7 @@ pub use icons::{
 };
 
 pub mod js;
+pub mod syntax;
 
 mod ui;
 pub use ui::{

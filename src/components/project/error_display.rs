@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::components::syntax::syntax_class;
 use crate::components::{Button, ButtonVariant, IconCheck, IconErrorCircle};
 use crate::db::query_error::ClassifiedQueryError;
 use crate::sql::highlight::{apply_error_marker, highlighted_spans};
@@ -13,7 +14,9 @@ pub fn QueryErrorDisplay(error: ClassifiedQueryError, on_rerun: EventHandler<Str
     let segments = apply_error_marker(
         highlighted_spans(&error.statement_text),
         error.position_span,
-    );
+    )
+    .into_iter()
+    .map(|(text, syntax, is_error)| (text, syntax_class(syntax), is_error));
     let has_position = error.position_span.is_some();
 
     rsx! {

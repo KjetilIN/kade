@@ -13,6 +13,7 @@ use crate::agent::message::NoticeTier;
 use crate::agent::models::ModelRef;
 use crate::agent::transcript::TurnState;
 use crate::agent::{missing_key_message, KadeAgentProvider};
+use crate::components::syntax::syntax_class;
 use crate::components::use_toast;
 use crate::contexts::{use_on_trigger, ModelPickerRequest};
 use crate::db::schema::SchemaSnapshot;
@@ -345,8 +346,14 @@ pub fn InputSection(
     // Unmarked (plain) spans feed the minimized pill, which doesn't surface
     // parse-error markers; the expanded editor's overlay uses the marked
     // version derived from the same spans below.
-    let segments = highlighted_spans(&input_value());
-    let marked_segments = apply_error_marker(segments.clone(), marker_span);
+    let syntax_spans = highlighted_spans(&input_value());
+    let segments = syntax_spans
+        .clone()
+        .into_iter()
+        .map(|(text, syntax)| (text, syntax_class(syntax)));
+    let marked_segments = apply_error_marker(syntax_spans, marker_span)
+        .into_iter()
+        .map(|(text, syntax, is_error)| (text, syntax_class(syntax), is_error));
     let gutter_offset = format!("transform: translateY(-{}px);", scroll_top());
     let has_text = !input_value().trim().is_empty();
     let editor_style = settings.read().editor_style();
@@ -526,7 +533,7 @@ pub fn InputSection(
                                             button {
                                                 r#type: "button",
                                                 class: {
-                                                    let syntax_class = autocomplete::suggestion_class(&suggestion);
+                                                    let syntax_class = syntax_class(autocomplete::suggestion_syntax(&suggestion));
                                                     let background = if idx == selected_suggestion() % suggestions.len() {
                                                         "bg-accent/12"
                                                     } else {
