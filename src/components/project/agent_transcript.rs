@@ -8,11 +8,14 @@ use std::collections::HashSet;
 use dioxus::prelude::*;
 
 use crate::agent::message::{NoticeAction, ToolCallId};
+use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{blocks, pending_step, sql_of, Block, ChatItem, Run, ToolStatus};
 use crate::components::project::code_block::CodeBlock;
 use crate::components::project::markdown::MarkdownText;
 use crate::components::project::notice_banner::NoticeBanner;
 use crate::components::{Button, ButtonVariant, IconCheck, IconChevron, IconX, Spinner};
+use crate::sql::classify::{affected_tables, classify_sql, StatementKind};
+use crate::state::{HotkeyBindings, HotkeyCommand};
 
 /// Within this many pixels of the bottom, the transcript keeps following
 /// new content.
@@ -109,6 +112,8 @@ pub fn AgentTranscript(
     open_runs: Signal<HashSet<String>>,
     /// Fold a finished turn's tool calls into one "N steps" line.
     collapse_tool_calls: bool,
+    /// For the approve/reject shortcut labels.
+    hotkeys: HotkeyBindings,
     on_approve: EventHandler<(ToolCallId, bool)>,
     on_notice_action: EventHandler<NoticeAction>,
 ) -> Element {
@@ -159,6 +164,7 @@ pub fn AgentTranscript(
                                 open,
                                 collapsible,
                                 open_runs,
+                                hotkeys: hotkeys.clone(),
                                 on_approve,
                             }
                         }
@@ -184,6 +190,7 @@ fn RunGroup(
     open: bool,
     collapsible: bool,
     open_runs: Signal<HashSet<String>>,
+    hotkeys: HotkeyBindings,
     on_approve: EventHandler<(ToolCallId, bool)>,
 ) -> Element {
     let summary = run_summary(&run);
@@ -211,9 +218,26 @@ fn RunGroup(
                 div { class: if collapsible { "ml-2 flex flex-col gap-1 border-l border-border pl-3" } else { "flex flex-col gap-1" },
                     for (index , item) in run.items.into_iter().enumerate() {
                         match item {
-                            ChatItem::Tool { call_id, name, args, status } => rsx! {
-                                ToolRow { key: "{call_id.0}", call_id, name, args, status, on_approve }
-                            },
+                            ChatItem::Tool { call_id, name, args, status } => {
+                                let statement = (status == ToolStatus::AwaitingApproval
+                                    && name == ToolType::ExecuteStatement.name())
+                                    .then(|| sql_of(&args).map(str::to_string))
+                                    .flatten();
+                                match statement {
+                                    Some(sql) => rsx! {
+                                        StatementApproval {
+                                            key: "{call_id.0}",
+                                            call_id,
+                                            sql,
+                                            hotkeys: hotkeys.clone(),
+                                            on_approve,
+                                        }
+                                    },
+                                    None => rsx! {
+                                        ToolRow { key: "{call_id.0}", call_id, name, args, status, on_approve }
+                                    },
+                                }
+                            }
                             ChatItem::Assistant(text) => rsx! {
                                 div { key: "{index}", class: "text-fg-muted",
                                     MarkdownText { text }
@@ -319,6 +343,90 @@ fn ToolRow(
     }
 }
 
+/// The check before the agent runs a statement that may write (#128),
+/// shown in place of its tool row: the exact SQL and the tables it targets.
+/// The approve/reject shortcuts (⌘Y / ⌘N by default) are handled by the
+/// project page, so they work wherever focus is.
+#[component]
+fn StatementApproval(
+    call_id: ToolCallId,
+    sql: String,
+    hotkeys: HotkeyBindings,
+    on_approve: EventHandler<(ToolCallId, bool)>,
+) -> Element {
+    let tables = tables_label(&affected_tables(&sql));
+    let kind = kind_label(classify_sql(&sql));
+    let shortcut = |command| {
+        HotkeyBindings::display_binding(hotkeys.binding(command), cfg!(target_os = "macos"))
+    };
+    let approve_shortcut = shortcut(HotkeyCommand::ApproveAgentStatement);
+    let reject_shortcut = shortcut(HotkeyCommand::RejectAgentStatement);
+    let approve_id = call_id.clone();
+    let reject_id = call_id.clone();
+
+    rsx! {
+        div {
+            id: tool_row_id(&call_id),
+            role: "group",
+            aria_label: "Run this statement?",
+            class: "flex flex-col gap-3 rounded-[6px] border border-error-border bg-error/5 p-3",
+            div { class: "flex items-center gap-2 font-mono text-xs text-fg-muted",
+                {status_icon(&ToolStatus::AwaitingApproval)}
+                span { class: "font-sans text-[13px] font-medium text-fg", "Run this statement?" }
+            }
+            p { class: "text-[12px] text-fg-muted",
+                "The agent wants to run this statement against the connected database. It runs only if you approve it."
+            }
+            div { class: "flex flex-wrap items-center gap-2 text-xs",
+                span { class: "text-fg-muted", "Affects:" }
+                span { id: "agent-statement-tables", class: "font-medium text-fg", "{tables}" }
+                span { class: "rounded-full border border-error-border px-1.5 py-px text-[11px] text-error",
+                    "{kind}"
+                }
+            }
+            div { id: "agent-statement-sql", class: "max-h-64 overflow-y-auto text-xs",
+                CodeBlock { code: sql, sql: true }
+            }
+            div { class: "flex justify-end gap-2",
+                button {
+                    id: "reject-agent-statement",
+                    r#type: "button",
+                    class: "flex items-center gap-2 rounded-[6px] border border-border px-3 py-1.5 text-sm text-fg transition hover:bg-bg",
+                    onclick: move |_| on_approve.call((reject_id.clone(), false)),
+                    "Reject"
+                    kbd { class: "font-mono text-[11px] text-fg-faint", "{reject_shortcut}" }
+                }
+                button {
+                    id: "approve-agent-statement",
+                    r#type: "button",
+                    class: "flex items-center gap-2 rounded-[6px] border border-error-border bg-error/10 px-3 py-1.5 text-sm text-error transition hover:bg-error/20",
+                    onclick: move |_| on_approve.call((approve_id.clone(), true)),
+                    "Run statement"
+                    kbd { class: "font-mono text-[11px] opacity-70", "{approve_shortcut}" }
+                }
+            }
+        }
+    }
+}
+
+/// The targeted tables, or a plain "unknown" when they couldn't be read —
+/// never an empty line that could pass for "nothing".
+fn tables_label(tables: &[String]) -> String {
+    if tables.is_empty() {
+        "unknown table".to_string()
+    } else {
+        tables.join(", ")
+    }
+}
+
+const fn kind_label(kind: StatementKind) -> &'static str {
+    match kind {
+        StatementKind::ReadOnly => "Read",
+        StatementKind::Mutating => "Changes rows",
+        StatementKind::Destructive => "Destructive",
+    }
+}
+
 fn status_icon(status: &ToolStatus) -> Element {
     match status {
         ToolStatus::Running => rsx! {
@@ -417,5 +525,31 @@ mod tests {
     #[test]
     fn row_ids_are_derived_from_the_call_id() {
         assert_eq!(tool_row_id(&ToolCallId("toolu_1".into())), "tool-toolu_1");
+    }
+
+    #[test]
+    fn tables_are_listed_in_order() {
+        assert_eq!(
+            tables_label(&["a".to_string(), "app.b".to_string()]),
+            "a, app.b"
+        );
+    }
+
+    #[test]
+    fn unreadable_targets_say_unknown() {
+        assert_eq!(tables_label(&[]), "unknown table");
+        assert_eq!(
+            tables_label(&affected_tables("DROP INDEX users_idx")),
+            "unknown table"
+        );
+    }
+
+    #[test]
+    fn the_badge_follows_the_classifier() {
+        assert_eq!(
+            kind_label(classify_sql("DELETE FROM users")),
+            "Changes rows"
+        );
+        assert_eq!(kind_label(classify_sql("DROP TABLE users")), "Destructive");
     }
 }

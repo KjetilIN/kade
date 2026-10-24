@@ -298,7 +298,7 @@ fn AppLayout() -> Element {
                             *sequence = sequence.wrapping_add(1);
                         });
                     }
-                    // Handled by the approval dialog itself.
+                    // Handled by the project page while a statement waits.
                     HotkeyCommand::ApproveAgentStatement
                     | HotkeyCommand::RejectAgentStatement => {}
                 }

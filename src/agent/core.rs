@@ -29,7 +29,10 @@ const DEFAULT_SYSTEM_PROMPT: &str = "You are Kade's database assistant, connecte
 user's Postgres database. Use read_schema to see which tables exist, read_table_columns to \
 learn a table's columns before querying it, and select_query to answer questions with real \
 data. Prefer small, targeted queries (LIMIT, \
-aggregates). When you show SQL to the user, make it correct for Postgres. Be concise.";
+aggregates). When you show SQL to the user, make it correct for Postgres. Be concise. \
+Don't narrate your steps or announce which tool you're about to call: call tools without \
+commentary, and only write text for the final answer or when you need to ask the user \
+something.";
 
 /// Appended to the system prompt in read-only mode.
 const READ_ONLY_PROMPT: &str = "You can't change the database. When the user asks for a \

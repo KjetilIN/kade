@@ -60,7 +60,8 @@ impl AgentSession {
     }
 
     /// The first `execute_statement` call waiting for approval, with its
-    /// SQL, while no turn is running — what the confirmation dialog shows.
+    /// SQL, while no turn is running — what the approval card in the chat
+    /// shows and the approve/reject shortcuts answer.
     pub fn pending_statement(self) -> Option<(ToolCallId, String)> {
         if (self.running)() {
             return None;

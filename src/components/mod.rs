@@ -6,9 +6,9 @@ pub use nav::Nav;
 
 mod project;
 pub use project::{
-    follow_agent_transcript, tool_row_id, AgentLock, ConfirmAgentStatementDialog,
-    ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission, OutputCanvas, OutputView,
-    QueryOutput, QueryStats, SchemaBrowser, SchemaBrowserOpen,
+    follow_agent_transcript, tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel,
+    InputSection, InputSubmission, OutputCanvas, OutputView, QueryOutput, QueryStats,
+    SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;

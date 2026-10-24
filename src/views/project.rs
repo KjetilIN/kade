@@ -5,17 +5,19 @@ use dioxus::prelude::*;
 use super::agent_session::{use_agent_session, TurnSettings};
 use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::core::{ApiKeySource, KadeAgentProvider, ModelSelection};
-use crate::agent::message::NoticeAction;
+use crate::agent::message::{NoticeAction, ToolCallId};
 use crate::components::{
-    follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmAgentStatementDialog,
-    ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav,
-    OpenSettingsRequest, OutputCanvas, OutputView, ProviderKeyStatus, QueryOutput, QueryStats,
-    SchemaBrowser, SettingsTarget, SettingsTargetRequest,
+    follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog,
+    DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
+    OutputCanvas, OutputView, ProviderKeyStatus, QueryOutput, QueryStats, SchemaBrowser,
+    SettingsTarget, SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
 use crate::sql::statements::{split_statements, statements_needing_confirmation};
-use crate::state::{ProjectStateManager, SettingsState};
+use crate::state::{
+    HotkeyBindings, HotkeyCommand, HotkeyScope, ProjectStateManager, SettingsState,
+};
 use crate::Route;
 
 /// Bundles the two settings-derived values `handle_input`/`execute_statements`
@@ -216,6 +218,16 @@ pub fn ProjectPage(id: String) -> Element {
             });
         }
     };
+    // A statement waiting for approval is answered in the chat, so bring
+    // the Agent tab up once for each new one (#128).
+    let mut shown_statement = use_signal(|| None::<ToolCallId>);
+    use_effect(move || {
+        let pending = agent.pending_statement().map(|(call_id, _)| call_id);
+        if pending.is_some() && pending != *shown_statement.peek() {
+            show_approval();
+        }
+        shown_statement.set(pending);
+    });
     let agent_state = agent.turn_state();
     // Only the selected model's provider needs a key.
     let missing_key = ModelSelection::for_model_id(&settings.read().selected_model)
@@ -314,23 +326,37 @@ pub fn ProjectPage(id: String) -> Element {
                     }
                 }
             }
-            if let Some((call_id, sql)) = agent.pending_statement() {
-                {
-                    let reject_id = call_id.clone();
-                    rsx! {
-                        ConfirmAgentStatementDialog {
-                            key: "{call_id.0}",
-                            sql,
-                            hotkeys: settings.read().hotkeys.clone(),
-                            on_approve: move |()| agent.approve(call_id.clone(), true),
-                            on_reject: move |()| agent.approve(reject_id.clone(), false),
-                        }
-                    }
-                }
-            }
             div {
                 class: "flex min-h-screen w-full flex-col overflow-hidden bg-bg text-fg",
                 style: "height: 100vh;",
+                // The approve/reject shortcuts for a statement waiting in the
+                // chat. Keys bubble here before the app-wide dispatcher, so
+                // ⌘N rejects while one is waiting instead of opening a new
+                // project.
+                onkeydown: move |event| {
+                    let Some((call_id, _)) = agent.pending_statement() else {
+                        return;
+                    };
+                    let Some(key) = HotkeyBindings::event_key(event.key()) else {
+                        return;
+                    };
+                    let modifiers = event.modifiers();
+                    let command = settings.read().hotkeys.command_for_key(
+                        HotkeyScope::AgentApproval,
+                        &key,
+                        modifiers.meta() || modifiers.ctrl(),
+                        modifiers.shift(),
+                        modifiers.alt(),
+                    );
+                    let approved = match command {
+                        Some(HotkeyCommand::ApproveAgentStatement) => true,
+                        Some(HotkeyCommand::RejectAgentStatement) => false,
+                        _ => return,
+                    };
+                    event.stop_propagation();
+                    event.prevent_default();
+                    agent.approve(call_id, approved);
+                },
                 Nav {
                     project_id: id,
                     project_name: name,
@@ -357,6 +383,7 @@ pub fn ProjectPage(id: String) -> Element {
                         agent_unseen: (agent.unseen)(),
                         agent_open_runs: agent.open_runs,
                         agent_collapse_tool_calls: settings.read().collapse_tool_calls,
+                        agent_hotkeys: settings.read().hotkeys.clone(),
                         on_agent_approve: move |(call_id, approved)| agent.approve(call_id, approved),
                         on_agent_notice_action: move |action| match action {
                             NoticeAction::OpenProviderSettings(provider) => {
