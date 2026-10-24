@@ -55,6 +55,7 @@ impl Page {
         match self {
             Self::ProviderAnthropic => Some(KadeAgentProvider::Anthropic),
             Self::ProviderOpenCodeGo => Some(KadeAgentProvider::OpenCodeGo),
+            Self::ProviderOpenAi => Some(KadeAgentProvider::OpenAi),
             _ => None,
         }
     }
@@ -63,6 +64,7 @@ impl Page {
         match provider {
             KadeAgentProvider::Anthropic => Self::ProviderAnthropic,
             KadeAgentProvider::OpenCodeGo => Self::ProviderOpenCodeGo,
+            KadeAgentProvider::OpenAi => Self::ProviderOpenAi,
         }
     }
 }
@@ -127,5 +129,17 @@ pub(super) const fn row_class(selected: bool) -> &'static str {
         "flex w-full items-center gap-2.5 rounded-[6px] bg-accent/12 px-2.5 py-1.5 text-left text-[13px] text-fg"
     } else {
         "flex w-full items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left text-[13px] text-fg-muted transition hover:bg-fg/5"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_provider_has_a_page_that_maps_back_to_it() {
+        for provider in KadeAgentProvider::ALL {
+            assert_eq!(Page::for_provider(provider).provider(), Some(provider));
+        }
     }
 }

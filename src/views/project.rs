@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 
 use super::agent_session::{use_agent_session, TurnSettings};
+use super::ModelLists;
 use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::core::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::agent::message::{NoticeAction, ToolCallId};
@@ -176,6 +177,7 @@ async fn run_statements(
 pub fn ProjectPage(id: String) -> Element {
     let mut projects = use_context::<Signal<ProjectStateManager>>();
     let settings = use_context::<Signal<SettingsState>>();
+    let model_lists = use_context::<ModelLists>();
     let mut toast = use_toast();
     let navigator = use_navigator();
     let mut confirming_delete = use_signal(|| false);
@@ -230,9 +232,9 @@ pub fn ProjectPage(id: String) -> Element {
     });
     let agent_state = agent.turn_state();
     // Only the selected model's provider needs a key.
-    let missing_key = ModelSelection::for_model_id(&settings.read().selected_model)
-        .map(|selection| selection.provider)
-        .filter(|provider| provider_keys().get(*provider) == ApiKeySource::Missing);
+    let selected_provider = settings.read().selected().provider;
+    let missing_key = (provider_keys().get(selected_provider) == ApiKeySource::Missing)
+        .then_some(selected_provider);
     let agent_lock = AgentLock::new(&agent_state, missing_key);
 
     use_effect(move || {
@@ -436,7 +438,10 @@ pub fn ProjectPage(id: String) -> Element {
                                     &project_id_for_input,
                                     input.value,
                                     &TurnSettings {
-                                        model_id: settings.selected_model.clone(),
+                                        model: ModelSelection::resolve(
+                                            &settings.selected(),
+                                            &model_lists.0.read(),
+                                        ),
                                         query_timeout: settings.query_timeout(),
                                         max_rows: settings.default_row_limit as usize,
                                         allow_destructive_queries: settings

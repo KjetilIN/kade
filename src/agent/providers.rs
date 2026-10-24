@@ -1,16 +1,21 @@
-//! Provider/model catalog the model picker renders against. A provider
-//! Kade doesn't `support` yet is listed but none of its models can ever be
-//! selected; a supported one's models are only offered once it has an API
-//! key (the picker decides that, see `selectable_ids`). Each model records which wire format its provider serves it
-//! over, since OpenCode Go mixes OpenAI- and Anthropic-shaped endpoints.
+//! The curated provider/model catalog: the fallback model list when a
+//! provider's live one isn't available, and the source of descriptions for
+//! it (see `models.rs`). Each model records which wire format its provider
+//! serves it over, since OpenCode Go mixes OpenAI- and Anthropic-shaped
+//! endpoints and OpenAI's own models go over its Responses API.
+
+use crate::agent::core::KadeAgentProvider;
 
 /// The API shape a model is called through.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ModelWire {
     /// Anthropic's Messages API (`/v1/messages`).
     Anthropic,
     /// OpenAI's Chat Completions API (`/chat/completions`).
     OpenAiChat,
+    /// OpenAI's Responses API (`/responses`). OpenAI's reasoning models only
+    /// take tools over this one.
+    OpenAiResponses,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +40,14 @@ const fn chat(id: &'static str, description: &'static str) -> CatalogModel {
         id,
         description,
         wire: ModelWire::OpenAiChat,
+    }
+}
+
+const fn responses(id: &'static str, description: &'static str) -> CatalogModel {
+    CatalogModel {
+        id,
+        description,
+        wire: ModelWire::OpenAiResponses,
     }
 }
 
@@ -83,10 +96,26 @@ pub const PROVIDERS: &[CatalogProvider] = &[
     },
     CatalogProvider {
         name: "OpenAI",
-        supported: false,
-        models: &[],
+        supported: true,
+        models: &[
+            responses(
+                "gpt-6.1-sol",
+                "Most capable — slower, best for hard schemas",
+            ),
+            responses("gpt-6-sol", "Balanced — fast enough for most queries"),
+            responses("gpt-6-luna", "Fastest — simple lookups and quick questions"),
+        ],
     },
 ];
+
+/// `provider`'s curated models: the fallback list and the source of
+/// descriptions for its live one.
+pub fn curated_models(provider: KadeAgentProvider) -> &'static [CatalogModel] {
+    PROVIDERS
+        .iter()
+        .find(|entry| entry.name == provider.display_name())
+        .map_or(&[], |entry| entry.models)
+}
 
 /// The catalog entry for a selectable model id.
 pub fn find_model(id: &str) -> Option<(&'static CatalogProvider, &'static CatalogModel)> {
@@ -102,78 +131,18 @@ pub fn find_model(id: &str) -> Option<(&'static CatalogProvider, &'static Catalo
         })
 }
 
-/// Whether `id` belongs to a supported provider — the only models that
-/// may ever be selected (whether its key is set up is checked separately).
-pub fn is_selectable(id: &str) -> bool {
-    find_model(id).is_some()
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct ProviderMatches {
-    pub provider: &'static CatalogProvider,
-    pub models: Vec<&'static CatalogModel>,
-}
-
-/// Providers (and their models) matching `query`, case-insensitively: a
-/// provider whose name matches keeps all its models, otherwise only models
-/// whose id matches are kept. An empty query matches everything.
-pub fn filter_providers(query: &str) -> Vec<ProviderMatches> {
-    let query = query.trim().to_lowercase();
-    PROVIDERS
-        .iter()
-        .filter_map(|provider| {
-            let name_matches = provider.name.to_lowercase().contains(&query);
-            let models: Vec<_> = provider
-                .models
-                .iter()
-                .filter(|model| name_matches || model.id.to_lowercase().contains(&query))
-                .collect();
-            (name_matches || !models.is_empty()).then_some(ProviderMatches { provider, models })
-        })
-        .collect()
-}
-
-/// The ids keyboard navigation moves through, in display order — only
-/// models of providers that are `ready` (supported, with an API key).
-pub fn selectable_ids(
-    matches: &[ProviderMatches],
-    ready: impl Fn(&CatalogProvider) -> bool,
-) -> Vec<&'static str> {
-    matches
-        .iter()
-        .filter(|group| ready(group.provider))
-        .flat_map(|group| group.models.iter().map(|model| model.id))
-        .collect()
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
     #[test]
-    fn default_model_is_selectable() {
-        assert!(is_selectable(DEFAULT_MODEL_ID));
-    }
-
-    #[test]
-    fn unknown_and_unsupported_ids_are_not_selectable() {
-        assert!(!is_selectable("gpt-5"));
-        assert!(!is_selectable("OpenAI"));
-        assert!(!is_selectable(""));
-    }
-
-    #[test]
-    fn empty_query_lists_every_provider() {
-        let matches = filter_providers("");
-        assert_eq!(matches.len(), PROVIDERS.len());
-        let ids = selectable_ids(&matches, |provider| provider.supported);
-        assert_eq!(
-            ids[..3],
-            ["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"]
-        );
-        assert!(ids.contains(&"kimi-k3"));
-        assert!(ids.contains(&"minimax-m3"));
+    fn openai_models_are_selectable_over_responses() {
+        for id in ["gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"] {
+            let (provider, model) = find_model(id).unwrap();
+            assert_eq!(provider.name, "OpenAI");
+            assert_eq!(model.wire, ModelWire::OpenAiResponses);
+        }
     }
 
     #[test]
@@ -186,53 +155,12 @@ mod tests {
     }
 
     #[test]
-    fn provider_name_query_keeps_all_its_models() {
-        let matches = filter_providers("opencode");
-        assert_eq!(matches.len(), 1);
-        assert_eq!(matches[0].models.len(), matches[0].provider.models.len());
-    }
-
-    #[test]
-    fn model_ids_are_unique_across_providers() {
-        let mut ids: Vec<_> = PROVIDERS
+    fn every_provider_has_curated_models_and_the_default_is_one() {
+        for provider in KadeAgentProvider::ALL {
+            assert!(!curated_models(provider).is_empty(), "{provider:?}");
+        }
+        assert!(curated_models(KadeAgentProvider::Anthropic)
             .iter()
-            .flat_map(|provider| provider.models)
-            .map(|model| model.id)
-            .collect();
-        let total = ids.len();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), total);
-    }
-
-    #[test]
-    fn query_filters_by_model_id_case_insensitively() {
-        let matches = filter_providers("OPUS");
-        assert_eq!(matches.len(), 1);
-        assert_eq!(
-            selectable_ids(&matches, |provider| provider.supported),
-            ["claude-opus-4-5"]
-        );
-    }
-
-    #[test]
-    fn unsupported_provider_is_listed_but_never_navigable() {
-        let matches = filter_providers("openai");
-        assert_eq!(matches.len(), 1);
-        assert!(!matches[0].provider.supported);
-        assert!(selectable_ids(&matches, |provider| provider.supported).is_empty());
-    }
-
-    #[test]
-    fn providers_that_arent_ready_are_skipped() {
-        let matches = filter_providers("");
-        let ids = selectable_ids(&matches, |provider| provider.name == "OpenCode Go");
-        assert!(ids.contains(&"kimi-k3"));
-        assert!(!ids.contains(&"claude-opus-4-5"));
-    }
-
-    #[test]
-    fn no_match_returns_nothing() {
-        assert!(filter_providers("zzz").is_empty());
+            .any(|model| model.id == DEFAULT_MODEL_ID));
     }
 }

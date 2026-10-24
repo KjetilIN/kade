@@ -23,10 +23,7 @@ enum Feedback {
 
 /// Prefix for this page's element ids (`{slug}-api-key`, …).
 pub(super) const fn slug(provider: KadeAgentProvider) -> &'static str {
-    match provider {
-        KadeAgentProvider::Anthropic => "anthropic",
-        KadeAgentProvider::OpenCodeGo => "opencode-go",
-    }
+    provider.slug()
 }
 
 /// Where to get a key, shown under the field.
@@ -37,6 +34,9 @@ const fn key_hint(provider: KadeAgentProvider) -> &'static str {
         }
         KadeAgentProvider::OpenCodeGo => {
             "Subscribe to OpenCode Go at opencode.ai and copy the key from its console. It's stored in your system keychain, not in Kade's settings file."
+        }
+        KadeAgentProvider::OpenAi => {
+            "Create a key at platform.openai.com. It's stored in your system keychain, not in Kade's settings file."
         }
     }
 }
@@ -264,6 +264,20 @@ mod tests {
             status_text(KadeAgentProvider::OpenCodeGo, ApiKeySource::Environment)
                 .contains("OPENCODE_API_KEY")
         );
+        assert!(
+            status_text(KadeAgentProvider::OpenAi, ApiKeySource::Environment)
+                .contains("OPENAI_API_KEY")
+        );
+    }
+
+    #[test]
+    fn every_provider_has_its_own_slug_and_hint() {
+        assert_eq!(slug(KadeAgentProvider::OpenAi), "openai");
+        assert!(key_hint(KadeAgentProvider::OpenAi).contains("platform.openai.com"));
+        let slugs = KadeAgentProvider::ALL.map(slug);
+        for (index, slug) in slugs.iter().enumerate() {
+            assert!(!slugs[index + 1..].contains(slug), "duplicate slug {slug}");
+        }
     }
 
     #[test]
@@ -287,6 +301,10 @@ mod tests {
         assert_eq!(
             placeholder(KadeAgentProvider::OpenCodeGo, ApiKeySource::Missing),
             "Paste your OpenCode Go API key"
+        );
+        assert_eq!(
+            placeholder(KadeAgentProvider::OpenAi, ApiKeySource::Missing),
+            "Paste your OpenAI API key"
         );
         assert_eq!(
             placeholder(KadeAgentProvider::OpenCodeGo, ApiKeySource::Keychain),

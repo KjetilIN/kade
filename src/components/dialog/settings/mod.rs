@@ -272,6 +272,8 @@ fn SettingsPanel(
                         ProviderKeyPage { provider: KadeAgentProvider::Anthropic, key_sources: provider_keys }
                     } else if page == Page::ProviderOpenCodeGo {
                         ProviderKeyPage { provider: KadeAgentProvider::OpenCodeGo, key_sources: provider_keys }
+                    } else if page == Page::ProviderOpenAi {
+                        ProviderKeyPage { provider: KadeAgentProvider::OpenAi, key_sources: provider_keys }
                     } else {
                         p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
                     }
@@ -306,6 +308,7 @@ fn SettingsPanel(
                         // edited here — keep whatever's current rather than
                         // the possibly stale copy in `draft`.
                         next.selected_model.clone_from(&saved.read().selected_model);
+                        next.selected_provider.clone_from(&saved.read().selected_provider);
                         if let Err(error) = next.save() {
                             save_error.set(Some(format!("Could not save settings: {error}")));
                             return;

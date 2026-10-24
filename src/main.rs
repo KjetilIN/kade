@@ -22,7 +22,7 @@ use components::{
 };
 use menu::{build_menu, use_menu_events};
 use state::{HotkeyBindings, HotkeyCommand, HotkeyScope, ProjectStateManager, SettingsState};
-use views::{Home, ProjectPage};
+use views::{use_model_lists_provider, Home, ProjectPage};
 
 mod agent;
 mod components;
@@ -137,6 +137,7 @@ fn App() -> Element {
     let show_generation = use_context_provider(|| SettingsShowGeneration(Signal::new(0_u64)));
     let provider_keys =
         use_context_provider(|| ProviderKeyStatus(Signal::new(ProviderKeySources::load())));
+    use_model_lists_provider(provider_keys.0);
     let settings_target = use_context_provider(|| SettingsTargetRequest(Signal::new(None)));
     use_context_provider(|| OpenSettingsRequest(Signal::new(0_u64)));
 
