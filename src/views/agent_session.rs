@@ -12,7 +12,9 @@ use dioxus::prelude::*;
 
 use crate::agent::core::{AgentConfig, AgentError, KadeAgent, ModelSelection};
 use crate::agent::message::{AgentNotice, ToolCallId};
+use crate::agent::tools::effect::PermissionMode;
 use crate::agent::tools::executor::ToolExecutor;
+use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
 use crate::state::ProjectStateManager;
 
@@ -23,6 +25,8 @@ pub struct TurnSettings {
     pub model: ModelSelection,
     pub query_timeout: Duration,
     pub max_rows: usize,
+    /// Settings > Agent: whether the agent's writes run without asking.
+    pub allow_destructive_queries: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +58,26 @@ pub fn use_agent_session() -> AgentSession {
 impl AgentSession {
     pub fn turn_state(self) -> TurnState {
         transcript::turn_state(&self.items.read(), (self.running)())
+    }
+
+    /// The first `execute_statement` call waiting for approval, with its
+    /// SQL, while no turn is running — what the approval card in the chat
+    /// shows and the approve/reject shortcuts answer.
+    pub fn pending_statement(self) -> Option<(ToolCallId, String)> {
+        if (self.running)() {
+            return None;
+        }
+        self.items.read().iter().find_map(|item| match item {
+            ChatItem::Tool {
+                call_id,
+                name,
+                args,
+                status: ToolStatus::AwaitingApproval,
+            } if name == ToolType::ExecuteStatement.name() => {
+                Some((call_id.clone(), transcript::sql_of(args)?.to_string()))
+            }
+            _ => None,
+        })
     }
 
     /// The first call waiting for the user's approval.
@@ -100,6 +124,11 @@ impl AgentSession {
         agent.refresh_api_key();
         agent.set_model(selection);
         agent.set_tool_limits(settings.query_timeout, settings.max_rows);
+        agent.set_permission_mode(if settings.allow_destructive_queries {
+            PermissionMode::AllowWrites
+        } else {
+            PermissionMode::AskBeforeWrite
+        });
 
         self.items.write().push(ChatItem::User(text.clone()));
         self.start(&agent);

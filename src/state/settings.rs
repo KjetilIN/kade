@@ -122,6 +122,10 @@ pub struct SettingsState {
     /// Whether a finished turn's tool calls fold into one "N steps" line.
     /// Off by default: they stay listed one by one.
     pub collapse_tool_calls: bool,
+    /// Whether the agent's statements that write (INSERT/UPDATE/DELETE/DDL)
+    /// run without asking. Off by default: each one waits for the user to
+    /// approve it in a dialog (#127, #128).
+    pub allow_agent_destructive_queries: bool,
 }
 
 impl Default for SettingsState {
@@ -139,6 +143,7 @@ impl Default for SettingsState {
             selected_model: DEFAULT_MODEL_ID.to_string(),
             selected_provider: KadeAgentProvider::Anthropic.slug().to_string(),
             collapse_tool_calls: false,
+            allow_agent_destructive_queries: false,
         }
     }
 }
@@ -328,6 +333,7 @@ mod tests {
             font_size: 18,
             accent: AccentColor::Steel,
             theme: ThemeMode::Light,
+            allow_agent_destructive_queries: true,
             ..SettingsState::default()
         };
         settings.hotkeys.set_binding(
@@ -356,6 +362,7 @@ mod tests {
         assert_eq!(failure, None);
         assert_eq!(settings.font_size, 16);
         assert!(!settings.collapse_tool_calls);
+        assert!(!settings.allow_agent_destructive_queries);
         let _ = fs::remove_dir_all(&base);
     }
 

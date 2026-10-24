@@ -3,20 +3,13 @@ use std::time::Duration;
 
 use sqlx::postgres::PgRow;
 
-use crate::agent::tools::effect::ToolEffect;
 use crate::agent::tools::output::ToolOutput;
 use crate::agent::tools::tool_types::ToolType;
 use crate::components::QueryOutput;
 use crate::db::driver::SqlDriver;
 use crate::db::schema::{SchemaSnapshot, TableInfo};
+use crate::sql::classify::{classify_sql, StatementKind};
 use crate::sql::statements::split_statements;
-
-/// First words of statements that only read. `WITH` can still hide a
-/// data-modifying CTE — that's caught by the read-only transaction, not here.
-const READ_ONLY_LEADING_WORDS: &[&str] = &["SELECT", "VALUES", "WITH", "EXPLAIN", "SHOW", "TABLE"];
-
-/// First words of statements that change rows but not the schema.
-const MUTATING_LEADING_WORDS: &[&str] = &["INSERT", "UPDATE", "DELETE", "MERGE"];
 
 /// Cells longer than this are cut in what the model sees.
 const MAX_CELL_CHARS: usize = 200;
@@ -56,6 +49,35 @@ impl ToolExecutor {
                     None => ToolOutput::error("This call is missing its `table` argument."),
                 }
             }
+            ToolType::ExecuteStatement => {
+                match args.get("sql").and_then(serde_json::Value::as_str) {
+                    Some(sql) => self.execute_statement(sql).await,
+                    None => ToolOutput::error("This call is missing its `sql` argument."),
+                }
+            }
+        }
+    }
+
+    /// Runs one statement as-is through the same path as the query editor.
+    /// Only reached after the user approved this exact call.
+    async fn execute_statement(&mut self, sql: &str) -> ToolOutput {
+        let statements = split_statements(sql);
+        let [statement] = statements.as_slice() else {
+            return ToolOutput::error(match statements.len() {
+                0 => "This call didn't include a SQL statement.".to_string(),
+                count => format!("This call included {count} SQL statements — send one at a time."),
+            });
+        };
+
+        match self.driver.query(statement, self.query_timeout).await {
+            Ok(rows) if rows.is_empty() => {
+                ToolOutput::ok("The statement ran and returned no rows.".to_string(), false)
+            }
+            Ok(rows) => {
+                let (text, truncated) = format_rows(&rows, self.max_rows);
+                ToolOutput::ok(text, truncated)
+            }
+            Err(error) => ToolOutput::error(error.to_string()),
         }
     }
 
@@ -67,7 +89,7 @@ impl ToolExecutor {
                 count => format!("This call included {count} SQL statements — send one at a time."),
             });
         };
-        if classify_sql(statement) != ToolEffect::ReadOnly {
+        if classify_sql(statement) != StatementKind::ReadOnly {
             return ToolOutput::error(
                 "Only read-only statements are allowed here (SELECT, WITH, EXPLAIN, SHOW, TABLE, VALUES).",
             );
@@ -128,57 +150,6 @@ impl ToolExecutor {
             .collect::<Vec<_>>()
             .join("\n");
         ToolOutput::ok(text, false)
-    }
-}
-
-/// The highest effect among the statements in `sql`. Anything unrecognized
-/// counts as destructive. This is a first filter, not the safety boundary:
-/// when the lexer can't split `sql` it comes back as one statement, so only
-/// its first word is seen — the read-only transaction is what guarantees
-/// nothing is written.
-pub fn classify_sql(sql: &str) -> ToolEffect {
-    split_statements(sql)
-        .iter()
-        .map(|statement| classify_statement(statement))
-        .max()
-        .unwrap_or(ToolEffect::ReadOnly)
-}
-
-/// Looks only at the statement's first word. Kade's lexer doesn't cover all
-/// of Postgres (e.g. `::` casts), so a full tokenize would wrongly reject
-/// ordinary reads.
-fn classify_statement(statement: &str) -> ToolEffect {
-    let rest = skip_leading_comments(statement);
-    if rest.is_empty() {
-        return ToolEffect::ReadOnly;
-    }
-    let word_end = rest
-        .find(|c: char| !c.is_ascii_alphabetic())
-        .unwrap_or(rest.len());
-    let word = &rest[..word_end];
-    let is = |words: &[&str]| words.iter().any(|w| w.eq_ignore_ascii_case(word));
-
-    if word.is_empty() {
-        ToolEffect::Destructive
-    } else if is(READ_ONLY_LEADING_WORDS) {
-        ToolEffect::ReadOnly
-    } else if is(MUTATING_LEADING_WORDS) {
-        ToolEffect::Mutating
-    } else {
-        ToolEffect::Destructive
-    }
-}
-
-fn skip_leading_comments(mut sql: &str) -> &str {
-    loop {
-        sql = sql.trim_start();
-        if let Some(after) = sql.strip_prefix("--") {
-            sql = after.split_once('\n').map_or("", |(_, rest)| rest);
-        } else if let Some(after) = sql.strip_prefix("/*") {
-            sql = after.split_once("*/").map_or("", |(_, rest)| rest);
-        } else {
-            return sql;
-        }
     }
 }
 
@@ -348,75 +319,6 @@ mod tests {
             approx_row_count: None,
         };
         assert_eq!(describe_table("app", &table), "app.empty");
-    }
-
-    #[test]
-    fn statements_without_any_code_classify_as_read_only() {
-        assert_eq!(classify_sql(""), ToolEffect::ReadOnly);
-        assert_eq!(classify_sql("-- just a comment"), ToolEffect::ReadOnly);
-    }
-
-    #[test]
-    fn common_postgres_reads_classify_as_read_only() {
-        for sql in [
-            "SELECT id::text FROM users",
-            "SELECT data->>'name' FROM events",
-            "SELECT * FROM users WHERE email ILIKE '%@example.com'",
-            "SELECT now() - interval '1 day'",
-            "SELECT $$quoted$$",
-            "SELECT ARRAY[1, 2]",
-        ] {
-            assert_eq!(classify_sql(sql), ToolEffect::ReadOnly, "{sql}");
-        }
-    }
-
-    #[test]
-    fn statements_not_starting_with_a_word_classify_as_destructive() {
-        assert_eq!(classify_sql("(SELECT 1)"), ToolEffect::Destructive);
-        assert_eq!(classify_sql("\\d users"), ToolEffect::Destructive);
-    }
-
-    #[test]
-    fn leading_comments_are_skipped() {
-        assert_eq!(
-            classify_sql("/* note */ -- more\nDELETE FROM users"),
-            ToolEffect::Mutating
-        );
-        assert_eq!(classify_sql("/* unterminated"), ToolEffect::ReadOnly);
-    }
-
-    #[test]
-    fn reads_classify_as_read_only() {
-        for sql in [
-            "SELECT 1",
-            "select * from users",
-            "-- comment\nSELECT 1",
-            "WITH t AS (SELECT 1) SELECT * FROM t",
-            "EXPLAIN SELECT 1",
-            "SHOW search_path",
-        ] {
-            assert_eq!(classify_sql(sql), ToolEffect::ReadOnly, "{sql}");
-        }
-    }
-
-    #[test]
-    fn writes_classify_as_mutating() {
-        assert_eq!(classify_sql("DELETE FROM users"), ToolEffect::Mutating);
-        assert_eq!(classify_sql("UPDATE users SET a = 1"), ToolEffect::Mutating);
-    }
-
-    #[test]
-    fn unknown_statements_classify_as_destructive() {
-        assert_eq!(classify_sql("DROP TABLE users"), ToolEffect::Destructive);
-        assert_eq!(classify_sql("TRUNCATE users"), ToolEffect::Destructive);
-    }
-
-    #[test]
-    fn the_most_dangerous_statement_wins() {
-        assert_eq!(
-            classify_sql("SELECT 1; DROP TABLE users"),
-            ToolEffect::Destructive
-        );
     }
 
     #[test]

@@ -1,3 +1,5 @@
+use dioxus::prelude::Key;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyCommand {
     NewProject,
@@ -5,16 +7,42 @@ pub enum HotkeyCommand {
     Settings,
     RefreshSchema,
     SwitchModel,
+    ApproveAgentStatement,
+    RejectAgentStatement,
+}
+
+/// Where a shortcut is listened for. Shortcuts in different scopes may
+/// share a binding: while the agent's approval dialog is open it takes the
+/// key first, so ⌘N rejects there and opens a new project everywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyScope {
+    /// The app-wide dispatcher on the root element.
+    Global,
+    /// Only while the agent statement approval dialog is open.
+    AgentApproval,
 }
 
 impl HotkeyCommand {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::NewProject,
         Self::OpenProject,
         Self::Settings,
         Self::RefreshSchema,
         Self::SwitchModel,
+        Self::ApproveAgentStatement,
+        Self::RejectAgentStatement,
     ];
+
+    pub const fn scope(self) -> HotkeyScope {
+        match self {
+            Self::NewProject
+            | Self::OpenProject
+            | Self::Settings
+            | Self::RefreshSchema
+            | Self::SwitchModel => HotkeyScope::Global,
+            Self::ApproveAgentStatement | Self::RejectAgentStatement => HotkeyScope::AgentApproval,
+        }
+    }
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -23,6 +51,8 @@ impl HotkeyCommand {
             Self::Settings => "Settings",
             Self::RefreshSchema => "Refresh schema",
             Self::SwitchModel => "Switch model",
+            Self::ApproveAgentStatement => "Approve agent statement",
+            Self::RejectAgentStatement => "Reject agent statement",
         }
     }
 }
@@ -35,6 +65,8 @@ pub struct HotkeyBindings {
     settings: String,
     refresh_schema: String,
     switch_model: String,
+    approve_agent_statement: String,
+    reject_agent_statement: String,
 }
 
 impl Default for HotkeyBindings {
@@ -45,6 +77,8 @@ impl Default for HotkeyBindings {
             settings: "CmdOrCtrl+,".to_string(),
             refresh_schema: "CmdOrCtrl+R".to_string(),
             switch_model: "CmdOrCtrl+M".to_string(),
+            approve_agent_statement: "CmdOrCtrl+Y".to_string(),
+            reject_agent_statement: "CmdOrCtrl+N".to_string(),
         }
     }
 }
@@ -57,6 +91,8 @@ impl HotkeyBindings {
             HotkeyCommand::Settings => &self.settings,
             HotkeyCommand::RefreshSchema => &self.refresh_schema,
             HotkeyCommand::SwitchModel => &self.switch_model,
+            HotkeyCommand::ApproveAgentStatement => &self.approve_agent_statement,
+            HotkeyCommand::RejectAgentStatement => &self.reject_agent_statement,
         }
     }
 
@@ -67,6 +103,8 @@ impl HotkeyBindings {
             HotkeyCommand::Settings => self.settings = binding,
             HotkeyCommand::RefreshSchema => self.refresh_schema = binding,
             HotkeyCommand::SwitchModel => self.switch_model = binding,
+            HotkeyCommand::ApproveAgentStatement => self.approve_agent_statement = binding,
+            HotkeyCommand::RejectAgentStatement => self.reject_agent_statement = binding,
         }
     }
 
@@ -82,6 +120,15 @@ impl HotkeyBindings {
             return Some(key.to_ascii_uppercase());
         }
         None
+    }
+
+    /// The normalized key name of a keydown, if it's one shortcuts can use.
+    pub fn event_key(key: Key) -> Option<String> {
+        match key {
+            Key::Enter => Self::normalize_key("Enter"),
+            Key::Character(key) => Self::normalize_key(&key),
+            _ => None,
+        }
     }
 
     pub fn binding_for_key(key: &str, shift: bool, alt: bool) -> String {
@@ -112,15 +159,18 @@ impl HotkeyBindings {
         }
     }
 
+    /// The `scope` command bound to this key combination, if any.
     pub fn command_for_key(
         &self,
+        scope: HotkeyScope,
         key: &str,
         primary_modifier: bool,
         shift: bool,
         alt: bool,
     ) -> Option<HotkeyCommand> {
         HotkeyCommand::ALL.into_iter().find(|command| {
-            binding_matches(self.binding(*command), key, primary_modifier, shift, alt)
+            command.scope() == scope
+                && binding_matches(self.binding(*command), key, primary_modifier, shift, alt)
         })
     }
 
@@ -128,6 +178,9 @@ impl HotkeyBindings {
         let mut conflicts = Vec::new();
         for (index, first) in HotkeyCommand::ALL.iter().enumerate() {
             for second in HotkeyCommand::ALL.iter().skip(index + 1) {
+                if first.scope() != second.scope() {
+                    continue;
+                }
                 let first_binding = self.binding(*first);
                 let second_binding = self.binding(*second);
                 if first_binding.eq_ignore_ascii_case(second_binding) {
@@ -182,6 +235,14 @@ mod tests {
             "CmdOrCtrl+R"
         );
         assert_eq!(bindings.binding(HotkeyCommand::SwitchModel), "CmdOrCtrl+M");
+        assert_eq!(
+            bindings.binding(HotkeyCommand::ApproveAgentStatement),
+            "CmdOrCtrl+Y"
+        );
+        assert_eq!(
+            bindings.binding(HotkeyCommand::RejectAgentStatement),
+            "CmdOrCtrl+N"
+        );
         assert!(bindings.conflicts().is_empty());
     }
 
@@ -209,11 +270,58 @@ mod tests {
         );
 
         assert_eq!(
-            bindings.command_for_key("k", true, true, true),
+            bindings.command_for_key(HotkeyScope::Global, "k", true, true, true),
             Some(HotkeyCommand::RefreshSchema)
         );
-        assert_eq!(bindings.command_for_key("k", true, true, false), None);
-        assert_eq!(bindings.command_for_key("k", false, true, true), None);
+        assert_eq!(
+            bindings.command_for_key(HotkeyScope::Global, "k", true, true, false),
+            None
+        );
+        assert_eq!(
+            bindings.command_for_key(HotkeyScope::Global, "k", false, true, true),
+            None
+        );
+    }
+
+    #[test]
+    fn the_same_key_means_different_things_in_each_scope() {
+        let bindings = HotkeyBindings::default();
+
+        assert_eq!(
+            bindings.command_for_key(HotkeyScope::Global, "N", true, false, false),
+            Some(HotkeyCommand::NewProject)
+        );
+        assert_eq!(
+            bindings.command_for_key(HotkeyScope::AgentApproval, "N", true, false, false),
+            Some(HotkeyCommand::RejectAgentStatement)
+        );
+        assert_eq!(
+            bindings.command_for_key(HotkeyScope::AgentApproval, "y", true, false, false),
+            Some(HotkeyCommand::ApproveAgentStatement)
+        );
+        assert_eq!(
+            bindings.command_for_key(HotkeyScope::Global, "Y", true, false, false),
+            None,
+            "approve must never fire outside the dialog"
+        );
+    }
+
+    #[test]
+    fn approve_and_reject_on_one_key_conflict() {
+        let mut bindings = HotkeyBindings::default();
+        bindings.set_binding(
+            HotkeyCommand::ApproveAgentStatement,
+            "CmdOrCtrl+N".to_string(),
+        );
+
+        assert_eq!(
+            bindings.conflicts(),
+            vec![HotkeyConflict {
+                first: HotkeyCommand::ApproveAgentStatement,
+                second: HotkeyCommand::RejectAgentStatement,
+                binding: "CmdOrCtrl+N".to_string(),
+            }]
+        );
     }
 
     #[test]
