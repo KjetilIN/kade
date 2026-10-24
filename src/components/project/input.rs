@@ -7,7 +7,7 @@ use crate::components::{
 use std::time::Duration;
 
 use super::model_picker::{focus_input_at_end, ModelPicker, SlashCommandText, AGENT_INPUT_ID};
-use super::notice_banner::notice_icon;
+use super::transcript::notice_icon;
 use crate::agent::commands::{self, is_command, parse_slash_command, CommandOutcome, SlashCommand};
 use crate::agent::message::NoticeTier;
 use crate::agent::models::ModelRef;

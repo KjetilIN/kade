@@ -1,13 +1,17 @@
 //! Agent replies as Markdown. pulldown-cmark's events are parsed into a
-//! small tree first (`parse`, which is what the tests check), then each
-//! node is rendered as an RSX element. Raw HTML in a reply is shown as
-//! text, never injected, and links aren't followed (clicking one would
-//! navigate the app's webview).
+//! small tree, which the agent panel renders as elements (see
+//! `components::project::transcript::markdown_view`). Raw HTML in a reply
+//! is kept as text, never injected.
 
-use dioxus::prelude::*;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
-use crate::components::project::code_block::{is_sql_language, CodeBlock};
+/// Whether a fenced block's language tag is SQL.
+pub fn is_sql_language(language: &str) -> bool {
+    matches!(
+        language.trim().to_ascii_lowercase().as_str(),
+        "sql" | "postgres" | "postgresql" | "psql" | "pgsql"
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MdBlock {
@@ -198,126 +202,6 @@ fn collect_text<'a>(events: &mut impl Iterator<Item = Event<'a>>) -> String {
     text
 }
 
-const INLINE_CODE_CLASS: &str =
-    "rounded border border-border bg-bg px-[5px] py-[1px] font-mono text-xs text-code-inline";
-
-#[component]
-pub fn MarkdownText(text: String) -> Element {
-    let blocks = parse(&text);
-    rsx! {
-        div { class: "flex flex-col gap-2.5 text-[13.5px] leading-[1.65] text-fg",
-            for block in blocks {
-                {render_block(block)}
-            }
-        }
-    }
-}
-
-fn render_block(block: MdBlock) -> Element {
-    match block {
-        MdBlock::Paragraph(inlines) => rsx! {
-            p { class: "whitespace-pre-wrap", {render_inlines(inlines)} }
-        },
-        MdBlock::Heading(inlines) => rsx! {
-            p { class: "font-display font-semibold text-fg", {render_inlines(inlines)} }
-        },
-        MdBlock::List { start, items } => rsx! {
-            ul { class: "flex flex-col gap-1 pl-1",
-                for (index , item) in items.into_iter().enumerate() {
-                    li { class: "flex gap-2",
-                        span { class: "flex-none select-none text-accent",
-                            {list_marker(start, index)}
-                        }
-                        div { class: "flex min-w-0 flex-1 flex-col gap-1",
-                            for block in item {
-                                {render_block(block)}
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        MdBlock::Code { sql, code } => rsx! {
-            CodeBlock { code, sql }
-        },
-        MdBlock::Quote(blocks) => rsx! {
-            blockquote { class: "flex flex-col gap-2 border-l-2 border-border pl-3 text-fg-muted",
-                for block in blocks {
-                    {render_block(block)}
-                }
-            }
-        },
-        MdBlock::Table { head, rows } => rsx! {
-            div { class: "overflow-x-auto rounded-lg border border-border",
-                table { class: "w-full border-collapse text-left text-xs",
-                    thead {
-                        tr { class: "border-b border-border bg-surface",
-                            for cell in head {
-                                th { class: "px-3 py-1.5 font-mono font-normal text-fg-muted",
-                                    {render_inlines(cell)}
-                                }
-                            }
-                        }
-                    }
-                    tbody {
-                        for row in rows {
-                            tr { class: "border-b border-border last:border-b-0",
-                                for cell in row {
-                                    td { class: "px-3 py-1.5", {render_inlines(cell)} }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        MdBlock::Rule => rsx! {
-            hr { class: "border-border" }
-        },
-    }
-}
-
-fn list_marker(start: Option<u64>, index: usize) -> String {
-    start.map_or_else(
-        || "–".to_string(),
-        |first| format!("{}.", first + index as u64),
-    )
-}
-
-fn render_inlines(inlines: Vec<Inline>) -> Element {
-    rsx! {
-        for inline in inlines {
-            {render_inline(inline)}
-        }
-    }
-}
-
-fn render_inline(inline: Inline) -> Element {
-    match inline {
-        Inline::Text(text) => rsx! { "{text}" },
-        Inline::Code(code) => rsx! {
-            code { class: INLINE_CODE_CLASS, "{code}" }
-        },
-        Inline::Strong(children) => rsx! {
-            strong { class: "font-semibold", {render_inlines(children)} }
-        },
-        Inline::Emphasis(children) => rsx! {
-            em { {render_inlines(children)} }
-        },
-        Inline::Strikethrough(children) => rsx! {
-            s { {render_inlines(children)} }
-        },
-        Inline::Link { text, url } => rsx! {
-            span { class: "underline decoration-fg-faint underline-offset-2", title: "{url}",
-                {render_inlines(text)}
-            }
-        },
-        Inline::Break => rsx! {
-            br {}
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,8 +242,6 @@ mod tests {
     fn ordered_lists_keep_their_start() {
         let blocks = parse("3. c\n4. d");
         assert!(matches!(&blocks[0], MdBlock::List { start: Some(3), items } if items.len() == 2));
-        assert_eq!(list_marker(Some(3), 1), "4.");
-        assert_eq!(list_marker(None, 0), "–");
     }
 
     #[test]
@@ -407,5 +289,15 @@ mod tests {
                 url: "https://example.com".into(),
             }])]
         );
+    }
+
+    #[test]
+    fn sql_languages_are_recognised() {
+        for language in ["sql", "SQL", " postgresql ", "psql"] {
+            assert!(is_sql_language(language), "{language}");
+        }
+        for language in ["", "rust", "json"] {
+            assert!(!is_sql_language(language), "{language}");
+        }
     }
 }

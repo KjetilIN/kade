@@ -52,3 +52,52 @@ async fn write_clipboard(text: String) -> Result<(), String> {
         Err(error) => Err(error.to_string()),
     }
 }
+
+/// Within this many pixels of the bottom, the agent transcript keeps
+/// following new content.
+const FOLLOW_THRESHOLD_PX: u32 = 40;
+
+/// Keeps the scroll container pinned to the bottom as the agent transcript
+/// grows, until the user scrolls up; scrolling back down resumes following.
+/// Only an upward scroll stops it, since the scroll event of our own jump to
+/// the bottom can arrive after more content was added. The container is
+/// shared with the Query tab and outlives the transcript, so its scroll
+/// listener is only added once.
+pub fn follow_transcript_bottom() {
+    let _ = document::eval(&format!(
+        "const transcript = document.getElementById('agent-transcript');
+        const el = transcript?.closest('.output-scroll');
+        if (el) {{
+            el.dataset.follow = 'true';
+            if (!el.dataset.followListener) {{
+                el.dataset.followListener = 'true';
+                let lastTop = el.scrollTop;
+                el.addEventListener('scroll', () => {{
+                    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    if (gap < {FOLLOW_THRESHOLD_PX}) el.dataset.follow = 'true';
+                    else if (el.scrollTop < lastTop) el.dataset.follow = 'false';
+                    lastTop = el.scrollTop;
+                }});
+            }}
+            new ResizeObserver(() => {{
+                if (el.dataset.follow !== 'false') el.scrollTop = el.scrollHeight;
+            }}).observe(transcript);
+        }}"
+    ));
+}
+
+/// Jumps to the bottom of the agent transcript and follows it again, e.g.
+/// after the user sends a message.
+pub fn follow_agent_transcript() {
+    let _ = document::eval(
+        "const el = document.getElementById('agent-transcript')?.closest('.output-scroll');
+        if (el) { el.dataset.follow = 'true'; el.scrollTop = el.scrollHeight; }",
+    );
+}
+
+/// Scrolls the element with `id` to the middle of its scroll container.
+pub fn scroll_into_view(id: &str) {
+    document::eval(&format!(
+        "document.getElementById({id:?})?.scrollIntoView({{block:'center'}})"
+    ));
+}

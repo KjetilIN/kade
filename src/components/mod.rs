@@ -9,8 +9,8 @@ pub use unlock::{LockState, UnlockScreen, VaultLock};
 
 mod project;
 pub use project::{
-    follow_agent_transcript, tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel,
-    InputSection, InputSubmission, OutputCanvas, OutputView, SchemaBrowser, SchemaBrowserOpen,
+    tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel, InputSection, InputSubmission,
+    OutputCanvas, OutputView, SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;

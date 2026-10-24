@@ -27,6 +27,7 @@ use views::{use_model_lists_provider, Home, ProjectPage};
 mod agent;
 mod components;
 mod db;
+mod markdown;
 mod menu;
 mod secrets;
 mod sql;

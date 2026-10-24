@@ -6,14 +6,6 @@ use dioxus::prelude::*;
 
 use crate::sql::highlight::{highlighted_spans, DEFAULT_SYNTAX_CLASS};
 
-/// Whether a fenced block's language tag is SQL.
-pub fn is_sql_language(language: &str) -> bool {
-    matches!(
-        language.trim().to_ascii_lowercase().as_str(),
-        "sql" | "postgres" | "postgresql" | "psql" | "pgsql"
-    )
-}
-
 #[component]
 pub fn CodeBlock(code: String, sql: bool) -> Element {
     let code = code.trim_end_matches('\n');
@@ -31,25 +23,10 @@ pub fn CodeBlock(code: String, sql: bool) -> Element {
                 }
             }
             pre { class: "m-0 flex-1 whitespace-pre font-mono",
-                for (text , class) in spans {
+                for (text, class) in spans {
                     span { class, "{text}" }
                 }
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sql_languages_are_recognised() {
-        for language in ["sql", "SQL", " postgresql ", "psql"] {
-            assert!(is_sql_language(language), "{language}");
-        }
-        for language in ["", "rust", "json"] {
-            assert!(!is_sql_language(language), "{language}");
         }
     }
 }

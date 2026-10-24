@@ -8,13 +8,12 @@ use super::ModelLists;
 use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::message::{NoticeAction, ToolCallId};
 use crate::agent::selection::selection_context;
-use crate::agent::transcript::{self, Block, ChatItem, ToolStatus};
+use crate::agent::transcript::{self, ChatItem, ToolStatus};
 use crate::agent::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::components::{
-    follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog,
-    DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
-    OutputCanvas, OutputView, ProviderKeyStatus, SchemaBrowser, SettingsTarget,
-    SettingsTargetRequest,
+    js, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog,
+    InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest, OutputCanvas, OutputView,
+    ProviderKeyStatus, SchemaBrowser, SettingsTarget, SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
@@ -46,19 +45,7 @@ fn turn_settings(
 /// first when finished runs are collapsed.
 fn show_tool_call(mut output_view: Signal<OutputView>, agent: AgentSession, call_id: &ToolCallId) {
     output_view.set(OutputView::Agent);
-    let run_key = transcript::blocks(&agent.items.peek())
-        .into_iter()
-        .find_map(|block| match block {
-            Block::Run(run)
-                if run.items.iter().any(
-                    |item| matches!(item, ChatItem::Tool { call_id: id, .. } if id == call_id),
-                ) =>
-            {
-                Some(run.key)
-            }
-            _ => None,
-        });
-    if let Some(key) = run_key {
+    if let Some(key) = transcript::run_key_of(transcript::blocks(&agent.items.peek()), call_id) {
         let mut open_runs = agent.open_runs;
         open_runs.with_mut(|runs| {
             runs.insert(key);
@@ -68,9 +55,7 @@ fn show_tool_call(mut output_view: Signal<OutputView>, agent: AgentSession, call
     spawn(async move {
         // After the Agent tab has rendered the row.
         tokio::time::sleep(Duration::from_millis(50)).await;
-        document::eval(&format!(
-            "document.getElementById({id:?})?.scrollIntoView({{block:'center'}})"
-        ));
+        js::scroll_into_view(&id);
     });
 }
 
@@ -322,7 +307,7 @@ pub fn ProjectPage(id: String) -> Element {
             Some(context),
             &settings,
         );
-        follow_agent_transcript();
+        js::follow_agent_transcript();
     });
     // A statement waiting for approval is answered in the chat, so bring
     // the Agent tab up once for each new one (#128).
@@ -548,7 +533,7 @@ pub fn ProjectPage(id: String) -> Element {
                                     None,
                                     &turn,
                                 );
-                                follow_agent_transcript();
+                                js::follow_agent_transcript();
                             }
                             return;
                         }
