@@ -7,6 +7,7 @@ use crate::components::{
 };
 use crate::db::query_error::ClassifiedQueryError;
 use crate::db::schema::SchemaSnapshot;
+use crate::state::HotkeyBindings;
 use dioxus::prelude::*;
 use sqlx::{Column, Row};
 use std::cmp::Ordering;
@@ -1137,6 +1138,7 @@ pub fn OutputCanvas(
     agent_open_runs: Signal<HashSet<String>>,
     /// Fold a finished turn's tool calls into one "N steps" line.
     agent_collapse_tool_calls: bool,
+    agent_hotkeys: HotkeyBindings,
     on_agent_approve: EventHandler<(ToolCallId, bool)>,
     on_agent_notice_action: EventHandler<NoticeAction>,
     /// Shows the Agent tab and scrolls to the call waiting for approval.
@@ -1271,6 +1273,7 @@ pub fn OutputCanvas(
                             running: agent_running,
                             open_runs: agent_open_runs,
                             collapse_tool_calls: agent_collapse_tool_calls,
+                            hotkeys: agent_hotkeys,
                             on_approve: on_agent_approve,
                             on_notice_action: on_agent_notice_action,
                         }

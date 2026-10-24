@@ -11,7 +11,7 @@ mod model_cache;
 pub use model_cache::{key_fingerprint, now_secs, CachedModels, ModelCache};
 
 mod keymap;
-pub use keymap::{HotkeyBindings, HotkeyCommand};
+pub use keymap::{HotkeyBindings, HotkeyCommand, HotkeyScope};
 
 mod settings;
 pub use settings::{

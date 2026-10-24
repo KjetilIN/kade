@@ -128,11 +128,22 @@ async fn keymap_rebinding_conflicts_and_reset_are_persisted() {
 
     let reset_xpath = locator::aria("Reset shortcuts to defaults");
     dom::click(&client, Locator::XPath(&reset_xpath)).await;
+    // Reject agent statement and New project both default to ⌘N, but only
+    // shortcuts in the same scope conflict.
     assert!(dom::not_exists(&client, Locator::XPath(&conflict_xpath)).await);
+    for command in ["Approve agent statement", "Reject agent statement"] {
+        let rebind_xpath = locator::aria(&format!("Rebind {command} shortcut"));
+        assert!(dom::displayed(&client, Locator::XPath(&rebind_xpath)).await);
+    }
     dom::click(&client, Locator::XPath(&save_xpath)).await;
 
     let saved = std::fs::read_to_string(path).unwrap();
     let settings: serde_json::Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(settings["hotkeys"]["new_project"], "CmdOrCtrl+N");
     assert_eq!(settings["hotkeys"]["open_project"], "CmdOrCtrl+O");
+    assert_eq!(
+        settings["hotkeys"]["approve_agent_statement"],
+        "CmdOrCtrl+Y"
+    );
+    assert_eq!(settings["hotkeys"]["reject_agent_statement"], "CmdOrCtrl+N");
 }

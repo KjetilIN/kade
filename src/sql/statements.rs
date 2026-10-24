@@ -1,4 +1,5 @@
 use crate::sql::ast::Statement;
+use crate::sql::classify::affected_tables;
 use crate::sql::lexer::{self, Keyword, Punctuation, Token, TokenKind};
 use crate::sql::parser;
 
@@ -75,11 +76,11 @@ fn needs_confirmation(stmt: &str) -> Option<String> {
         Ok(Statement::Delete(delete)) if delete.where_clause.is_none() => Some(delete.table),
         Ok(Statement::Update(update)) if update.where_clause.is_none() => Some(update.table),
         Ok(_) => None,
-        Err(_) => scan_for_no_where(&tokens),
+        Err(_) => scan_for_no_where(stmt, &tokens),
     }
 }
 
-fn scan_for_no_where(tokens: &[Token]) -> Option<String> {
+fn scan_for_no_where(stmt: &str, tokens: &[Token]) -> Option<String> {
     let meaningful: Vec<&Token> = tokens
         .iter()
         .filter(|t| !matches!(t.kind, TokenKind::LineComment | TokenKind::BlockComment))
@@ -102,19 +103,9 @@ fn scan_for_no_where(tokens: &[Token]) -> Option<String> {
         return None;
     }
 
-    let table = if is_delete {
-        let from_index = meaningful
-            .iter()
-            .position(|t| t.kind == TokenKind::Keyword(Keyword::From))?;
-        meaningful.get(from_index + 1)?
-    } else {
-        meaningful.get(1)?
-    };
-    matches!(
-        table.kind,
-        TokenKind::Identifier | TokenKind::QuotedIdentifier
-    )
-    .then(|| table.text.clone())
+    // `stmt` is a single statement that lexed cleanly, so its target is
+    // the first name `affected_tables` reads.
+    affected_tables(stmt).into_iter().next()
 }
 
 #[cfg(test)]

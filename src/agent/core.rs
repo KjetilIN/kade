@@ -33,7 +33,26 @@ const DEFAULT_SYSTEM_PROMPT: &str = "You are Kade's database assistant, connecte
 user's Postgres database. Use read_schema to see which tables exist, read_table_columns to \
 learn a table's columns before querying it, and select_query to answer questions with real \
 data. Prefer small, targeted queries (LIMIT, \
-aggregates). When you show SQL to the user, make it correct for Postgres. Be concise.";
+aggregates). When you show SQL to the user, make it correct for Postgres. Be concise. \
+Don't narrate your steps or announce which tool you're about to call: call tools without \
+commentary, and only write text for the final answer or when you need to ask the user \
+something.";
+
+/// Appended to the system prompt in read-only mode.
+const READ_ONLY_PROMPT: &str = "You can't change the database. When the user asks for a \
+change, write the SQL (INSERT, UPDATE, DELETE or DDL) for them to run themselves in the \
+query editor, and say that you can't run it.";
+
+/// Appended to the system prompt by default: writes wait for approval.
+const ASK_BEFORE_WRITE_PROMPT: &str = "To change data or the schema, call \
+execute_statement with one statement. The user sees the exact SQL and approves every call. \
+If they decline, don't run the same statement again — ask what they want instead.";
+
+/// Appended to the system prompt when the user allowed destructive queries.
+const ALLOW_WRITES_PROMPT: &str = "To change data or the schema, call execute_statement \
+with one statement. It runs straight away without asking the user, so only run changes \
+they clearly asked for, and confirm in chat first before deleting data or dropping \
+anything.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KadeAgentProvider {
@@ -525,8 +544,8 @@ impl KadeAgent {
         self.tools.set_limits(query_timeout, max_rows);
     }
 
-    // No setting exposes write mode yet.
-    #[allow(dead_code)]
+    /// Asking before every write, or running writes straight away when the
+    /// user allowed destructive queries.
     pub const fn set_permission_mode(&mut self, mode: PermissionMode) {
         self.config.permission_mode = mode;
     }
@@ -667,10 +686,21 @@ impl KadeAgent {
         let prompt = history
             .pop()
             .unwrap_or_else(|| rig::message::Message::user(""));
+        let mode = self.config.permission_mode;
+        let write_policy = match mode {
+            PermissionMode::ReadOnly => READ_ONLY_PROMPT,
+            PermissionMode::AskBeforeWrite => ASK_BEFORE_WRITE_PROMPT,
+            PermissionMode::AllowWrites => ALLOW_WRITES_PROMPT,
+        };
+        let tools = ToolType::ALL
+            .into_iter()
+            .filter(|tool| tool.offered_in(mode))
+            .map(ToolType::definition)
+            .collect();
         CompletionRequest::new(prompt)
             .messages(history)
-            .preamble(&self.config.system_prompt)
-            .tools(ToolType::ALL.map(ToolType::definition).to_vec())
+            .preamble(format!("{}\n\n{write_policy}", self.config.system_prompt))
+            .tools(tools)
     }
 
     async fn call_model(
@@ -730,7 +760,7 @@ impl KadeAgent {
             return;
         };
 
-        match decide(tool.effect(), self.config.permission_mode) {
+        match decide(tool.effect(&call.args), self.config.permission_mode) {
             PermissionDecision::Allow => {
                 let output = self.execute(&call, events).await;
                 self.record_result(call, output, events);
@@ -958,8 +988,10 @@ mod tests {
         send(&mut agent, "hello").await.0.unwrap();
 
         let request = &model.requests()[0];
-        assert_eq!(request.system_instructions(), Some(DEFAULT_SYSTEM_PROMPT));
-        assert_eq!(request.tools.len(), ToolType::ALL.len());
+        let preamble = request.system_instructions().unwrap();
+        assert!(preamble.starts_with(DEFAULT_SYSTEM_PROMPT));
+        assert!(preamble.ends_with(READ_ONLY_PROMPT));
+        assert_eq!(request.tools.len(), ToolType::ALL.len() - 1);
         assert!(matches!(
             request.chat_history.last(),
             Some(Message::User { .. })
@@ -1108,14 +1140,15 @@ mod tests {
         assert!(agent.history().messages().is_empty());
     }
 
-    /// Parks one `select_query` call as if the permission check had asked
-    /// for approval — no current tool writes, so the loop can't get here
-    /// on its own yet.
+    /// Parks one `execute_statement` call directly, as if the permission
+    /// check had asked for approval, so these tests can script the model's
+    /// reply from the first request on. The real path is covered by
+    /// `a_write_call_waits_for_approval_when_writes_are_allowed`.
     fn park_call(agent: &mut KadeAgent) -> ToolCallId {
         let call = PendingCall {
             id: ToolCallId("a".into()),
-            name: "select_query".into(),
-            args: json!({ "sql": "SELECT 1" }),
+            name: "execute_statement".into(),
+            args: json!({ "sql": "DELETE FROM users" }),
         };
         agent
             .history
@@ -1198,6 +1231,151 @@ mod tests {
         let requests = model.requests();
         let results = last_tool_results(&requests[0]);
         assert!(results[0].is_error);
+        assert!(matches!(events.last(), Some(AgentEvent::TurnFinished)));
+    }
+
+    fn ask_before_write() -> AgentConfig {
+        AgentConfig {
+            permission_mode: PermissionMode::AskBeforeWrite,
+            ..AgentConfig::default()
+        }
+    }
+
+    fn offered_tools(request: &CompletionRequest) -> Vec<String> {
+        request
+            .tools
+            .iter()
+            .map(|tool| tool.name.to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn read_only_mode_hides_the_write_tool_and_denies_it() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::tool_call(
+                "a",
+                "execute_statement",
+                json!({ "sql": "DELETE FROM users" }),
+            ),
+            MockTurn::text("I can't run that."),
+        ]);
+        let mut agent = agent(&model, AgentConfig::default());
+
+        let (result, events) = send(&mut agent, "delete all users").await;
+
+        assert!(result.is_ok());
+        let requests = model.requests();
+        assert!(!offered_tools(&requests[0]).contains(&"execute_statement".to_string()));
+        assert!(
+            !events.iter().any(|event| matches!(
+                event,
+                AgentEvent::ToolCallStarted { .. } | AgentEvent::ApprovalRequired { .. }
+            )),
+            "a denied call must never start: {events:?}"
+        );
+        assert!(last_tool_results(&requests[1])[0].is_error);
+    }
+
+    #[tokio::test]
+    async fn a_write_call_waits_for_approval_when_writes_are_allowed() {
+        let model = MockCompletionModel::from_turns([MockTurn::tool_call(
+            "a",
+            "execute_statement",
+            json!({ "sql": "DELETE FROM users WHERE id = 1" }),
+        )]);
+        let mut agent = agent(&model, ask_before_write());
+
+        let (result, events) = send(&mut agent, "delete user 1").await;
+
+        assert!(result.is_ok());
+        let request = &model.requests()[0];
+        assert!(offered_tools(request).contains(&"execute_statement".to_string()));
+        assert!(request
+            .system_instructions()
+            .unwrap()
+            .ends_with(ASK_BEFORE_WRITE_PROMPT));
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ApprovalRequired { name, .. } if name == "execute_statement")));
+        assert!(!events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::ToolCallStarted { .. })));
+        assert_eq!(agent.awaiting_approval().count(), 1);
+        assert_eq!(
+            model.request_count(),
+            1,
+            "the turn pauses until the user answers"
+        );
+    }
+
+    #[tokio::test]
+    async fn allowed_writes_run_without_asking() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::tool_call(
+                "a",
+                "execute_statement",
+                json!({ "sql": "DELETE FROM users" }),
+            ),
+            MockTurn::text("done"),
+        ]);
+        let mut agent = agent(
+            &model,
+            AgentConfig {
+                permission_mode: PermissionMode::AllowWrites,
+                ..AgentConfig::default()
+            },
+        );
+
+        let (result, events) = send(&mut agent, "delete all users").await;
+
+        assert!(result.is_ok());
+        assert!(model.requests()[0]
+            .system_instructions()
+            .unwrap()
+            .ends_with(ALLOW_WRITES_PROMPT));
+        assert!(!events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::ApprovalRequired { .. })));
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ToolCallStarted { name, .. } if name == "execute_statement")));
+        assert_eq!(agent.awaiting_approval().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn reads_still_run_without_asking_when_writes_are_allowed() {
+        let model = MockCompletionModel::from_turns([
+            MockTurn::tool_call("a", "select_query", json!({ "sql": "DROP TABLE users" })),
+            MockTurn::text("done"),
+        ]);
+        let mut agent = agent(&model, ask_before_write());
+
+        let (result, events) = send(&mut agent, "go").await;
+
+        assert!(result.is_ok());
+        assert!(!events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::ApprovalRequired { .. })));
+        assert!(last_tool_results(&model.requests()[1])[0].is_error);
+    }
+
+    #[tokio::test]
+    async fn approving_a_call_runs_it_and_resumes_the_turn() {
+        let model = MockCompletionModel::text("It failed to connect.");
+        let mut agent = agent(&model, ask_before_write());
+        let call_id = park_call(&mut agent);
+
+        let mut events = Vec::new();
+        let result = agent
+            .resolve_approval(&call_id, true, |event| events.push(event))
+            .await;
+
+        assert!(result.is_ok());
+        assert!(agent.awaiting_approval.is_empty());
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ToolCallStarted { name, .. } if name == "execute_statement")));
+        // The driver never connected, so the approved statement fails —
+        // but it did run, and its result went back to the model.
+        let requests = model.requests();
+        assert!(last_tool_results(&requests[0])[0].is_error);
         assert!(matches!(events.last(), Some(AgentEvent::TurnFinished)));
     }
 
