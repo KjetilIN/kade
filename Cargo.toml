@@ -29,7 +29,7 @@ chrono = { version = "0.4", features = ["serde"] }
 url = "2"
 rfd = "0.17.2"
 # Direct dep only so tokio::time::sleep is nameable; tokio 1.x is already compiled in via dioxus-desktop/sqlx.
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "sync"] }
 wdio-dioxus-embedded-driver = { version = "1", optional = true }
 # OS-native credential store (macOS Keychain, Windows Credential Manager,
 # Linux Secret Service) for database passwords; default features select the
@@ -44,6 +44,11 @@ uuid = { version = "1", features = ["v4"] }
 # Markdown for agent replies. Only the parser: events are mapped to RSX
 # elements, never to raw HTML.
 pulldown-cmark = { version = "0.13.4", default-features = false }
+
+# Touch ID (macOS) / Windows Hello before kade unlocks its keychain vault.
+# Linux is left out: its polkit backend needs an installed .policy file.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+robius-authentication = "0.3.1"
 
 [dev-dependencies]
 # WebDriver client for the Rust e2e suite (tests/e2e_*.rs) — speaks directly

@@ -234,6 +234,12 @@ impl SqlDriver {
         &self.connection_info.database
     }
 
+    /// Where this connection's password is kept in the credential vault;
+    /// empty when it isn't there.
+    pub fn credential_id(&self) -> &str {
+        &self.connection_info.credential_id
+    }
+
     /// The connected role's username — surfaced in a permission-denied
     /// error's detail line ("Connected as `<username>` — this role may not
     /// have ... ").
