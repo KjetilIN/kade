@@ -1,6 +1,6 @@
 use crate::sql::ast::Statement;
 use crate::sql::classify::affected_tables;
-use crate::sql::lexer::{self, Keyword, Punctuation, Token, TokenKind};
+use crate::sql::lexer::{self, Keyword, Punctuation, Span, Token, TokenKind};
 use crate::sql::parser;
 
 /// Splits `input` into individual statement source strings at top-level `;`
@@ -8,50 +8,54 @@ use crate::sql::parser;
 /// raw characters, a `;` inside a string literal, a quoted identifier, or a
 /// comment never splits anything — the lexer already tokenizes those as a
 /// single `StringLiteral`/`QuotedIdentifier`/`*Comment` token. Each returned
-/// string is the exact original source slice for that statement (built from
-/// token spans, not a rejoin of token text), so whitespace/formatting is
-/// preserved exactly. Empty segments (a lone `;`, `;;`, a trailing `;`, or a
-/// comment-only segment) are skipped.
-///
-/// On a lex error, degrades to returning the whole trimmed input as one
-/// statement — an unrelated tokenizing gap shouldn't block submission for a
-/// feature that's purely about splitting, not validation.
+/// string is the exact original source slice for that statement (see
+/// [`statement_spans`]), so whitespace/formatting is preserved exactly.
+/// Empty segments (a lone `;`, `;;`, a trailing `;`, or a comment-only
+/// segment) are skipped.
 #[must_use]
 pub fn split_statements(input: &str) -> Vec<String> {
+    statement_spans(input)
+        .into_iter()
+        .map(|span| input[span.start..span.end].to_string())
+        .collect()
+}
+
+/// Where each statement of `input` is, as [`split_statements`] splits it:
+/// from its first token to its last, leaving out comments around it.
+///
+/// On a lex error, degrades to the whole trimmed input as one statement —
+/// an unrelated tokenizing gap shouldn't block submission for a feature
+/// that's purely about splitting, not validation.
+#[must_use]
+pub fn statement_spans(input: &str) -> Vec<Span> {
     let Ok(tokens) = lexer::tokenize(input) else {
-        let trimmed = input.trim();
-        return if trimmed.is_empty() {
-            Vec::new()
+        let start = input.len() - input.trim_start().len();
+        let end = input.trim_end().len();
+        return if start < end {
+            vec![Span { start, end }]
         } else {
-            vec![trimmed.to_string()]
+            Vec::new()
         };
     };
 
-    let mut statements = Vec::new();
-    let mut span: Option<(usize, usize)> = None;
+    let mut spans = Vec::new();
+    let mut current: Option<Span> = None;
 
     for token in &tokens {
         match token.kind {
             TokenKind::Eof => break,
-            TokenKind::Punctuation(Punctuation::Semicolon) => {
-                if let Some((start, end)) = span.take() {
-                    statements.push(input[start..end].to_string());
-                }
-            }
+            TokenKind::Punctuation(Punctuation::Semicolon) => spans.extend(current.take()),
             TokenKind::LineComment | TokenKind::BlockComment => {}
             _ => {
-                span = Some((
-                    span.map_or(token.span.start, |(start, _)| start),
-                    token.span.end,
-                ));
+                current = Some(Span {
+                    start: current.map_or(token.span.start, |span| span.start),
+                    end: token.span.end,
+                });
             }
         }
     }
-    if let Some((start, end)) = span {
-        statements.push(input[start..end].to_string());
-    }
-
-    statements
+    spans.extend(current);
+    spans
 }
 
 /// Flags DELETE/UPDATE statements with no WHERE clause — each would affect
@@ -259,5 +263,22 @@ mod tests {
                 .to_string(),
         ]);
         assert!(result.is_empty());
+    }
+
+    #[test]
+    fn statement_spans_point_at_each_statement_in_the_source() {
+        let input = "SELECT 1; -- note\n  SELECT 2 ;";
+        let spans = statement_spans(input);
+        let texts: Vec<&str> = spans.iter().map(|s| &input[s.start..s.end]).collect();
+        assert_eq!(texts, ["SELECT 1", "SELECT 2"]);
+    }
+
+    #[test]
+    fn statement_spans_of_an_unlexable_input_cover_it_trimmed() {
+        let input = "  SELECT @foo  ";
+        let spans = statement_spans(input);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&input[spans[0].start..spans[0].end], "SELECT @foo");
+        assert!(statement_spans("   ").is_empty());
     }
 }

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 
 use crate::db::driver::QueryError;
-use crate::db::query_error;
+use crate::db::query_error::{self, FailedStatement};
 use crate::db::result::{QueryOutput, QueryStats};
 use crate::sql::statements::{split_statements, statements_needing_confirmation};
 use crate::state::{ProjectState, ProjectStateManager, SettingsState};
@@ -172,16 +172,11 @@ async fn run_statements(
 
     if let Some((index, error)) = failure {
         stats.set(None);
-        let classified = query_error::classify(
-            &error,
-            full_submission,
-            &statements[index],
-            index + 1,
-            statements.len(),
-            index,
-            project.schema(),
-            project.username(),
-        );
+        // `statements` came from splitting `full_submission`, so it has a
+        // statement `index`.
+        let failed = FailedStatement::in_submission(full_submission, index)?;
+        let classified =
+            query_error::classify(&error, &failed, project.schema(), project.username());
         return Some(QueryOutput::Error(classified));
     }
 
