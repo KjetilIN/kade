@@ -10,8 +10,7 @@ pub use unlock::{LockState, UnlockScreen, VaultLock};
 mod project;
 pub use project::{
     follow_agent_transcript, tool_row_id, AgentLock, ConfirmUnsafeQueryDialog, InputModel,
-    InputSection, InputSubmission, OutputCanvas, OutputView, QueryOutput, QueryStats,
-    SchemaBrowser, SchemaBrowserOpen,
+    InputSection, InputSubmission, OutputCanvas, OutputView, SchemaBrowser, SchemaBrowserOpen,
 };
 
 mod dialog;
@@ -33,6 +32,8 @@ pub use icons::{
     IconEyeOpen, IconFolder, IconGrid, IconKeyboard, IconList, IconPencil, IconPlug, IconPlus,
     IconRefresh, IconSearch, IconSliders, IconStop, IconSun, IconWarningTriangle, IconX, Spinner,
 };
+
+pub mod js;
 
 mod ui;
 pub use ui::{

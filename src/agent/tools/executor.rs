@@ -8,9 +8,9 @@ use serde_json::Value;
 use crate::agent::tools::output::{ToolOutput, UiAction};
 use crate::agent::tools::tool_types::ToolType;
 use crate::agent::touched::touched_by;
-use crate::components::QueryOutput;
 use crate::db::driver::SqlDriver;
 use crate::db::profile;
+use crate::db::result::QueryOutput;
 use crate::db::schema::{SchemaSnapshot, TableInfo};
 use crate::db::schema_graph::{
     column_list, describe_hop, incoming, join_paths, relations, resolve_table_key, resolve_tables,

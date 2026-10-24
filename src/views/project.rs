@@ -13,11 +13,12 @@ use crate::agent::transcript::{self, Block, ChatItem, ToolStatus};
 use crate::components::{
     follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog,
     DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
-    OutputCanvas, OutputView, ProviderKeyStatus, QueryOutput, QueryStats, SchemaBrowser,
-    SettingsTarget, SettingsTargetRequest,
+    OutputCanvas, OutputView, ProviderKeyStatus, SchemaBrowser, SettingsTarget,
+    SettingsTargetRequest,
 };
 use crate::db::driver::QueryError;
 use crate::db::query_error;
+use crate::db::result::{QueryOutput, QueryStats};
 use crate::sql::statements::{split_statements, statements_needing_confirmation};
 use crate::state::{
     HotkeyBindings, HotkeyCommand, HotkeyScope, ProjectStateManager, SettingsState,

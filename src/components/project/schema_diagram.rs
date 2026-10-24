@@ -4,8 +4,8 @@ use std::rc::Rc;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
-use super::output_canvas::copy_to_clipboard;
 use super::schema_tree::format_row_estimate;
+use crate::components::js::copy_to_clipboard;
 use crate::components::{
     use_toast, HexagonMark, IconCodeBrackets, IconDiagram, IconEyeOpen, IconPencil, IconRefresh,
     IconSearch, ToastState,
