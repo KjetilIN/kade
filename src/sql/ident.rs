@@ -103,4 +103,13 @@ mod tests {
             "\"My Schema\".\"Customers\""
         );
     }
+
+    #[test]
+    fn digits_are_fine_after_the_first_character_and_dollars_are_quoted() {
+        assert_eq!(quote_identifier("col_2"), "col_2");
+        assert_eq!(quote_identifier("2col"), "\"2col\"");
+        // Postgres allows `$` after the first character, but quoting it
+        // too is always safe.
+        assert_eq!(quote_identifier("a$b"), "\"a$b\"");
+    }
 }

@@ -368,4 +368,31 @@ mod tests {
             assert!(affected_tables(sql).is_empty(), "{sql}");
         }
     }
+
+    #[test]
+    fn an_unterminated_block_comment_hides_the_rest() {
+        assert_eq!(skip_leading_comments("/* never closed SELECT 1"), "");
+        assert_eq!(
+            classify_statement("/* never closed DROP TABLE x"),
+            StatementKind::ReadOnly
+        );
+    }
+
+    #[test]
+    fn a_line_comment_without_a_newline_hides_the_rest() {
+        assert_eq!(skip_leading_comments("-- DROP TABLE x"), "");
+    }
+
+    #[test]
+    fn an_unterminated_quoted_name_has_no_target() {
+        assert!(affected_tables("DELETE FROM \"orders").is_empty());
+    }
+
+    #[test]
+    fn escaped_quotes_stay_inside_a_quoted_name() {
+        assert_eq!(
+            affected_tables("UPDATE \"a\"\"b\" SET x = 1"),
+            ["\"a\"\"b\""]
+        );
+    }
 }

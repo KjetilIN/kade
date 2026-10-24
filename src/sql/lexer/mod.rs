@@ -1,138 +1,11 @@
+//! Turns SQL text into tokens for highlighting, splitting, autocomplete and
+//! the parser.
+
+mod token;
+
 use std::str::FromStr;
-use strum::{EnumString, VariantArray};
 
-/// SQL keywords needed for SELECT/INSERT/UPDATE/DELETE and basic WHERE
-/// expressions. Matched case-insensitively against identifier-shaped text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, VariantArray)]
-#[strum(ascii_case_insensitive)]
-pub enum Keyword {
-    Select,
-    From,
-    Where,
-    Insert,
-    Into,
-    Values,
-    Update,
-    Set,
-    Delete,
-    And,
-    Or,
-    Not,
-    Null,
-    Order,
-    By,
-    Limit,
-    As,
-    True,
-    False,
-}
-
-impl Keyword {
-    /// Every keyword, for a fuzzy "did you mean a keyword?" typo guess —
-    /// not for parsing (`FromStr` above is already case-insensitive).
-    pub const ALL: &'static [Self] = Self::VARIANTS;
-
-    /// The canonical uppercase SQL spelling.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Select => "SELECT",
-            Self::From => "FROM",
-            Self::Where => "WHERE",
-            Self::Insert => "INSERT",
-            Self::Into => "INTO",
-            Self::Values => "VALUES",
-            Self::Update => "UPDATE",
-            Self::Set => "SET",
-            Self::Delete => "DELETE",
-            Self::And => "AND",
-            Self::Or => "OR",
-            Self::Not => "NOT",
-            Self::Null => "NULL",
-            Self::Order => "ORDER",
-            Self::By => "BY",
-            Self::Limit => "LIMIT",
-            Self::As => "AS",
-            Self::True => "TRUE",
-            Self::False => "FALSE",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Operator {
-    Eq,
-    NotEq,
-    Lt,
-    Gt,
-    Le,
-    Ge,
-    Plus,
-    Minus,
-    Star,
-    Slash,
-    Percent,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Punctuation {
-    Comma,
-    LParen,
-    RParen,
-    Semicolon,
-    Dot,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TokenKind {
-    Keyword(Keyword),
-    Identifier,
-    QuotedIdentifier,
-    StringLiteral,
-    IntegerLiteral,
-    FloatLiteral,
-    Operator(Operator),
-    Punctuation(Punctuation),
-    LineComment,
-    BlockComment,
-    Eof,
-}
-
-/// Byte-offset range into the tokenized source, for error/highlight reporting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Span {
-    pub start: usize,
-    pub end: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Token {
-    pub kind: TokenKind,
-    /// Raw source slice for this token, quotes/comment markers included.
-    pub text: String,
-    pub span: Span,
-}
-
-impl Token {
-    /// Unescapes a `StringLiteral`'s content (strips the surrounding quotes
-    /// and collapses `''` to `'`). Returns `None` for any other token kind.
-    // Only called from `sql::parser`, which isn't reachable from `main` yet
-    // (see the `#[allow(dead_code)]` on `sql::parser` in sql/mod.rs).
-    #[allow(dead_code)]
-    pub fn unescaped_string_value(&self) -> Option<String> {
-        if self.kind != TokenKind::StringLiteral {
-            return None;
-        }
-        let inner = self.text.strip_prefix('\'')?.strip_suffix('\'')?;
-        Some(inner.replace("''", "'"))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LexError {
-    pub message: String,
-    pub span: Span,
-}
+pub use token::{Keyword, LexError, Operator, Punctuation, Span, Token, TokenKind};
 
 struct Lexer<'a> {
     source: &'a str,
@@ -637,5 +510,51 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
+    }
+
+    #[test]
+    fn two_character_operators_are_one_token() {
+        let kinds: Vec<TokenKind> = tokenize("a <> b != c <= d >= e")
+            .expect("lexes")
+            .into_iter()
+            .map(|token| token.kind)
+            .filter(|kind| matches!(kind, TokenKind::Operator(_)))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                TokenKind::Operator(Operator::NotEq),
+                TokenKind::Operator(Operator::NotEq),
+                TokenKind::Operator(Operator::Le),
+                TokenKind::Operator(Operator::Ge),
+            ]
+        );
+    }
+
+    #[test]
+    fn string_literals_unescape_doubled_quotes() {
+        let tokens = tokenize("'it''s'").expect("lexes");
+        assert_eq!(tokens[0].unescaped_string_value().as_deref(), Some("it's"));
+        assert_eq!(
+            tokenize("x").expect("lexes")[0].unescaped_string_value(),
+            None
+        );
+    }
+
+    #[test]
+    fn spans_point_back_into_the_source() {
+        let source = "SELECT  id";
+        let tokens = tokenize(source).expect("lexes");
+        for token in tokens.iter().filter(|t| t.kind != TokenKind::Eof) {
+            assert_eq!(&source[token.span.start..token.span.end], token.text);
+        }
+    }
+
+    #[test]
+    fn keywords_spell_themselves_in_uppercase() {
+        for keyword in Keyword::ALL {
+            assert_eq!(keyword.as_str().parse::<Keyword>(), Ok(*keyword));
+            assert_eq!(keyword.as_str(), keyword.as_str().to_uppercase());
+        }
     }
 }
