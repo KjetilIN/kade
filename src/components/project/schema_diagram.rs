@@ -227,8 +227,8 @@ fn build_edges(visible: &[(String, &str, &TableInfo)], layout: &DiagramLayout) -
 
 /// "Many" crow's foot at the referencing end, a bar at the referenced end.
 fn edge_markers(edge: &EdgeGeometry) -> String {
-    let (f, fd) = (edge.from, edge.from_dir);
-    let (t, td) = (edge.to, edge.to_dir);
+    let (f, fd) = (edge.from, edge.from_side.sign());
+    let (t, td) = (edge.to, edge.to_side.sign());
     let foot = 10.0;
     format!(
         "M{:.1} {:.1} L{:.1} {:.1} M{:.1} {:.1} L{:.1} {:.1} M{:.1} {:.1} L{:.1} {:.1}",
