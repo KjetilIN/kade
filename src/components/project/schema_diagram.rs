@@ -11,11 +11,11 @@ use crate::components::{
     IconSearch, ToastState,
 };
 use crate::db::profile::{self, Profile};
-use crate::db::schema::{SchemaSnapshot, TableInfo};
+use crate::db::schema::{display_table_name, table_key, SchemaSnapshot, TableInfo};
 use crate::session::diagram::{toggle, use_diagram, AskRequest, DiagramSession};
 use crate::state::diagram::{
-    card_height, edge_geometry, table_key, tables, DiagramLayout, EdgeGeometry, Point,
-    CARD_PADDING, CARD_WIDTH, GROUP_LABEL_HEIGHT, HEADER_HEIGHT, ROW_HEIGHT,
+    card_height, edge_geometry, DiagramLayout, EdgeGeometry, Point, CARD_PADDING, CARD_WIDTH,
+    GROUP_LABEL_HEIGHT, HEADER_HEIGHT, ROW_HEIGHT,
 };
 use crate::state::notes::{Note, NoteAuthor};
 use crate::state::{now_secs, ProjectStateManager, SettingsState};
@@ -269,10 +269,6 @@ fn age_label(then: u64, now: u64) -> String {
 }
 
 /// The table part of a short label: no `public.` prefix.
-fn short_table(key: &str) -> &str {
-    key.strip_prefix("public.").unwrap_or(key)
-}
-
 /// A rounded box holding a few toolbar controls.
 const TOOL_GROUP: &str =
     "flex h-9 flex-none items-center rounded-[8px] border border-border bg-surface";
@@ -443,7 +439,8 @@ pub fn SchemaDiagram(
     let active_view = view();
     let schema_names: Vec<String> = snapshot.schemas.iter().map(|s| s.name.clone()).collect();
     let active_schema = schema_filter().filter(|name| schema_names.contains(name));
-    let visible: Vec<(String, &str, &TableInfo)> = tables(&snapshot)
+    let visible: Vec<(String, &str, &TableInfo)> = snapshot
+        .keyed_tables()
         .filter(|(key, schema, _)| {
             active_view.as_ref().map_or_else(
                 || active_schema.as_deref().is_none_or(|name| name == *schema),
@@ -468,7 +465,7 @@ pub fn SchemaDiagram(
         .as_ref()
         .map_or_else(|| layout.read().clone(), |view| view.layout.clone());
     let visible_keys: HashSet<String> = visible.iter().map(|(key, _, _)| key.clone()).collect();
-    let visible_snapshot = crate::db::schema_graph::subset(&snapshot, &visible_keys);
+    let visible_snapshot = crate::db::schema::subset(&snapshot, &visible_keys);
     let bounds = layout_now.bounds(&visible_snapshot);
 
     if fit_requested() {
@@ -776,7 +773,7 @@ pub fn SchemaDiagram(
                                 view.with_mut(|view| {
                                     if let Some(view) = view {
                                         let keys: HashSet<String> = view.tables.iter().cloned().collect();
-                                        view.layout = DiagramLayout::auto(&crate::db::schema_graph::subset(&relayout_snapshot, &keys));
+                                        view.layout = DiagramLayout::auto(&crate::db::schema::subset(&relayout_snapshot, &keys));
                                     }
                                 });
                             } else {
@@ -891,7 +888,7 @@ pub fn SchemaDiagram(
             if let Some(path) = path.as_ref() {
                 {
                     let sql = path.sql.clone();
-                    let route = path.tables.iter().map(|t| short_table(t)).collect::<Vec<_>>().join(" → ");
+                    let route = path.tables.iter().map(|t| display_table_name(t)).collect::<Vec<_>>().join(" → ");
                     rsx! {
                         div {
                             id: "schema-diagram-join-path",
@@ -1223,7 +1220,7 @@ pub fn SchemaDiagram(
                                             }
                                         }
                                         NoteIndicator {
-                                            table: short_table(key).to_string(),
+                                            table: display_table_name(key).to_string(),
                                             count: note_count,
                                             on_open: move |first: bool| {
                                                 notes_for.set(Some(notes_key.clone()));
@@ -1299,7 +1296,7 @@ fn SelectionMenu(
     let names = menu
         .tables
         .iter()
-        .map(|key| short_table(key))
+        .map(|key| display_table_name(key))
         .collect::<Vec<_>>()
         .join(" · ");
     let first = menu.tables.first().cloned().unwrap_or_default();
@@ -1653,7 +1650,7 @@ fn NotesPanel(table_key: String, compose: Signal<bool>, on_close: EventHandler<(
             div { class: "flex h-11 flex-none items-center gap-2 border-b border-border px-3",
                 ToolIcon { path: TABLE_ICON, class: "h-3.5 w-3.5 flex-none text-fg-muted" }
                 span { id: "schema-diagram-side-title", class: "min-w-0 flex-1 truncate font-mono text-xs font-medium text-fg",
-                    "{short_table(&table_key)}"
+                    "{display_table_name(&table_key)}"
                 }
                 button {
                     r#type: "button",
@@ -1819,7 +1816,7 @@ pub fn MiniDiagram(tables: SchemaSnapshot, caption: String, on_open: EventHandle
     let mut width = use_signal(|| 0.0_f64);
     let mut hovered = use_signal(|| None::<String>);
     let layout = DiagramLayout::auto(&tables);
-    let visible: Vec<(String, &str, &TableInfo)> = crate::state::diagram::tables(&tables).collect();
+    let visible: Vec<(String, &str, &TableInfo)> = tables.keyed_tables().collect();
     let edges = build_edges(&visible, &layout);
     let count = visible.len();
     let Some((min, max)) = layout.bounds(&tables) else {
@@ -2076,11 +2073,5 @@ mod tests {
         assert_eq!(age_label(0, 7_300), "2h ago");
         assert_eq!(age_label(0, 200_000), "2d ago");
         assert_eq!(age_label(500, 100), "just now");
-    }
-
-    #[test]
-    fn short_names_leave_out_public() {
-        assert_eq!(short_table("public.orders"), "orders");
-        assert_eq!(short_table("sales.orders"), "sales.orders");
     }
 }

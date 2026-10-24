@@ -11,7 +11,7 @@ use crate::agent::message::ToolCallId;
 use crate::agent::tools::output::UiAction;
 use crate::db::profile::Profile;
 use crate::db::schema::SchemaSnapshot;
-use crate::db::schema_graph::{subset, JoinPath};
+use crate::db::schema::{subset, JoinPath};
 use crate::state::diagram::{DiagramLayout, Point, SavedView};
 use crate::state::notes::{Note, ProjectNotes};
 use crate::state::now_secs;
@@ -141,8 +141,9 @@ impl DiagramSession {
         // Tables dropped since a view was saved are left out.
         let tables: Vec<String> = match snapshot {
             Some(snapshot) => {
-                let present: HashSet<String> = crate::db::schema_graph::tables_of(snapshot)
-                    .map(|(schema, table)| crate::db::schema_graph::table_key(schema, &table.name))
+                let present: HashSet<String> = snapshot
+                    .tables()
+                    .map(|(schema, table)| crate::db::schema::table_key(schema, &table.name))
                     .collect();
                 tables
                     .into_iter()

@@ -3,11 +3,11 @@
 
 use std::fmt::Write as _;
 
+use super::lookup::{no_such_table, resolve_table_key};
 use super::output::{ToolOutput, UiAction};
-use crate::db::schema::{SchemaSnapshot, TableInfo};
-use crate::db::schema_graph::{
-    column_list, describe_hop, incoming, join_paths, relations, resolve_table_key, resolve_tables,
-    table_key, tables_of, to_join_path, Relation,
+use crate::db::schema::{
+    column_list, describe_hop, incoming, join_paths, relations, resolve_tables, table_key,
+    to_join_path, Relation, SchemaSnapshot, TableInfo,
 };
 use crate::state::notes::{agent_context, Note};
 
@@ -15,7 +15,7 @@ use crate::state::notes::{agent_context, Note};
 /// `with_relations` the tables it references.
 pub fn schema_listing(snapshot: &SchemaSnapshot, with_relations: bool) -> String {
     let mut text = String::new();
-    for (schema, table) in tables_of(snapshot) {
+    for (schema, table) in snapshot.tables() {
         let rows = table
             .approx_row_count
             .map_or_else(String::new, |count| format!(" (~{count} rows)"));
@@ -58,9 +58,7 @@ fn short_key(schema: &str, key: &str) -> String {
 pub fn table_columns(snapshot: &SchemaSnapshot, wanted: &str, notes: &[Note]) -> ToolOutput {
     let matches = resolve_tables(snapshot, wanted);
     if matches.is_empty() {
-        return ToolOutput::error(format!(
-            "There's no table named `{wanted}`. Run read_schema to see what's available."
-        ));
+        return ToolOutput::error(no_such_table(wanted));
     }
     let relations = relations(snapshot);
     let keys: Vec<String> = matches
@@ -163,8 +161,8 @@ pub fn find_join_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::schema::test_support::{shop, snapshot, table};
     use crate::db::schema::{ColumnInfo, ForeignKeyInfo, SchemaInfo};
-    use crate::db::schema_graph::test_support::{shop, snapshot, table};
     use crate::state::notes::NoteAuthor;
 
     fn note(target: &str, text: &str) -> Note {

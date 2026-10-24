@@ -8,6 +8,7 @@ use super::schema_tree::{
 };
 use crate::components::{use_toast, IconButton, IconChevron, IconRefresh};
 use crate::contexts::{use_on_trigger, RefreshSchemaRequest, SchemaBrowserOpen};
+use crate::db::schema::table_key;
 use crate::state::ProjectStateManager;
 
 /// Re-fetches the schema for `project_id` and, on success, writes it back
@@ -241,10 +242,6 @@ fn schema_node(
             }
         }
     }
-}
-
-fn table_key(schema: &str, table: &str) -> String {
-    format!("{schema}.{table}")
 }
 
 fn toggle_set(set: &mut HashSet<String>, key: String) {

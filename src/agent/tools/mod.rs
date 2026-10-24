@@ -7,6 +7,7 @@ mod diagram_tools;
 pub mod effect;
 pub mod executor;
 mod format;
+mod lookup;
 pub mod output;
 mod schema_tools;
 pub mod tool_types;

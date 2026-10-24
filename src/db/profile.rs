@@ -9,8 +9,8 @@ use std::time::Duration;
 use sqlx::Row;
 
 use crate::db::driver::SqlDriver;
+use crate::db::schema::table_key;
 use crate::db::schema::{ColumnInfo, ForeignKeyInfo, SchemaSnapshot, TableInfo};
-use crate::db::schema_graph::{table_key, tables_of};
 use crate::sql::ident::{qualified_table_identifier, quote_identifier};
 
 /// Tables estimated above this many rows are read through `TABLESAMPLE`.
@@ -239,7 +239,7 @@ impl Profile {
         if now.saturating_sub(self.computed_at) > MAX_AGE_SECS {
             return true;
         }
-        tables_of(snapshot).take(MAX_TABLES).any(|(schema, table)| {
+        snapshot.tables().take(MAX_TABLES).any(|(schema, table)| {
             let key = table_key(schema, &table.name);
             table.foreign_keys.iter().any(|fk| {
                 self.relation(&key, &fk.name).is_none()
@@ -683,7 +683,7 @@ pub async fn run(
         computed_at: now,
         ..Profile::default()
     };
-    let all: Vec<_> = tables_of(snapshot).collect();
+    let all: Vec<_> = snapshot.tables().collect();
     if all.len() > MAX_TABLES {
         profile.skipped.push(format!(
             "{} tables beyond the first {MAX_TABLES}",
@@ -798,8 +798,8 @@ async fn distribution(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::db::schema::test_support::table;
     use crate::db::schema::ColumnInfo;
-    use crate::db::schema_graph::test_support::table;
 
     fn rel(children: i64, parents: i64, max: i64) -> RelationProfile {
         RelationProfile {
@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn stale_when_old_or_missing_a_key() {
-        let snapshot = crate::db::schema_graph::test_support::snapshot(vec![
+        let snapshot = crate::db::schema::test_support::snapshot(vec![
             table("customers", &["id"], &[]),
             table(
                 "orders",

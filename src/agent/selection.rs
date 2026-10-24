@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use crate::agent::message::SelectionContext;
 use crate::db::schema::SchemaSnapshot;
-use crate::db::schema_graph::{column_list, relations, table_key, tables_of};
+use crate::db::schema::{column_list, relations, table_key};
 
 /// `keys` (`schema.table`) as a context block, in snapshot order. Keys that
 /// aren't in the snapshot are left out.
@@ -14,7 +14,7 @@ pub fn selection_context(snapshot: &SchemaSnapshot, keys: &[String]) -> Selectio
     let wanted: HashSet<&String> = keys.iter().collect();
     let mut tables = Vec::new();
     let mut text = String::from("Tables the user selected on the schema diagram:");
-    for (schema, table) in tables_of(snapshot) {
+    for (schema, table) in snapshot.tables() {
         let key = table_key(schema, &table.name);
         if !wanted.contains(&key) {
             continue;
@@ -58,7 +58,7 @@ pub fn selection_context(snapshot: &SchemaSnapshot, keys: &[String]) -> Selectio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::schema_graph::test_support::shop;
+    use crate::db::schema::test_support::shop;
 
     #[test]
     fn the_slice_has_the_selected_tables_and_only_the_keys_between_them() {

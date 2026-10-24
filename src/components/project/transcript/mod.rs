@@ -25,6 +25,7 @@ use crate::agent::transcript::{blocks, diagrams_in, pending_step, Block, ChatIte
 use crate::components::js;
 use crate::components::project::MiniDiagram;
 use crate::components::Spinner;
+use crate::db::schema::display_table_name;
 use crate::state::HotkeyBindings;
 
 #[component]
@@ -107,7 +108,7 @@ pub fn AgentTranscript(
                             // the diagram is part of the answer.
                             for (call_id, tables, caption) in diagrams {
                                 {
-                                    let keys: Vec<String> = crate::state::diagram::tables(&tables)
+                                    let keys: Vec<String> = tables.keyed_tables()
                                         .map(|(key, _, _)| key)
                                         .collect();
                                     let open_caption = caption.clone();
@@ -145,7 +146,7 @@ fn SelectionContextChip(context: SelectionContext) -> Element {
     let names = context
         .tables
         .iter()
-        .map(|table| table.strip_prefix("public.").unwrap_or(table))
+        .map(|table| display_table_name(table))
         .collect::<Vec<_>>()
         .join(", ");
     rsx! {

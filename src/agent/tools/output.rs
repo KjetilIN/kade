@@ -1,6 +1,6 @@
 use crate::db::profile::Profile;
+use crate::db::schema::JoinPath;
 use crate::db::schema::SchemaSnapshot;
-use crate::db::schema_graph::JoinPath;
 use crate::state::diagram::DomainGroup;
 use crate::state::notes::Note;
 

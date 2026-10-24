@@ -7,9 +7,10 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
+use super::lookup::resolve_table_key;
 use super::output::{ToolOutput, UiAction};
 use crate::db::schema::SchemaSnapshot;
-use crate::db::schema_graph::{resolve_table_key, subset, table_key, tables_of};
+use crate::db::schema::{subset, table_key};
 use crate::state::diagram::{DomainGroup, OTHER_GROUP};
 use crate::state::notes::{Note, NoteAuthor};
 
@@ -121,7 +122,8 @@ pub fn group_domains(snapshot: &SchemaSnapshot, groups: &[Value]) -> ToolOutput 
     if result.is_empty() {
         return ToolOutput::error("Name at least one group with at least one table.");
     }
-    let others = tables_of(snapshot)
+    let others = snapshot
+        .tables()
         .map(|(schema, table)| table_key(schema, &table.name))
         .filter(|key| !grouped.contains(key))
         .count();
@@ -169,8 +171,8 @@ pub fn propose_note(
 
 /// The real name of `column` (matched ignoring case) on the table `key`.
 fn find_column<'a>(snapshot: &'a SchemaSnapshot, key: &str, column: &str) -> Option<&'a str> {
-    let (_, table) = tables_of(snapshot).find(|(schema, t)| table_key(schema, &t.name) == key)?;
-    table
+    snapshot
+        .table(key)?
         .columns
         .iter()
         .find(|c| c.name.eq_ignore_ascii_case(column))
@@ -182,7 +184,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::db::schema_graph::test_support::shop;
+    use crate::db::schema::test_support::shop;
 
     #[test]
     fn show_in_diagram_validates_and_dedupes_tables() {
@@ -195,7 +197,7 @@ mod tests {
             panic!("no diagram: {output:?}");
         };
         assert_eq!(caption, "Who ordered");
-        let mut names: Vec<_> = tables_of(&tables).map(|(_, t)| t.name.as_str()).collect();
+        let mut names: Vec<_> = tables.tables().map(|(_, t)| t.name.as_str()).collect();
         names.sort_unstable();
         assert_eq!(names, ["customers", "orders"]);
         let bad = show_in_diagram(&shop(), &[json!("orders"), json!("nope"), json!(3)], "x");
@@ -274,7 +276,8 @@ mod tests {
 
     #[test]
     fn grouping_every_table_mentions_no_others() {
-        let all: Vec<_> = tables_of(&shop())
+        let all: Vec<_> = shop()
+            .tables()
             .map(|(_, table)| json!(table.name))
             .collect();
         let output = group_domains(&shop(), &[json!({ "name": "All", "tables": all })]);

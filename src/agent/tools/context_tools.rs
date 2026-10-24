@@ -3,9 +3,10 @@
 
 use std::fmt::Write as _;
 
+use super::lookup::resolve_table_key;
 use super::output::ToolOutput;
+use crate::db::schema::table_key;
 use crate::db::schema::SchemaSnapshot;
-use crate::db::schema_graph::{resolve_table_key, table_key, tables_of};
 use crate::state::diagram::DomainGroup;
 use crate::state::notes::{Note, NoteAuthor};
 
@@ -27,7 +28,8 @@ pub fn read_groups(
     if groups.is_empty() {
         return ToolOutput::ok("No groups have been made on the diagram yet.", false);
     }
-    let present: Vec<String> = tables_of(snapshot)
+    let present: Vec<String> = snapshot
+        .tables()
         .map(|(schema, table)| table_key(schema, &table.name))
         .collect();
     let line = |group: &DomainGroup| {
@@ -132,7 +134,7 @@ fn notes_block(notes: &[Note], table: &str) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::schema_graph::test_support::shop;
+    use crate::db::schema::test_support::shop;
 
     fn group(name: &str, tables: &[&str]) -> DomainGroup {
         DomainGroup {

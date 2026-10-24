@@ -1,8 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use crate::db::schema::{SchemaSnapshot, TableInfo};
-use crate::db::schema_graph::subset;
+use crate::db::schema::{subset, table_key, SchemaSnapshot};
 
 use super::storage;
 
@@ -78,22 +77,6 @@ pub struct GroupRegion {
     pub height: f64,
 }
 
-pub fn table_key(schema: &str, table: &str) -> String {
-    format!("{schema}.{table}")
-}
-
-pub fn tables(snapshot: &SchemaSnapshot) -> impl Iterator<Item = (String, &str, &TableInfo)> {
-    snapshot.schemas.iter().flat_map(|schema| {
-        schema.tables.iter().map(|table| {
-            (
-                table_key(&schema.name, &table.name),
-                schema.name.as_str(),
-                table,
-            )
-        })
-    })
-}
-
 #[allow(clippy::cast_precision_loss)]
 pub fn card_height(column_count: usize) -> f64 {
     2.0f64.mul_add(CARD_BORDER, HEADER_HEIGHT)
@@ -146,7 +129,8 @@ impl DiagramLayout {
     /// deepest table it references, so relations read left (parent) to
     /// right (child).
     pub fn auto(snapshot: &SchemaSnapshot) -> Self {
-        let heights: HashMap<String, f64> = tables(snapshot)
+        let heights: HashMap<String, f64> = snapshot
+            .keyed_tables()
             .map(|(key, _, table)| (key, card_height(table.columns.len())))
             .collect();
         let parents = parent_map(snapshot);
@@ -203,7 +187,7 @@ impl DiagramLayout {
     pub fn merged(&self, snapshot: &SchemaSnapshot) -> Self {
         let mut kept = Self::default();
         let mut added = Vec::new();
-        for (key, _, table) in tables(snapshot) {
+        for (key, _, table) in snapshot.keyed_tables() {
             match self.position(&key) {
                 Some(point) => kept.set_position(&key, point),
                 None => added.push((key, card_height(table.columns.len()))),
@@ -262,7 +246,8 @@ impl DiagramLayout {
             .map(|group| (group.name.clone(), group.tables.clone()))
             .collect();
         let grouped: HashSet<&String> = groups.iter().flat_map(|group| &group.tables).collect();
-        let rest: Vec<String> = tables(snapshot)
+        let rest: Vec<String> = snapshot
+            .keyed_tables()
             .map(|(key, _, _)| key)
             .filter(|key| !grouped.contains(key))
             .collect();
@@ -303,7 +288,7 @@ impl DiagramLayout {
     /// Top-left and bottom-right corners around every placed card, or
     /// `None` when nothing in the snapshot is placed.
     pub fn bounds(&self, snapshot: &SchemaSnapshot) -> Option<(Point, Point)> {
-        let cards = tables(snapshot).filter_map(|(key, _, table)| {
+        let cards = snapshot.keyed_tables().filter_map(|(key, _, table)| {
             self.position(&key)
                 .map(|p| (p, card_height(table.columns.len())))
         });
@@ -398,7 +383,7 @@ impl DiagramLayout {
     /// Drops tables that no longer exist from every group, then any group
     /// left empty. Views keep their tables, since a table may come back.
     fn prune_groups(&mut self, snapshot: &SchemaSnapshot) {
-        let present: HashSet<String> = tables(snapshot).map(|(key, _, _)| key).collect();
+        let present: HashSet<String> = snapshot.keyed_tables().map(|(key, _, _)| key).collect();
         for group in &mut self.groups {
             group.tables.retain(|table| present.contains(table));
         }
@@ -409,8 +394,9 @@ impl DiagramLayout {
 /// Each table's referenced tables, limited to tables in the snapshot and
 /// excluding self-references (which don't affect layering).
 fn parent_map(snapshot: &SchemaSnapshot) -> HashMap<String, Vec<String>> {
-    let present: HashSet<String> = tables(snapshot).map(|(key, _, _)| key).collect();
-    tables(snapshot)
+    let present: HashSet<String> = snapshot.keyed_tables().map(|(key, _, _)| key).collect();
+    snapshot
+        .keyed_tables()
         .map(|(key, _, table)| {
             let mut parents: Vec<String> = table
                 .foreign_keys
@@ -523,7 +509,7 @@ pub fn edge_geometry(
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
     use super::*;
-    use crate::db::schema::{ColumnInfo, ForeignKeyInfo, SchemaInfo};
+    use crate::db::schema::{ColumnInfo, ForeignKeyInfo, SchemaInfo, TableInfo};
 
     fn table(name: &str, columns: usize, refs: &[&str]) -> TableInfo {
         TableInfo {
@@ -588,7 +574,8 @@ mod tests {
             .collect();
         let snapshot = snapshot(many);
         let layout = DiagramLayout::auto(&snapshot);
-        let boxes: Vec<(Point, f64)> = tables(&snapshot)
+        let boxes: Vec<(Point, f64)> = snapshot
+            .keyed_tables()
             .map(|(key, _, t)| (layout.position(&key).unwrap(), card_height(t.columns.len())))
             .collect();
         for (i, (a, ah)) in boxes.iter().enumerate() {
@@ -715,7 +702,7 @@ mod tests {
         assert_eq!(regions.len(), 2);
         assert!(!overlaps(&regions[0], &regions[1]));
         // Every table got a place, the ungrouped ones in a trailing "Other" region.
-        for (key, _, _) in tables(&shop()) {
+        for (key, _, _) in shop().keyed_tables() {
             assert!(layout.position(&key).is_some(), "{key}");
         }
         let other_x = layout.position("public.customers").unwrap().x;

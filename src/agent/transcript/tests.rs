@@ -434,7 +434,7 @@ fn a_proposed_note_targets_its_column_when_given() {
 
 #[test]
 fn diagrams_are_collected_from_finished_show_in_diagram_calls() {
-    let tables = crate::db::schema_graph::test_support::shop();
+    let tables = crate::db::schema::test_support::shop();
     let shown = ToolOutput::ok("shown", false).with_ui(UiAction::ShowTables {
         tables: tables.clone(),
         caption: "Orders".into(),

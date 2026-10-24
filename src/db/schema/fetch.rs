@@ -1,49 +1,8 @@
+//! Reading the schema snapshot from Postgres.
+
 use sqlx::{PgPool, Row};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ColumnInfo {
-    pub name: String,
-    pub data_type: String,
-    pub is_primary_key: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TableInfo {
-    pub name: String,
-    pub columns: Vec<ColumnInfo>,
-    pub approx_row_count: Option<i64>,
-    pub foreign_keys: Vec<ForeignKeyInfo>,
-}
-
-impl TableInfo {
-    pub fn is_foreign_key_column(&self, column: &str) -> bool {
-        self.foreign_keys
-            .iter()
-            .any(|key| key.columns.iter().any(|name| name == column))
-    }
-}
-
-/// `columns[i]` references `ref_columns[i]`; composite keys keep the
-/// constraint's own column order.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ForeignKeyInfo {
-    pub name: String,
-    pub columns: Vec<String>,
-    pub ref_schema: String,
-    pub ref_table: String,
-    pub ref_columns: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SchemaInfo {
-    pub name: String,
-    pub tables: Vec<TableInfo>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SchemaSnapshot {
-    pub schemas: Vec<SchemaInfo>,
-}
+use super::{ColumnInfo, ForeignKeyInfo, SchemaInfo, SchemaSnapshot, TableInfo};
 
 // A static query string, not app-constructed from any runtime/user value —
 // see the doc comment on `SqlDriver::query` for how this differs from the

@@ -1,86 +1,15 @@
-//! Foreign-key graph over a schema snapshot: table lookup by name, the
-//! relations into and out of a table, and shortest join paths between two
-//! tables. Pure functions, so the agent tools and the diagram share them.
+//! The foreign-key graph over a schema snapshot: the relations into and
+//! out of a table, and shortest join paths between two tables. Pure
+//! functions, so the agent tools and the diagram share them.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 
-use crate::db::schema::{ForeignKeyInfo, SchemaInfo, SchemaSnapshot, TableInfo};
-use crate::sql::ident::qualified_table_identifier;
-use crate::sql::ident::quote_identifier;
+use super::{table_key, ForeignKeyInfo, SchemaSnapshot};
+use crate::sql::ident::{qualified_table_identifier, quote_identifier};
 
 /// Shortest paths beyond this many are left out of `join_paths`.
 const MAX_PATHS: usize = 5;
-
-/// `schema.table`, the key tables go by everywhere in the diagram.
-pub fn table_key(schema: &str, table: &str) -> String {
-    format!("{schema}.{table}")
-}
-
-/// Every table in the snapshot, paired with its schema's name.
-pub fn tables_of(snapshot: &SchemaSnapshot) -> impl Iterator<Item = (&str, &TableInfo)> {
-    snapshot.schemas.iter().flat_map(|schema| {
-        schema
-            .tables
-            .iter()
-            .map(move |table| (schema.name.as_str(), table))
-    })
-}
-
-/// Every table named `wanted`, compared case-insensitively against both
-/// `table` and `schema.table`. A bare name can match one table per schema.
-pub fn resolve_tables<'a>(
-    snapshot: &'a SchemaSnapshot,
-    wanted: &str,
-) -> Vec<(&'a str, &'a TableInfo)> {
-    let wanted = wanted.trim();
-    tables_of(snapshot)
-        .filter(|(schema, table)| {
-            table.name.eq_ignore_ascii_case(wanted)
-                || table_key(schema, &table.name).eq_ignore_ascii_case(wanted)
-        })
-        .collect()
-}
-
-/// The key of the one table named `wanted`, or a message the model can act
-/// on when there is none or the name is ambiguous.
-pub fn resolve_table_key(snapshot: &SchemaSnapshot, wanted: &str) -> Result<String, String> {
-    match resolve_tables(snapshot, wanted).as_slice() {
-        [] => Err(format!(
-            "There's no table named `{wanted}`. Run read_schema to see what's available."
-        )),
-        [(schema, table)] => Ok(table_key(schema, &table.name)),
-        several => Err(format!(
-            "`{wanted}` matches more than one table ({}); use the schema-qualified name.",
-            several
-                .iter()
-                .map(|(schema, table)| table_key(schema, &table.name))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-    }
-}
-
-/// The snapshot with only the tables whose key is in `keys`. Foreign keys
-/// are kept as they are, including ones pointing outside the subset.
-pub fn subset(snapshot: &SchemaSnapshot, keys: &HashSet<String>) -> SchemaSnapshot {
-    SchemaSnapshot {
-        schemas: snapshot
-            .schemas
-            .iter()
-            .map(|schema| SchemaInfo {
-                name: schema.name.clone(),
-                tables: schema
-                    .tables
-                    .iter()
-                    .filter(|table| keys.contains(&table_key(&schema.name, &table.name)))
-                    .cloned()
-                    .collect(),
-            })
-            .filter(|schema| !schema.tables.is_empty())
-            .collect(),
-    }
-}
 
 /// One foreign key, seen from the referencing table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +24,8 @@ pub struct Relation<'a> {
 /// Every foreign key in the snapshot, including keys to tables the role
 /// can't see (whose `to` then isn't a table in the snapshot).
 pub fn relations(snapshot: &SchemaSnapshot) -> Vec<Relation<'_>> {
-    tables_of(snapshot)
+    snapshot
+        .tables()
         .flat_map(|(schema, table)| {
             table.foreign_keys.iter().map(move |key| Relation {
                 from: table_key(schema, &table.name),
@@ -143,6 +73,9 @@ pub struct JoinPath {
 /// (e.g. an order joining an address by billing or shipping address), up to
 /// `MAX_PATHS`. Empty when the two tables aren't connected.
 pub fn join_paths(snapshot: &SchemaSnapshot, from: &str, to: &str) -> Vec<Vec<JoinHop>> {
+    if from == to {
+        return Vec::new();
+    }
     let relations = relations(snapshot);
     let mut neighbours: BTreeMap<&str, Vec<JoinHop>> = BTreeMap::new();
     for rel in &relations {
@@ -169,10 +102,6 @@ pub fn join_paths(snapshot: &SchemaSnapshot, from: &str, to: &str) -> Vec<Vec<Jo
                 forward: false,
             });
         }
-    }
-
-    if from == to {
-        return Vec::new();
     }
 
     // Breadth-first by distance, keeping every predecessor hop that reaches
@@ -301,125 +230,13 @@ fn identifier(key: &str) -> String {
 }
 
 #[cfg(test)]
-pub mod test_support {
-    use crate::db::schema::{ColumnInfo, ForeignKeyInfo, SchemaInfo, SchemaSnapshot, TableInfo};
-
-    /// A `public` table with `columns` (the first is the primary key) and one
-    /// single-column foreign key per `(column, referenced table)`.
-    pub fn table(name: &str, columns: &[&str], refs: &[(&str, &str)]) -> TableInfo {
-        TableInfo {
-            name: name.to_string(),
-            columns: columns
-                .iter()
-                .enumerate()
-                .map(|(index, column)| ColumnInfo {
-                    name: (*column).to_string(),
-                    data_type: "bigint".to_string(),
-                    is_primary_key: index == 0,
-                })
-                .collect(),
-            approx_row_count: Some(10),
-            foreign_keys: refs
-                .iter()
-                .map(|(column, target)| ForeignKeyInfo {
-                    name: format!("{name}_{column}_fkey"),
-                    columns: vec![(*column).to_string()],
-                    ref_schema: "public".to_string(),
-                    ref_table: (*target).to_string(),
-                    ref_columns: vec!["id".to_string()],
-                })
-                .collect(),
-        }
-    }
-
-    pub fn snapshot(tables: Vec<TableInfo>) -> SchemaSnapshot {
-        SchemaSnapshot {
-            schemas: vec![SchemaInfo {
-                name: "public".to_string(),
-                tables,
-            }],
-        }
-    }
-
-    /// The docker seed database's shape: customers, addresses, orders with a
-    /// billing and a shipping address, order items, products, categories.
-    pub fn shop() -> SchemaSnapshot {
-        snapshot(vec![
-            table("customers", &["id", "email"], &[]),
-            table(
-                "addresses",
-                &["id", "customer_id"],
-                &[("customer_id", "customers")],
-            ),
-            table("categories", &["id", "name"], &[]),
-            table(
-                "products",
-                &["id", "category_id"],
-                &[("category_id", "categories")],
-            ),
-            table(
-                "orders",
-                &[
-                    "id",
-                    "customer_id",
-                    "billing_address_id",
-                    "shipping_address_id",
-                ],
-                &[
-                    ("customer_id", "customers"),
-                    ("billing_address_id", "addresses"),
-                    ("shipping_address_id", "addresses"),
-                ],
-            ),
-            table(
-                "order_items",
-                &["id", "order_id", "product_id"],
-                &[("order_id", "orders"), ("product_id", "products")],
-            ),
-            table("tags", &["id"], &[]),
-        ])
-    }
-}
-
-#[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::test_support::{shop, snapshot, table};
+    use super::super::test_support::{shop, snapshot, table};
     use super::*;
 
     fn route(hops: &[JoinHop]) -> Vec<String> {
         to_join_path(hops).tables
-    }
-
-    #[test]
-    fn tables_resolve_by_bare_or_qualified_name_ignoring_case() {
-        let shop = shop();
-        assert_eq!(
-            resolve_table_key(&shop, "Orders"),
-            Ok("public.orders".into())
-        );
-        assert_eq!(
-            resolve_table_key(&shop, "public.ORDER_ITEMS"),
-            Ok("public.order_items".into())
-        );
-        assert!(resolve_table_key(&shop, "nope")
-            .unwrap_err()
-            .contains("no table"));
-    }
-
-    #[test]
-    fn a_bare_name_in_two_schemas_is_ambiguous() {
-        let mut snap = snapshot(vec![table("users", &["id"], &[])]);
-        snap.schemas.push(SchemaInfo {
-            name: "auth".to_string(),
-            tables: vec![table("users", &["id"], &[])],
-        });
-        let error = resolve_table_key(&snap, "users").unwrap_err();
-        assert!(error.contains("auth.users") && error.contains("public.users"));
-        assert_eq!(
-            resolve_table_key(&snap, "auth.users"),
-            Ok("auth.users".into())
-        );
     }
 
     #[test]
@@ -531,5 +348,24 @@ mod tests {
             describe_hop(&paths[0][0]),
             "public.customers → public.orders ON public.customers.id = public.orders.customer_id"
         );
+    }
+
+    #[test]
+    fn keys_are_quoted_as_identifiers_and_public_is_left_bare() {
+        assert_eq!(identifier("public.orders"), "orders");
+        assert_eq!(identifier("Sales.Order Items"), "\"Sales\".\"Order Items\"");
+        assert_eq!(identifier("orders"), "orders");
+    }
+
+    #[test]
+    fn column_lists_are_parenthesised() {
+        assert_eq!(column_list(&["a".into()]), "(a)");
+        assert_eq!(column_list(&["a".into(), "b".into()]), "(a, b)");
+    }
+
+    #[test]
+    fn an_empty_path_has_no_sql() {
+        assert_eq!(join_sql(&[]), "");
+        assert_eq!(to_join_path(&[]).tables, Vec::<String>::new());
     }
 }
