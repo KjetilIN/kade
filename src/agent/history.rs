@@ -48,9 +48,12 @@ impl KadeAgentHistoryManager {
 
         for message in &self.messages[self.context_start()..] {
             match message {
-                KadeAgentMessage::User { text } => {
+                KadeAgentMessage::User { text, context } => {
                     flush(&mut turns, &mut assistant);
                     user.push(UserContent::text(text));
+                    if let Some(context) = context {
+                        user.push(UserContent::text(&context.text));
+                    }
                 }
                 KadeAgentMessage::AssistantText { text } => {
                     flush(&mut turns, &mut user);
@@ -144,7 +147,10 @@ mod tests {
     use crate::agent::tools::output::ToolOutput;
 
     fn user(text: &str) -> KadeAgentMessage {
-        KadeAgentMessage::User { text: text.into() }
+        KadeAgentMessage::User {
+            text: text.into(),
+            context: None,
+        }
     }
 
     fn call(id: &str) -> KadeAgentMessage {
@@ -161,6 +167,36 @@ mod tests {
             name: "read_schema".into(),
             output: ToolOutput::ok("public.users", false),
         }
+    }
+
+    #[test]
+    fn diagram_context_is_sent_after_the_user_text() {
+        let mut history = KadeAgentHistoryManager::new(usize::MAX);
+        history.push(KadeAgentMessage::User {
+            text: "how do these relate?".into(),
+            context: Some(crate::agent::message::SelectionContext {
+                tables: vec!["public.orders".into()],
+                text: "Tables the user selected: public.orders".into(),
+            }),
+        });
+        let turns = history.to_request_history();
+        let [Message::User { content }] = turns.as_slice() else {
+            panic!("expected one user turn, got {turns:?}");
+        };
+        let texts: Vec<_> = content
+            .iter()
+            .filter_map(|part| match part {
+                UserContent::Text(text) => Some(text.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "how do these relate?",
+                "Tables the user selected: public.orders"
+            ]
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::notice_banner::notice_icon;
 use crate::agent::commands::{self, is_command, parse_slash_command, CommandOutcome, SlashCommand};
 use crate::agent::core::{missing_key_message, KadeAgentProvider};
 use crate::agent::message::NoticeTier;
+use crate::agent::message::SelectionContext;
 use crate::agent::models::ModelRef;
 use crate::agent::transcript::TurnState;
 use crate::components::{use_toast, ModelPickerRequest};
@@ -256,6 +257,13 @@ pub fn InputSection(
     agent_lock: AgentLock,
     on_agent_stop: Option<EventHandler<()>>,
     on_open_settings: Option<EventHandler<KadeAgentProvider>>,
+    /// A draft for the agent from the diagram's "Custom…" (#212): replaces
+    /// the text and switches to Agent mode.
+    #[props(default)]
+    agent_draft: Option<Signal<Option<String>>>,
+    /// Diagram tables attached to the next agent message, shown as a chip.
+    #[props(default)]
+    attachment: Option<Signal<Option<SelectionContext>>>,
 ) -> Element {
     let on_agent_stop = on_agent_stop.unwrap_or_default();
     let on_open_settings = on_open_settings.unwrap_or_default();
@@ -345,6 +353,22 @@ pub fn InputSection(
         schedule_parse_check(input_value(), parse_generation, error_marker);
     });
 
+    use_effect(move || {
+        let Some(mut agent_draft) = agent_draft else {
+            return;
+        };
+        let Some(text) = agent_draft() else {
+            return;
+        };
+        input_value.set(text);
+        model.set(InputModel::Agent);
+        is_expanded.set(true);
+        agent_draft.set(None);
+        focus_input_at_end(AGENT_INPUT_ID);
+    });
+    let attached =
+        attachment.and_then(|attachment| attachment().map(|context| context.tables.len()));
+
     let modifier = modifier_label(cfg!(target_os = "macos"));
     let line_count = input_value().matches('\n').count() + 1;
     let marker_span = error_marker().map(|(span, _)| span);
@@ -401,6 +425,24 @@ pub fn InputSection(
                         class: "absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-[4px] text-fg-faint transition hover:bg-fg/5",
                         onclick: move |_| is_expanded.set(false),
                         IconChevronDown { class: "h-4 w-4" }
+                    }
+                    if let (Some(count), InputModel::Agent) = (attached, model()) {
+                        div {
+                            id: "composer-attachment",
+                            class: "flex w-fit items-center gap-1.5 rounded-full border border-accent-border px-2 py-0.5 text-[11px] text-accent",
+                            if count == 1 { "1 table attached from the diagram" } else { "{count} tables attached from the diagram" }
+                            button {
+                                r#type: "button",
+                                aria_label: "Remove attached tables",
+                                class: "text-fg-faint hover:text-fg",
+                                onclick: move |_| {
+                                    if let Some(mut attachment) = attachment {
+                                        attachment.set(None);
+                                    }
+                                },
+                                "✕"
+                            }
+                        }
                     }
                     div {
                         class: "flex items-center gap-2 pr-7",

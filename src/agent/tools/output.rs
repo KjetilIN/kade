@@ -1,3 +1,8 @@
+use crate::db::profile::Profile;
+use crate::db::schema_graph::JoinPath;
+use crate::state::diagram::DomainGroup;
+use crate::state::notes::Note;
+
 /// A tool's result. Failures the model can fix (e.g. a SQL syntax error)
 /// are returned here with `is_error` set rather than as a Rust error, so the
 /// model gets to retry.
@@ -8,6 +13,28 @@ pub struct ToolOutput {
     pub is_error: bool,
     /// The content was cut to fit the row/size limit.
     pub truncated: bool,
+    /// Something the app shows or saves because of this call. Never sent to
+    /// the model, which only sees `content`.
+    pub ui: Option<UiAction>,
+}
+
+/// What a finished tool call asks the app to do, applied once per call by
+/// the project page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiAction {
+    /// Highlight a join path on the diagram.
+    ShowJoinPath(JoinPath),
+    /// Open the diagram on just these tables, with a caption.
+    ShowView {
+        tables: Vec<String>,
+        caption: String,
+    },
+    /// Replace the diagram's domain groups and lay them out.
+    SetGroups(Vec<DomainGroup>),
+    /// Save a note the user approved.
+    SaveNote(Note),
+    /// Show a freshly computed cardinality and data-health profile.
+    Profile(Profile),
 }
 
 impl ToolOutput {
@@ -16,6 +43,7 @@ impl ToolOutput {
             content: content.into(),
             is_error: false,
             truncated,
+            ui: None,
         }
     }
 
@@ -24,6 +52,13 @@ impl ToolOutput {
             content: message.into(),
             is_error: true,
             truncated: false,
+            ui: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_ui(mut self, action: UiAction) -> Self {
+        self.ui = Some(action);
+        self
     }
 }

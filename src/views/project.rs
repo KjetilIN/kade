@@ -2,11 +2,14 @@ use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 
-use super::agent_session::{use_agent_session, TurnSettings};
+use super::agent_session::{use_agent_session, AgentSession, TurnSettings};
+use super::diagram_session::{use_diagram_session, DiagramSession};
 use super::ModelLists;
 use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::core::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::agent::message::{NoticeAction, ToolCallId};
+use crate::agent::selection::selection_context;
+use crate::agent::transcript::{self, Block, ChatItem, ToolStatus};
 use crate::components::{
     follow_agent_transcript, tool_row_id, use_toast, AgentLock, ConfirmUnsafeQueryDialog,
     DeleteProjectDialog, InputModel, InputSection, InputSubmission, Nav, OpenSettingsRequest,
@@ -20,6 +23,54 @@ use crate::state::{
     HotkeyBindings, HotkeyCommand, HotkeyScope, ProjectStateManager, SettingsState,
 };
 use crate::Route;
+
+/// What an agent turn reads from settings and the project, captured when
+/// the message is sent.
+fn turn_settings(
+    settings: &SettingsState,
+    model_lists: &ModelLists,
+    diagram: &DiagramSession,
+) -> TurnSettings {
+    TurnSettings {
+        model: ModelSelection::resolve(&settings.selected(), &model_lists.0.read()),
+        query_timeout: settings.query_timeout(),
+        max_rows: settings.default_row_limit as usize,
+        allow_destructive_queries: settings.allow_agent_destructive_queries,
+        notes: diagram.notes.peek().notes.clone(),
+    }
+}
+
+/// Shows the Agent tab and scrolls to one tool call's row, opening its run
+/// first when finished runs are collapsed.
+fn show_tool_call(mut output_view: Signal<OutputView>, agent: AgentSession, call_id: &ToolCallId) {
+    output_view.set(OutputView::Agent);
+    let run_key = transcript::blocks(&agent.items.peek())
+        .into_iter()
+        .find_map(|block| match block {
+            Block::Run(run)
+                if run.items.iter().any(
+                    |item| matches!(item, ChatItem::Tool { call_id: id, .. } if id == call_id),
+                ) =>
+            {
+                Some(run.key)
+            }
+            _ => None,
+        });
+    if let Some(key) = run_key {
+        let mut open_runs = agent.open_runs;
+        open_runs.with_mut(|runs| {
+            runs.insert(key);
+        });
+    }
+    let id = tool_row_id(call_id);
+    spawn(async move {
+        // After the Agent tab has rendered the row.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        document::eval(&format!(
+            "document.getElementById({id:?})?.scrollIntoView({{block:'center'}})"
+        ));
+    });
+}
 
 /// Bundles the two settings-derived values `handle_input`/`execute_statements`
 /// need, purely to keep their argument counts reasonable.
@@ -191,6 +242,7 @@ pub fn ProjectPage(id: String) -> Element {
     let mut pending_execution = use_signal(|| None::<PendingExecution>);
     let mut output_view = use_signal(|| OutputView::Query);
     let agent = use_agent_session();
+    let diagram = use_diagram_session(&id);
     let provider_keys = use_context::<ProviderKeyStatus>().0;
     let mut settings_target = use_context::<SettingsTargetRequest>().0;
     let mut open_settings_request = use_context::<OpenSettingsRequest>().0;
@@ -210,16 +262,76 @@ pub fn ProjectPage(id: String) -> Element {
     let mut show_approval = move || {
         output_view.set(OutputView::Agent);
         if let Some(call_id) = agent.awaiting_approval() {
-            let id = tool_row_id(&call_id);
-            spawn(async move {
-                // After the Agent tab has rendered the row.
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                document::eval(&format!(
-                    "document.getElementById({id:?})?.scrollIntoView({{block:'center'}})"
-                ));
-            });
+            show_tool_call(output_view, agent, &call_id);
         }
     };
+    // Tool results that change the diagram (join paths, views, groups,
+    // notes, profiles) apply once each, as their calls finish.
+    let actions_project = id.clone();
+    use_effect(move || {
+        let calls: Vec<_> = agent
+            .items
+            .read()
+            .iter()
+            .filter_map(|item| match item {
+                ChatItem::Tool {
+                    call_id,
+                    status: ToolStatus::Done(output),
+                    ..
+                } => output.ui.clone().map(|ui| (call_id.clone(), ui)),
+                _ => None,
+            })
+            .collect();
+        if calls.is_empty() {
+            return;
+        }
+        let snapshot = projects
+            .peek()
+            .get_project(&actions_project)
+            .and_then(|project| project.schema().cloned());
+        let (show, errors) = diagram.apply_new(calls, snapshot.as_ref());
+        if show {
+            output_view.set(OutputView::Diagram);
+        }
+        for error in errors {
+            toast.warning(error);
+        }
+    });
+    // Questions asked from the diagram's context menu (#212).
+    let ask_project = id.clone();
+    use_effect(move || {
+        let mut ask = diagram.ask;
+        let Some(request) = ask() else {
+            return;
+        };
+        ask.set(None);
+        let snapshot = projects
+            .peek()
+            .get_project(&ask_project)
+            .and_then(|project| project.schema().cloned())
+            .unwrap_or_default();
+        let context = selection_context(&snapshot, &request.tables);
+        if let Some(prompt) = request.prompt {
+            output_view.set(OutputView::Agent);
+            let settings = turn_settings(&settings.peek(), &model_lists, &diagram);
+            agent.send(projects, &ask_project, prompt, Some(context), &settings);
+            follow_agent_transcript();
+        } else {
+            let mut attached = diagram.attached;
+            let mut draft = diagram.agent_draft;
+            attached.set(Some(context));
+            draft.set(Some(String::new()));
+        }
+    });
+    // A step of the agent's trail picked on the diagram (#211).
+    use_effect(move || {
+        let mut show_call = diagram.show_call;
+        let Some(call_id) = show_call() else {
+            return;
+        };
+        show_call.set(None);
+        show_tool_call(output_view, agent, &call_id);
+    });
     // A statement waiting for approval is answered in the chat, so bring
     // the Agent tab up once for each new one (#128).
     let mut shown_statement = use_signal(|| None::<ToolCallId>);
@@ -420,6 +532,8 @@ pub fn ProjectPage(id: String) -> Element {
                 InputSection {
                     insert_request,
                     schema,
+                    agent_draft: diagram.agent_draft,
+                    attachment: diagram.attached,
                     agent_lock,
                     on_agent_stop: move |()| agent.stop(),
                     on_open_settings: open_provider_settings,
@@ -436,21 +550,15 @@ pub fn ProjectPage(id: String) -> Element {
                                 }
                             } else {
                                 output_view.set(OutputView::Agent);
-                                let settings = settings.read();
+                                let turn = turn_settings(&settings.read(), &model_lists, &diagram);
+                                let mut attached = diagram.attached;
+                                let context = attached.take();
                                 agent.send(
                                     projects,
                                     &project_id_for_input,
                                     input.value,
-                                    &TurnSettings {
-                                        model: ModelSelection::resolve(
-                                            &settings.selected(),
-                                            &model_lists.0.read(),
-                                        ),
-                                        query_timeout: settings.query_timeout(),
-                                        max_rows: settings.default_row_limit as usize,
-                                        allow_destructive_queries: settings
-                                            .allow_agent_destructive_queries,
-                                    },
+                                    context,
+                                    &turn,
                                 );
                                 follow_agent_transcript();
                             }

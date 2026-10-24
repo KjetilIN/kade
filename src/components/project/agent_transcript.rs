@@ -143,6 +143,30 @@ pub fn AgentTranscript(
                             }
                         }
                     },
+                    Block::Context(context) => {
+                        let count = context.tables.len();
+                        let names = context
+                            .tables
+                            .iter()
+                            .map(|table| table.strip_prefix("public.").unwrap_or(table))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        rsx! {
+                            details {
+                                key: "{index}",
+                                class: "agent-context -mt-2 self-end text-right text-[11px] text-fg-muted",
+                                summary { class: "cursor-pointer list-none",
+                                    span { class: "rounded-full border border-accent-border px-2 py-0.5 text-accent",
+                                        if count == 1 { "1 table from the diagram" } else { "{count} tables from the diagram" }
+                                    }
+                                    span { class: "ml-2 text-fg-faint", "{names}" }
+                                }
+                                pre { class: "mt-2 max-w-[80%] whitespace-pre-wrap rounded border border-border bg-bg p-2 text-left font-mono text-fg-muted",
+                                    "{context.text}"
+                                }
+                            }
+                        }
+                    }
                     Block::Assistant(text) => rsx! {
                         MarkdownText { key: "{index}", text }
                     },
@@ -223,6 +247,15 @@ fn RunGroup(
                                     && name == ToolType::ExecuteStatement.name())
                                     .then(|| sql_of(&args).map(str::to_string))
                                     .flatten();
+                                let note = (status == ToolStatus::AwaitingApproval
+                                    && name == ToolType::ProposeNote.name())
+                                    .then(|| note_of(&args))
+                                    .flatten();
+                                if let Some((target, text)) = note {
+                                    rsx! {
+                                        NoteApproval { key: "{call_id.0}", call_id, target, text, on_approve }
+                                    }
+                                } else {
                                 match statement {
                                     Some(sql) => rsx! {
                                         StatementApproval {
@@ -237,6 +270,7 @@ fn RunGroup(
                                         ToolRow { key: "{call_id.0}", call_id, name, args, status, on_approve }
                                     },
                                 }
+                                }
                             }
                             ChatItem::Assistant(text) => rsx! {
                                 div { key: "{index}", class: "text-fg-muted",
@@ -246,6 +280,59 @@ fn RunGroup(
                             _ => rsx! {},
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Where a `propose_note` call would pin its note, and the note.
+fn note_of(args: &serde_json::Value) -> Option<(String, String)> {
+    let table = args.get("table")?.as_str()?;
+    let text = args.get("text")?.as_str()?;
+    let target = match args.get("column").and_then(serde_json::Value::as_str) {
+        Some(column) if !column.trim().is_empty() => format!("{table}.{column}"),
+        _ => table.to_string(),
+    };
+    Some((target, text.to_string()))
+}
+
+/// A note the agent wants to save, waiting for the user (#218).
+#[component]
+fn NoteApproval(
+    call_id: ToolCallId,
+    target: String,
+    text: String,
+    on_approve: EventHandler<(ToolCallId, bool)>,
+) -> Element {
+    let approve_id = call_id.clone();
+    let deny_id = call_id.clone();
+    rsx! {
+        div {
+            id: tool_row_id(&call_id),
+            class: "note-approval flex flex-col gap-2 rounded-[6px] border border-accent-border bg-surface p-3 text-xs",
+            p { class: "text-fg-muted",
+                "The agent wants to save a note on "
+                span { class: "font-mono text-accent", "{target}" }
+            }
+            p { class: "whitespace-pre-wrap text-fg", "{text}" }
+            p { class: "text-[11px] text-fg-faint", "Saved notes show on the diagram and are shared with the agent in later conversations." }
+            div { class: "flex gap-2",
+                Button {
+                    variant: ButtonVariant::Primary,
+                    button_type: "button",
+                    disabled: false,
+                    small: true,
+                    onclick: move |_| on_approve.call((approve_id.clone(), true)),
+                    "Save note"
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    button_type: "button",
+                    disabled: false,
+                    small: true,
+                    onclick: move |_| on_approve.call((deny_id.clone(), false)),
+                    "Discard"
                 }
             }
         }

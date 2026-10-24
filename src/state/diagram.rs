@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use crate::db::schema::{SchemaSnapshot, TableInfo};
+use crate::db::schema_graph::subset;
 
 use super::storage;
 
@@ -21,6 +22,15 @@ const ROW_GAP: f64 = 40.0;
 /// mostly unrelated tables doesn't become one very tall stack.
 const WRAP_HEIGHT: f64 = 1600.0;
 const MIN_CURVE: f64 = 48.0;
+/// Space between a group's cards and the edge of its region; the top also
+/// holds the group's name.
+pub const GROUP_PADDING: f64 = 24.0;
+pub const GROUP_LABEL_HEIGHT: f64 = 28.0;
+const GROUP_GAP: f64 = 80.0;
+/// Group regions wrap onto a new row past this width.
+const GROUPS_ROW_WIDTH: f64 = 2400.0;
+/// The region tables in no group are gathered into.
+pub const OTHER_GROUP: &str = "Other";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Point {
@@ -34,6 +44,38 @@ pub struct Point {
 #[serde(default)]
 pub struct DiagramLayout {
     positions: BTreeMap<String, Point>,
+    /// Named domains the tables are clustered into (#217). Empty means the
+    /// diagram isn't grouped.
+    pub groups: Vec<DomainGroup>,
+    /// Curated subsets of the diagram the user saved by name (#214).
+    pub views: Vec<SavedView>,
+}
+
+/// A named domain and the `schema.table` keys in it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DomainGroup {
+    pub name: String,
+    pub tables: Vec<String>,
+}
+
+/// A saved diagram view: a subset of tables and the caption shown above it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SavedView {
+    pub name: String,
+    pub caption: String,
+    pub tables: Vec<String>,
+}
+
+/// The box drawn behind a group's cards.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupRegion {
+    pub name: String,
+    /// Position in `DiagramLayout::groups`, which picks the region's colour.
+    pub index: usize,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 pub fn table_key(schema: &str, table: &str) -> String {
@@ -167,8 +209,11 @@ impl DiagramLayout {
                 None => added.push((key, card_height(table.columns.len()))),
             }
         }
+        kept.groups.clone_from(&self.groups);
+        kept.views.clone_from(&self.views);
+        kept.prune_groups(snapshot);
         if kept.positions.is_empty() {
-            return Self::auto(snapshot);
+            return kept.relayout(snapshot);
         }
 
         let right = kept
@@ -192,6 +237,172 @@ impl DiagramLayout {
             y += height + ROW_GAP;
         }
         kept
+    }
+
+    /// Fresh positions for every table, keeping groups and views: grouped
+    /// layout when the diagram has groups, layered layout otherwise.
+    #[must_use]
+    pub fn relayout(&self, snapshot: &SchemaSnapshot) -> Self {
+        let mut fresh = if self.groups.is_empty() {
+            Self::auto(snapshot)
+        } else {
+            Self::auto_grouped(snapshot, &self.groups)
+        };
+        fresh.groups.clone_from(&self.groups);
+        fresh.views.clone_from(&self.views);
+        fresh
+    }
+
+    /// Lays out each group on its own with `auto`, then places the groups as
+    /// side-by-side regions that never overlap. Tables in no group go into a
+    /// trailing `OTHER_GROUP` region.
+    pub fn auto_grouped(snapshot: &SchemaSnapshot, groups: &[DomainGroup]) -> Self {
+        let mut members: Vec<(String, Vec<String>)> = groups
+            .iter()
+            .map(|group| (group.name.clone(), group.tables.clone()))
+            .collect();
+        let grouped: HashSet<&String> = groups.iter().flat_map(|group| &group.tables).collect();
+        let rest: Vec<String> = tables(snapshot)
+            .map(|(key, _, _)| key)
+            .filter(|key| !grouped.contains(key))
+            .collect();
+        if !rest.is_empty() {
+            members.push((OTHER_GROUP.to_string(), rest));
+        }
+
+        let mut layout = Self::default();
+        let (mut x, mut y, mut row_height) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for (_, keys) in members {
+            let keys: HashSet<String> = keys.into_iter().collect();
+            let inner = Self::auto(&subset(snapshot, &keys));
+            let Some((min, max)) = inner.bounds(snapshot) else {
+                continue;
+            };
+            let width = 2.0f64.mul_add(GROUP_PADDING, max.x - min.x);
+            let height = 2.0f64.mul_add(GROUP_PADDING, max.y - min.y) + GROUP_LABEL_HEIGHT;
+            if x > 0.0 && x + width > GROUPS_ROW_WIDTH {
+                x = 0.0;
+                y += row_height + GROUP_GAP;
+                row_height = 0.0;
+            }
+            for (key, point) in &inner.positions {
+                layout.set_position(
+                    key,
+                    Point {
+                        x: x + GROUP_PADDING + point.x - min.x,
+                        y: y + GROUP_PADDING + GROUP_LABEL_HEIGHT + point.y - min.y,
+                    },
+                );
+            }
+            x += width + GROUP_GAP;
+            row_height = row_height.max(height);
+        }
+        layout
+    }
+
+    /// Top-left and bottom-right corners around every placed card, or
+    /// `None` when nothing in the snapshot is placed.
+    pub fn bounds(&self, snapshot: &SchemaSnapshot) -> Option<(Point, Point)> {
+        let cards = tables(snapshot).filter_map(|(key, _, table)| {
+            self.position(&key)
+                .map(|p| (p, card_height(table.columns.len())))
+        });
+        cards.fold(None, |acc, (p, height)| {
+            let (min, max) = acc.unwrap_or((p, p));
+            Some((
+                Point {
+                    x: min.x.min(p.x),
+                    y: min.y.min(p.y),
+                },
+                Point {
+                    x: max.x.max(p.x + CARD_WIDTH),
+                    y: max.y.max(p.y + height),
+                },
+            ))
+        })
+    }
+
+    /// The region behind each group, sized to its cards where they are now,
+    /// so dragging a card moves the region's edge with it.
+    pub fn group_regions(&self, snapshot: &SchemaSnapshot) -> Vec<GroupRegion> {
+        self.groups
+            .iter()
+            .enumerate()
+            .filter_map(|(index, group)| {
+                let keys: HashSet<String> = group.tables.iter().cloned().collect();
+                let (min, max) = self.bounds(&subset(snapshot, &keys))?;
+                Some(GroupRegion {
+                    name: group.name.clone(),
+                    index,
+                    x: min.x - GROUP_PADDING,
+                    y: min.y - GROUP_PADDING - GROUP_LABEL_HEIGHT,
+                    width: 2.0f64.mul_add(GROUP_PADDING, max.x - min.x),
+                    height: 2.0f64.mul_add(GROUP_PADDING, max.y - min.y) + GROUP_LABEL_HEIGHT,
+                })
+            })
+            .collect()
+    }
+
+    /// The name of the group `key` is in, if any.
+    pub fn group_of(&self, key: &str) -> Option<&str> {
+        self.groups
+            .iter()
+            .find(|group| group.tables.iter().any(|table| table == key))
+            .map(|group| group.name.as_str())
+    }
+
+    /// Moves `keys` into the group named `name`, creating it when it doesn't
+    /// exist, and drops groups left empty.
+    pub fn move_to_group(&mut self, keys: &[String], name: &str) {
+        for group in &mut self.groups {
+            group.tables.retain(|table| !keys.contains(table));
+        }
+        match self.groups.iter_mut().find(|group| group.name == name) {
+            Some(group) => group.tables.extend(keys.iter().cloned()),
+            None => self.groups.push(DomainGroup {
+                name: name.to_string(),
+                tables: keys.to_vec(),
+            }),
+        }
+        self.groups.retain(|group| !group.tables.is_empty());
+    }
+
+    /// Renames a group; `false` when there's no such group or the new name
+    /// is blank or already taken.
+    pub fn rename_group(&mut self, from: &str, to: &str) -> bool {
+        let to = to.trim();
+        if to.is_empty() || (to != from && self.groups.iter().any(|group| group.name == to)) {
+            return false;
+        }
+        match self.groups.iter_mut().find(|group| group.name == from) {
+            Some(group) => {
+                group.name = to.to_string();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Saves a view under `name`, replacing one with the same name.
+    pub fn save_view(&mut self, view: SavedView) {
+        match self.views.iter_mut().find(|saved| saved.name == view.name) {
+            Some(saved) => *saved = view,
+            None => self.views.push(view),
+        }
+    }
+
+    pub fn delete_view(&mut self, name: &str) {
+        self.views.retain(|view| view.name != name);
+    }
+
+    /// Drops tables that no longer exist from every group, then any group
+    /// left empty. Views keep their tables, since a table may come back.
+    fn prune_groups(&mut self, snapshot: &SchemaSnapshot) {
+        let present: HashSet<String> = tables(snapshot).map(|(key, _, _)| key).collect();
+        for group in &mut self.groups {
+            group.tables.retain(|table| present.contains(table));
+        }
+        self.groups.retain(|group| !group.tables.is_empty());
     }
 }
 
@@ -479,5 +690,134 @@ mod tests {
             DiagramLayout::load_from(base.path(), "../escape"),
             DiagramLayout::default()
         );
+    }
+
+    fn group(name: &str, tables: &[&str]) -> DomainGroup {
+        DomainGroup {
+            name: name.to_string(),
+            tables: tables.iter().map(|t| format!("public.{t}")).collect(),
+        }
+    }
+
+    fn overlaps(a: &GroupRegion, b: &GroupRegion) -> bool {
+        a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    }
+
+    #[test]
+    fn grouped_layout_keeps_each_group_in_its_own_region() {
+        let groups = vec![
+            group("Sales", &["orders", "order_items"]),
+            group("Catalog", &["products"]),
+        ];
+        let mut layout = DiagramLayout::auto_grouped(&shop(), &groups);
+        layout.groups = groups;
+        let regions = layout.group_regions(&shop());
+        assert_eq!(regions.len(), 2);
+        assert!(!overlaps(&regions[0], &regions[1]));
+        // Every table got a place, the ungrouped ones in a trailing "Other" region.
+        for (key, _, _) in tables(&shop()) {
+            assert!(layout.position(&key).is_some(), "{key}");
+        }
+        let other_x = layout.position("public.customers").unwrap().x;
+        assert!(other_x > regions[0].x + regions[0].width);
+        // Cards sit inside their region, below its label.
+        let card = layout.position("public.orders").unwrap();
+        assert!(card.x >= regions[0].x && card.y >= regions[0].y + GROUP_LABEL_HEIGHT);
+    }
+
+    #[test]
+    fn regions_follow_cards_that_were_dragged() {
+        let mut layout = DiagramLayout::auto_grouped(&shop(), &[group("Catalog", &["products"])]);
+        layout.groups = vec![group("Catalog", &["products"])];
+        layout.set_position(
+            "public.products",
+            Point {
+                x: 1000.0,
+                y: 500.0,
+            },
+        );
+        let region = &layout.group_regions(&shop())[0];
+        assert_eq!(region.x, 1000.0 - GROUP_PADDING);
+        assert_eq!(region.y, 500.0 - GROUP_PADDING - GROUP_LABEL_HEIGHT);
+    }
+
+    #[test]
+    fn moving_tables_between_groups_drops_empty_groups() {
+        let mut layout = DiagramLayout {
+            groups: vec![group("A", &["orders"]), group("B", &["products"])],
+            ..DiagramLayout::default()
+        };
+        layout.move_to_group(&["public.orders".to_string()], "B");
+        assert_eq!(layout.groups, [group("B", &["products", "orders"])]);
+        layout.move_to_group(&["public.tags".to_string()], "New");
+        assert_eq!(layout.group_of("public.tags"), Some("New"));
+        assert_eq!(layout.group_of("public.customers"), None);
+    }
+
+    #[test]
+    fn renaming_a_group_needs_a_free_non_blank_name() {
+        let mut layout = DiagramLayout {
+            groups: vec![group("A", &["orders"]), group("B", &["products"])],
+            ..DiagramLayout::default()
+        };
+        assert!(!layout.rename_group("A", "B"));
+        assert!(!layout.rename_group("A", "  "));
+        assert!(!layout.rename_group("Missing", "C"));
+        assert!(layout.rename_group("A", " Sales "));
+        assert_eq!(layout.groups[0].name, "Sales");
+    }
+
+    #[test]
+    fn merging_keeps_groups_and_views_but_prunes_dropped_tables() {
+        let mut saved = DiagramLayout::auto(&shop());
+        saved.groups = vec![group("A", &["orders", "gone"]), group("B", &["gone"])];
+        saved.save_view(SavedView {
+            name: "v".to_string(),
+            caption: "c".to_string(),
+            tables: vec!["public.gone".to_string()],
+        });
+        let merged = saved.merged(&shop());
+        assert_eq!(merged.groups, [group("A", &["orders"])]);
+        assert_eq!(merged.views, saved.views);
+    }
+
+    #[test]
+    fn relayout_is_group_aware_and_keeps_groups() {
+        let mut layout = DiagramLayout::auto(&shop());
+        layout.groups = vec![group("Catalog", &["products"])];
+        let fresh = layout.relayout(&shop());
+        assert_eq!(fresh.groups, layout.groups);
+        assert_eq!(fresh, {
+            let mut expected = DiagramLayout::auto_grouped(&shop(), &layout.groups);
+            expected.groups.clone_from(&layout.groups);
+            expected
+        });
+    }
+
+    #[test]
+    fn views_save_by_name_and_delete() {
+        let mut layout = DiagramLayout::default();
+        let view = |caption: &str| SavedView {
+            name: "Payments".to_string(),
+            caption: caption.to_string(),
+            tables: vec!["public.orders".to_string()],
+        };
+        layout.save_view(view("first"));
+        layout.save_view(view("second"));
+        assert_eq!(layout.views, [view("second")]);
+        layout.delete_view("Payments");
+        assert!(layout.views.is_empty());
+    }
+
+    #[test]
+    fn a_layout_saved_before_groups_and_views_still_loads() {
+        let old: DiagramLayout =
+            serde_json::from_str(r#"{ "positions": { "public.orders": { "x": 1.0, "y": 2.0 } } }"#)
+                .unwrap();
+        assert_eq!(
+            old.position("public.orders"),
+            Some(Point { x: 1.0, y: 2.0 })
+        );
+        assert!(old.groups.is_empty() && old.views.is_empty());
     }
 }

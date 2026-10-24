@@ -21,3 +21,5 @@ pub use settings::{
 };
 
 pub mod diagram;
+pub mod notes;
+pub mod profile_cache;

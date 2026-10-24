@@ -4,7 +4,9 @@
 //! `blocks` then groups each turn's tool calls into one collapsible run.
 
 use crate::agent::core::AgentEvent;
-use crate::agent::message::{AgentNotice, KadeAgentMessage, NoticeTier, ToolCallId};
+use crate::agent::message::{
+    AgentNotice, KadeAgentMessage, NoticeTier, SelectionContext, ToolCallId,
+};
 use crate::agent::tools::output::ToolOutput;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +19,8 @@ pub enum ToolStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatItem {
     User(String),
+    /// Diagram tables attached to the user message right before it.
+    Context(SelectionContext),
     Assistant(String),
     Tool {
         call_id: ToolCallId,
@@ -43,7 +47,10 @@ pub fn from_history(messages: &[KadeAgentMessage]) -> Vec<ChatItem> {
     let mut items = Vec::new();
     for message in messages {
         match message {
-            KadeAgentMessage::User { text } => items.push(ChatItem::User(text.clone())),
+            KadeAgentMessage::User { text, context } => {
+                items.push(ChatItem::User(text.clone()));
+                items.extend(context.clone().map(ChatItem::Context));
+            }
             KadeAgentMessage::AssistantText { text } => {
                 items.push(ChatItem::Assistant(text.clone()));
             }
@@ -109,6 +116,7 @@ pub fn sql_of(args: &serde_json::Value) -> Option<&str> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     User(String),
+    Context(SelectionContext),
     Assistant(String),
     /// A turn's tool calls, and any text between them, shown as one
     /// collapsible group above the answer.
@@ -161,6 +169,13 @@ fn turn_blocks(turn: &[ChatItem], latest: bool, blocks: &mut Vec<Block>) {
     if let Some(text) = user {
         blocks.push(Block::User(text.clone()));
     }
+    let rest = match rest.split_first() {
+        Some((ChatItem::Context(context), rest)) => {
+            blocks.push(Block::Context(context.clone()));
+            rest
+        }
+        _ => rest,
+    };
 
     let notices_from = rest
         .iter()
@@ -373,7 +388,10 @@ mod tests {
     #[test]
     fn history_becomes_one_item_per_message_with_results_folded_in() {
         let items = from_history(&[
-            KadeAgentMessage::User { text: "hi".into() },
+            KadeAgentMessage::User {
+                text: "hi".into(),
+                context: None,
+            },
             KadeAgentMessage::AssistantText {
                 text: "Checking.".into(),
             },
@@ -467,6 +485,7 @@ mod tests {
         let from_history = from_history(&[
             KadeAgentMessage::User {
                 text: "tables?".into(),
+                context: None,
             },
             KadeAgentMessage::AssistantText {
                 text: "Looking.".into(),
@@ -672,7 +691,10 @@ mod tests {
     #[test]
     fn the_run_key_survives_a_rebuild_from_history() {
         let messages = [
-            KadeAgentMessage::User { text: "q".into() },
+            KadeAgentMessage::User {
+                text: "q".into(),
+                context: None,
+            },
             call("a"),
             result("a", ToolOutput::ok("1", false)),
             KadeAgentMessage::AssistantText {
@@ -736,5 +758,36 @@ mod tests {
         // A new turn starts over.
         items.push(ChatItem::User("again".into()));
         assert_eq!(pending_step(&items, true), Some("Thinking…"));
+    }
+
+    #[test]
+    fn diagram_context_shows_after_its_message_and_outside_the_run() {
+        let context = SelectionContext {
+            tables: vec!["public.orders".into()],
+            text: "slice".into(),
+        };
+        let items = from_history(&[
+            KadeAgentMessage::User {
+                text: "q".into(),
+                context: Some(context.clone()),
+            },
+            call("a"),
+            result("a", ToolOutput::ok("1", false)),
+            KadeAgentMessage::AssistantText {
+                text: "answer".into(),
+            },
+        ]);
+        assert_eq!(items[1], ChatItem::Context(context.clone()));
+        let blocks = blocks(&items);
+        assert_eq!(blocks[0], Block::User("q".into()));
+        assert_eq!(blocks[1], Block::Context(context));
+        let Block::Run(run) = &blocks[2] else {
+            panic!("expected the run third, got {blocks:?}");
+        };
+        assert!(run
+            .items
+            .iter()
+            .all(|item| !matches!(item, ChatItem::Context(_))));
+        assert_eq!(blocks[3], Block::Assistant("answer".into()));
     }
 }

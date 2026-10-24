@@ -185,7 +185,7 @@ fn export_json(json: Result<String, String>, mut toast: ToastState) {
     });
 }
 
-fn copy_to_clipboard(text: String, mut toast: ToastState) {
+pub(super) fn copy_to_clipboard(text: String, mut toast: ToastState) {
     spawn(async move {
         if let Err(error) = write_clipboard(text).await {
             toast.error(format!("Could not copy to clipboard: {error}"));
@@ -1246,6 +1246,8 @@ pub fn OutputCanvas(
                     connected,
                     schema_loading,
                     schema,
+                    agent_items,
+                    agent_running,
                 }
             } else {
                 div {

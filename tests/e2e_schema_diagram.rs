@@ -53,6 +53,75 @@ async fn wait_for_style_change(client: &Client, selector: &str, before: &str) ->
     }
 }
 
+/// Dispatches a synthesized mouse event of `kind` at the centre of the
+/// element `selector`, with Shift held when `shift`.
+async fn mouse_on(client: &Client, selector: &str, kind: &str, shift: bool) {
+    let script = format!(
+        "const el = document.querySelector({selector:?});
+         const r = el.getBoundingClientRect();
+         el.dispatchEvent(new MouseEvent({kind:?}, {{ bubbles: true, cancelable: true, button: {button}, buttons: 1, shiftKey: {shift}, clientX: r.left + 20, clientY: r.top + 12 }}));",
+        button = if kind == "contextmenu" { 2 } else { 0 },
+    );
+    client.execute(&script, vec![]).await.unwrap();
+}
+
+/// A click as the diagram sees it: press on the element, release over the
+/// viewport.
+async fn click_card(client: &Client, selector: &str, shift: bool) {
+    mouse_on(client, selector, "mousedown", shift).await;
+    mouse_on(client, "#schema-diagram", "mouseup", shift).await;
+}
+
+/// Clears the selection by clicking the empty background.
+async fn click_background(client: &Client) {
+    client
+        .execute(
+            "const v = document.getElementById('schema-diagram');
+             const r = v.getBoundingClientRect();
+             const ev = (type) => new MouseEvent(type, { bubbles: true, button: 0, buttons: 1, clientX: r.right - 5, clientY: r.bottom - 5 });
+             v.dispatchEvent(ev('mousedown'));
+             v.dispatchEvent(ev('mouseup'));",
+            vec![],
+        )
+        .await
+        .unwrap();
+}
+
+async fn is_selected(client: &Client, selector: &str) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let value = dom::attr(client, Locator::Css(selector), "data-selected").await;
+        if value.as_deref() == Some("true") {
+            return true;
+        }
+        if Instant::now() > deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+fn diagram_json(home: &fixtures::Home) -> std::path::PathBuf {
+    home.path()
+        .join(".kade/projects/kade-e2e-connected/diagram.json")
+}
+
+async fn wait_for_file(path: &std::path::Path, pred: impl Fn(&str) -> bool) -> String {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if pred(&text) {
+            return text;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{} never matched: {text}",
+            path.display()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn open_tab(client: &Client, name: &str) {
     let tab = locator::text_partial("button", name);
     dom::click(client, Locator::XPath(&tab)).await;
@@ -61,7 +130,14 @@ async fn open_tab(client: &Client, name: &str) {
 #[tokio::test(flavor = "current_thread")]
 async fn schema_diagram_tab() {
     let home = fixtures::seeded_home();
-    let (_app, client) = process::launch(PORT, home.path()).await;
+    // The agent input only shows once there's a key. The placeholder is never
+    // sent anywhere: the test only drafts a message.
+    let (_app, client) = process::launch_with_env(
+        PORT,
+        home.path(),
+        &[("ANTHROPIC_API_KEY", fixtures::ANTHROPIC_PLACEHOLDER_KEY)],
+    )
+    .await;
 
     eprintln!("== the Diagram tab draws a card per table ==");
     let open_project_xpath = locator::text_partial("button", "Open project");
@@ -175,4 +251,122 @@ async fn schema_diagram_tab() {
     dom::click(&client, Locator::XPath(&auto_layout)).await;
     let reset_style = wait_for_style_change(&client, ORDERS, &dragged_style).await;
     assert_eq!(reset_style, auto_style);
+
+    eprintln!("== shift-click adds a table to the selection ==");
+    click_background(&client).await;
+    click_card(&client, CUSTOMERS, false).await;
+    click_card(&client, ORDERS, true).await;
+    assert!(
+        is_selected(&client, CUSTOMERS).await,
+        "customers stays selected"
+    );
+    assert!(
+        is_selected(&client, ORDERS).await,
+        "orders joins the selection"
+    );
+    click_card(&client, ORDERS, true).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while dom::attr(&client, Locator::Css(ORDERS), "data-selected")
+        .await
+        .as_deref()
+        != Some("false")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "shift-click never deselected orders"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    eprintln!("== a shift-drag lasso selects every card it crosses ==");
+    click_background(&client).await;
+    let lasso = format!(
+        "const a = document.querySelector({CUSTOMERS:?}).getBoundingClientRect();
+         const b = document.querySelector({ORDERS:?}).getBoundingClientRect();
+         const v = document.getElementById('schema-diagram');
+         const left = Math.min(a.left, b.left) + 4, top = Math.min(a.top, b.top) + 4;
+         const right = Math.max(a.left, b.left) + 8, bottom = Math.max(a.top, b.top) + 8;
+         const ev = (type, x, y) => new MouseEvent(type, {{ bubbles: true, button: 0, buttons: 1, shiftKey: true, clientX: x, clientY: y }});
+         v.dispatchEvent(ev('mousedown', left, top));
+         v.dispatchEvent(ev('mousemove', right, bottom));
+         v.dispatchEvent(ev('mouseup', right, bottom));"
+    );
+    client.execute(&lasso, vec![]).await.unwrap();
+    assert!(
+        is_selected(&client, CUSTOMERS).await,
+        "the lasso catches customers"
+    );
+    assert!(
+        is_selected(&client, ORDERS).await,
+        "the lasso catches orders"
+    );
+
+    eprintln!("== right-click opens the menu for the selection ==");
+    mouse_on(&client, ORDERS, "contextmenu", false).await;
+    let heading = dom::wait_for_text(&client, Locator::Css("#schema-diagram-menu"), |t| {
+        t.contains("2 tables")
+    })
+    .await;
+    assert!(heading.contains("Explain how these relate"), "{heading}");
+
+    eprintln!("== Custom… drafts an agent message with the tables attached ==");
+    dom::click(
+        &client,
+        Locator::XPath(&locator::text_exact("button", "Custom…")),
+    )
+    .await;
+    let chip = dom::wait_for_text(&client, Locator::Css("#composer-attachment"), |t| {
+        t.contains("2 tables")
+    })
+    .await;
+    assert!(chip.contains("2 tables attached"), "{chip}");
+    assert!(dom::displayed(&client, Locator::Css("#agent-input")).await);
+    dom::click(
+        &client,
+        Locator::XPath(&locator::aria("Remove attached tables")),
+    )
+    .await;
+    assert!(dom::not_exists(&client, Locator::Css("#composer-attachment")).await);
+
+    eprintln!("== Show only these opens a view that can be saved ==");
+    mouse_on(&client, ORDERS, "contextmenu", false).await;
+    dom::click(
+        &client,
+        Locator::XPath(&locator::text_exact("button", "Show only these")),
+    )
+    .await;
+    assert!(dom::displayed(&client, Locator::Css("#schema-diagram-view")).await);
+    let payments = r#"#schema-diagram [data-table="public.payments"]"#;
+    assert!(dom::not_exists(&client, Locator::Css(payments)).await);
+    assert!(dom::displayed(&client, Locator::Css(ORDERS)).await);
+    dom::set_value(&client, Locator::Css("#schema-diagram-view-name"), "Buyers").await;
+    dom::click(&client, Locator::XPath(&locator::aria("Save view"))).await;
+    wait_for_file(&diagram_json(&home), |text| text.contains("\"Buyers\"")).await;
+
+    eprintln!("== leaving the view shows every table again ==");
+    dom::click(&client, Locator::XPath(&locator::aria("Exit view"))).await;
+    assert!(dom::displayed(&client, Locator::Css(payments)).await);
+
+    eprintln!("== the saved view reopens from the Views menu ==");
+    client
+        .execute(
+            "const s = document.getElementById('schema-diagram-views');
+             s.value = 'Buyers';
+             s.dispatchEvent(new Event('change', { bubbles: true }));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let banner = dom::wait_for_text(&client, Locator::Css("#schema-diagram-view"), |t| {
+        t.contains("Buyers")
+    })
+    .await;
+    assert!(banner.contains("2 tables"), "{banner}");
+    assert!(dom::not_exists(&client, Locator::Css(payments)).await);
+
+    eprintln!("== deleting the view removes it from diagram.json ==");
+    dom::click(&client, Locator::XPath(&locator::aria("Delete view"))).await;
+    assert!(dom::displayed(&client, Locator::Css(payments)).await);
+    wait_for_file(&diagram_json(&home), |text| !text.contains("Buyers")).await;
+    assert!(dom::not_exists(&client, Locator::Css("#schema-diagram-views")).await);
 }

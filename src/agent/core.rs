@@ -16,6 +16,7 @@ use rig::operation::Completion;
 use rig::providers::anthropic::Anthropic;
 
 use crate::agent::history::KadeAgentHistoryManager;
+use crate::agent::message::SelectionContext;
 use crate::agent::message::{AgentNotice, KadeAgentMessage, NoticeAction, ToolCallId};
 use crate::agent::models::{ModelRef, ProviderModels};
 use crate::agent::openai;
@@ -36,7 +37,9 @@ data. Prefer small, targeted queries (LIMIT, \
 aggregates). When you show SQL to the user, make it correct for Postgres. Be concise. \
 Don't narrate your steps or announce which tool you're about to call: call tools without \
 commentary, and only write text for the final answer or when you need to ask the user \
-something.";
+something. The user also sees the schema as a diagram: use find_join_path before joining \
+across several tables, show_in_diagram when a picture answers best, and propose_note to \
+save a fact you verified about a table for later conversations.";
 
 /// Appended to the system prompt in read-only mode.
 const READ_ONLY_PROMPT: &str = "You can't change the database. When the user asks for a \
@@ -540,6 +543,11 @@ impl KadeAgent {
     }
 
     /// Applies the current query timeout and row limit settings.
+    /// The project's saved notes, handed to the agent with tool results.
+    pub fn set_notes(&mut self, notes: Vec<crate::state::notes::Note>) {
+        self.tools.set_notes(notes);
+    }
+
     pub const fn set_tool_limits(&mut self, query_timeout: std::time::Duration, max_rows: usize) {
         self.tools.set_limits(query_timeout, max_rows);
     }
@@ -593,6 +601,7 @@ impl KadeAgent {
     pub async fn send(
         &mut self,
         user_text: String,
+        context: Option<SelectionContext>,
         mut events: impl FnMut(AgentEvent),
     ) -> Result<(), AgentError> {
         if !self.awaiting_approval.is_empty() {
@@ -602,8 +611,10 @@ impl KadeAgent {
             return Err(AgentError::NoModel(self.selection.provider));
         }
         self.cancelled.store(false, Ordering::Relaxed);
-        self.history
-            .push(KadeAgentMessage::User { text: user_text });
+        self.history.push(KadeAgentMessage::User {
+            text: user_text,
+            context,
+        });
         self.finish_turn(&mut events).await
     }
 
@@ -760,7 +771,12 @@ impl KadeAgent {
             return;
         };
 
-        match decide(tool.effect(&call.args), self.config.permission_mode) {
+        let decision = if tool.needs_user_approval() {
+            PermissionDecision::Ask
+        } else {
+            decide(tool.effect(&call.args), self.config.permission_mode)
+        };
+        match decision {
             PermissionDecision::Allow => {
                 let output = self.execute(&call, events).await;
                 self.record_result(call, output, events);
@@ -887,7 +903,9 @@ mod tests {
 
     async fn send(agent: &mut KadeAgent, text: &str) -> (Result<(), AgentError>, Vec<AgentEvent>) {
         let mut events = Vec::new();
-        let result = agent.send(text.into(), |event| events.push(event)).await;
+        let result = agent
+            .send(text.into(), None, |event| events.push(event))
+            .await;
         (result, events)
     }
 
@@ -1101,7 +1119,7 @@ mod tests {
         let cancel = agent.cancel_handle();
 
         let result = agent
-            .send("go".into(), |event| {
+            .send("go".into(), None, |event| {
                 if matches!(event, AgentEvent::ToolCallFinished { .. }) {
                     cancel.store(true, Ordering::Relaxed);
                 }
@@ -1150,9 +1168,10 @@ mod tests {
             name: "execute_statement".into(),
             args: json!({ "sql": "DELETE FROM users" }),
         };
-        agent
-            .history
-            .push(KadeAgentMessage::User { text: "go".into() });
+        agent.history.push(KadeAgentMessage::User {
+            text: "go".into(),
+            context: None,
+        });
         agent.history.push(KadeAgentMessage::ToolCall {
             id: call.id.clone(),
             name: call.name.clone(),
@@ -1305,6 +1324,36 @@ mod tests {
             1,
             "the turn pauses until the user answers"
         );
+    }
+
+    #[tokio::test]
+    async fn a_proposed_note_waits_for_approval_in_every_mode() {
+        for mode in [
+            PermissionMode::ReadOnly,
+            PermissionMode::AskBeforeWrite,
+            PermissionMode::AllowWrites,
+        ] {
+            let model = MockCompletionModel::from_turns([MockTurn::tool_call(
+                "a",
+                "propose_note",
+                json!({ "table": "orders", "text": "amounts are in cents" }),
+            )]);
+            let mut agent = agent(
+                &model,
+                AgentConfig {
+                    permission_mode: mode,
+                    ..AgentConfig::default()
+                },
+            );
+
+            let (result, events) = send(&mut agent, "remember that").await;
+
+            assert!(result.is_ok());
+            assert!(offered_tools(&model.requests()[0]).contains(&"propose_note".to_string()));
+            assert!(events.iter().any(|event| matches!(event,
+                AgentEvent::ApprovalRequired { name, .. } if name == "propose_note")));
+            assert_eq!(agent.awaiting_approval().count(), 1, "{mode:?}");
+        }
     }
 
     #[tokio::test]
