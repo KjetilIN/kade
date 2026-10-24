@@ -1,4 +1,4 @@
-use crate::db::driver::ConnectionInfo;
+use crate::db::connection::ConnectionInfo;
 
 pub(super) fn connection_info_from_inputs(
     host: &str,

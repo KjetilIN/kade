@@ -20,7 +20,7 @@ mod suggestion;
 use classify::{classify_fields, extract_pg_fields};
 use headline::{generic_headline, timeout_headline};
 
-use crate::db::driver::QueryError;
+use crate::db::error::QueryError;
 use crate::db::schema::SchemaSnapshot;
 use crate::sql::lexer::Span;
 use crate::sql::statements::statement_spans;

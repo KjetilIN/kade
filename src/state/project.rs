@@ -1,5 +1,6 @@
 use super::storage::{self, LoadFailure, SaveFailure};
-use crate::db::driver::{QueryError, SqlDriver};
+use crate::db::driver::SqlDriver;
+use crate::db::error::QueryError;
 use crate::db::schema::SchemaSnapshot;
 use std::{fs, path::Path, time::Duration};
 
@@ -57,7 +58,7 @@ impl ProjectState {
         &self.driver
     }
 
-    /// See `db::driver::ConnectionInfo::ensure_credential_stored`. Called
+    /// See `db::connection::ConnectionInfo::ensure_credential_stored`. Called
     /// before every save so a password that's still only in memory (new,
     /// or whose earlier credential-store save failed) gets another chance
     /// to move there instead of being written to disk.

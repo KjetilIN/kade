@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 
-use crate::db::driver::QueryError;
+use crate::db::error::QueryError;
 use crate::db::query_error::{self, FailedStatement};
 use crate::db::result::{QueryOutput, QueryStats};
 use crate::sql::statements::{split_statements, statements_needing_confirmation};

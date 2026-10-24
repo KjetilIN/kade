@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
-use crate::db::driver::{ConnectionInfo, DatabaseDriverType, SqlDriver};
+use crate::db::connection::ConnectionInfo;
+use crate::db::driver::{DatabaseDriverType, SqlDriver};
 use crate::state::{ProjectState, ProjectStateManager, SaveFailure};
 
 // Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
