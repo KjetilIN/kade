@@ -1,6 +1,8 @@
 //! Conversation history: the full record the UI renders, plus a trimmed
 //! view of it sent to the model.
 
+use std::collections::HashSet;
+
 use rig::message::{
     AssistantContent, CallId, Message, ToolName, ToolResult, ToolResultContent, UserContent,
 };
@@ -88,18 +90,23 @@ impl KadeAgentHistoryManager {
         turns
     }
 
-    /// Tool calls that don't have a matching result yet.
+    /// Tool calls that don't have a matching result yet, in call order.
     pub fn pending_tool_calls(&self) -> Vec<(&ToolCallId, &str)> {
+        let answered: HashSet<&ToolCallId> = self
+            .messages
+            .iter()
+            .filter_map(|message| match message {
+                KadeAgentMessage::ToolResult { call_id, .. } => Some(call_id),
+                _ => None,
+            })
+            .collect();
         self.messages
             .iter()
             .filter_map(|message| match message {
-                KadeAgentMessage::ToolCall { id, name, .. } => Some((id, name.as_str())),
+                KadeAgentMessage::ToolCall { id, name, .. } if !answered.contains(id) => {
+                    Some((id, name.as_str()))
+                }
                 _ => None,
-            })
-            .filter(|(id, _)| {
-                !self.messages.iter().any(|message| {
-                    matches!(message, KadeAgentMessage::ToolResult { call_id, .. } if call_id == *id)
-                })
             })
             .collect()
     }
@@ -303,5 +310,30 @@ mod tests {
         // Starts at "new question": user, assistant (call b), user (result b).
         assert_eq!(turns.len(), 3);
         assert!(matches!(&turns[0], Message::User { content } if content.len() == 1));
+    }
+
+    #[test]
+    fn pending_calls_keep_their_call_order() {
+        let mut history = KadeAgentHistoryManager::new(usize::MAX);
+        history.push(user("go"));
+        for message in [call("c"), call("a"), result("c"), call("b")] {
+            history.push(message);
+        }
+        let pending: Vec<&str> = history
+            .pending_tool_calls()
+            .into_iter()
+            .map(|(id, _)| id.0.as_str())
+            .collect();
+        assert_eq!(pending, ["a", "b"]);
+    }
+
+    #[test]
+    fn a_history_without_a_user_message_is_sent_whole() {
+        let mut history = KadeAgentHistoryManager::new(1);
+        history.push(KadeAgentMessage::AssistantText {
+            text: "left over".into(),
+        });
+        assert_eq!(history.context_start(), 0);
+        assert_eq!(history.to_request_history().len(), 1);
     }
 }
