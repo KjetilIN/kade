@@ -18,12 +18,12 @@ Ask your database questions in plain English and watch the agent read the schema
 </div>
 
 <p align="center">
-  <a href="docs/showcase/videos/short/s-agent-tool-run.mp4">
-    <img src="docs/showcase/previews/s-agent-tool-run.gif" alt="A question in plain English, the agent's tool calls streaming in one by one with their SQL, then an answer with a table of real numbers" width="90%" />
+  <a href="docs/showcase/videos/long/l1-analyst-story.mp4">
+    <img src="docs/showcase/previews/hero-l1.webp" alt="One analyst session: a question in plain English, the agent's tool calls with their SQL, an answer from real data, a follow-up with a diagram, the schema diagram with cardinality, and the SQL editor" width="100%" />
   </a>
 </p>
 
-<p align="center"><sub>Ask a question → see every query the agent runs → get an answer from your real data.</sub></p>
+<p align="center"><sub>One analyst session in 30 seconds · <a href="docs/showcase/videos/long/l1-analyst-story.mp4">▶ watch the full 60-second promo with sound</a></sub></p>
 
 ## What is kade?
 
@@ -47,123 +47,82 @@ Ask your database questions in plain English and watch the agent read the schema
 
 ## ✨ Features
 
-### 🤖 Database agent
-
-<table>
-<tr>
-<td width="55%" valign="top"><a href="docs/showcase/videos/short/s-diagram-lasso-ask.mp4"><img src="docs/showcase/previews/s-diagram-lasso-ask.gif" alt="Tables lassoed on the diagram, a question asked about them, and the agent answering in the chat" width="100%"></a><br><sub>▶ <a href="docs/showcase/videos/short/s-diagram-lasso-ask.mp4">Watch the clip</a></sub></td>
-<td width="45%" valign="top">
-
-- **Ask in plain English.** The agent reads your schema, writes SQL, runs it and answers with real data.
-- **See every step.** Each tool call shows its SQL and output, then the run collapses to `N steps` above the answer.
-- **Rich answers.** Markdown with tables, highlighted SQL and small diagrams of the tables it joined.
-- **Keep going.** Follow up in the same conversation, or select tables on the diagram and ask about them.
-- **It learns.** The agent can propose notes about your data; saved notes are shared with it in later chats.
-- **Stay in control.** Stop a turn at any time, switch models with `/model`, and start over with `/clear`.
-
-</td>
-</tr>
-</table>
-
 ### 🗺️ Schema diagram
 
-<table>
-<tr>
-<td width="45%" valign="top">
+**See how your data really connects.**
 
-- **Auto-layout** turns any schema into a readable map, with tables grouped into domains, which the agent can also do for you.
-- **Observed cardinality.** Turn on Relations to label every edge with what your data really holds, such as `1:N · avg 2.5`.
-- **Join paths.** Ask how two tables connect and the route lights up with the SQL to join them.
-- **Saved views** narrow the diagram to the tables you care about.
-- **Notes** on tables and columns, from you or the agent, show as badges on the cards.
+<a href="docs/showcase/videos/short/s-diagram-relations.mp4"><img src="docs/showcase/previews/feature-diagram.gif" alt="The schema diagram with domain groups, and the Relations overlay labelling every edge with its observed cardinality" width="100%" /></a>
 
-</td>
-<td width="55%" valign="top"><a href="docs/showcase/videos/short/s-diagram-relations.mp4"><img src="docs/showcase/previews/s-diagram-relations.gif" alt="The Relations overlay profiling the data and labelling each relation with its observed cardinality" width="100%"></a><br><sub>▶ <a href="docs/showcase/videos/short/s-diagram-relations.mp4">Watch the clip</a></sub></td>
-</tr>
-</table>
+- **Auto-layout and domain groups** turn any schema into a readable map. The agent can group tables for you.
+- **Observed cardinality** on every relation, profiled from your data, such as `1:N · avg 2.5`.
+- **Join paths, saved views and notes.** See how two tables connect, keep the views you use, and annotate tables and columns.
 
-### 🧑‍💻 SQL editor
+<sub>▶ <a href="docs/showcase/videos/short/s-diagram-relations.mp4">Relations clip</a> · <a href="docs/showcase/videos/short/s-diagram-join-path.mp4">Join paths</a> · <a href="docs/showcase/videos/long/l2-diagram-deep-dive.mp4">Diagram deep-dive (62s)</a></sub>
 
-<table>
-<tr>
-<td width="55%" valign="top"><a href="docs/showcase/videos/short/s-editor-autocomplete-errors.mp4"><img src="docs/showcase/previews/s-editor-autocomplete-errors.gif" alt="Table and column autocomplete in the editor, and a parse error flagged inline before running" width="100%"></a><br><sub>▶ <a href="docs/showcase/videos/short/s-editor-autocomplete-errors.mp4">Watch the clip</a></sub></td>
-<td width="45%" valign="top">
+### 🤖 Database agent
 
-- Syntax highlighting, and autocomplete for tables and columns.
-- Parse errors are flagged inline as you type.
-- Query errors are classified, shown next to the failing statement, and come with a suggestion to fix them.
-- A schema browser with approximate row counts. Click a name to insert it.
+**Ask in plain English, see every step.**
 
-</td>
-</tr>
-</table>
+<a href="docs/showcase/videos/short/s-agent-tool-run.mp4"><img src="docs/showcase/previews/feature-agent.gif" alt="A question, the agent's tool calls streaming in with their SQL and output, then the answer" width="100%" /></a>
 
-### 📊 Results
+- **Every tool call is visible**, with its SQL and output, and the run collapses to `N steps` above the answer.
+- **Keep going.** Follow up, get small diagrams of the joined tables, and let it save notes it reuses in later chats.
+- **Stay in control.** Switch models with `/model`, start over with `/clear`, and stop a turn at any time.
 
-<table>
-<tr>
-<td width="45%" valign="top">
+<sub>▶ <a href="docs/showcase/videos/short/s-agent-tool-run.mp4">Tool-run clip</a> · <a href="docs/showcase/videos/short/s-diagram-lasso-ask.mp4">Ask from the diagram</a> · <a href="docs/showcase/videos/long/l5-hard-question.mp4">A hard question (60s)</a></sub>
 
-- Sort, resize and reorder columns, and page through large results.
-- Open any cell to read its full value.
-- Copy a cell, a row or the whole table.
-- Export to CSV or JSON.
+### 🧑‍💻 SQL editor and results
 
-</td>
-<td width="55%" valign="top"><a href="docs/showcase/videos/short/s-results-grid.mp4"><img src="docs/showcase/previews/s-results-grid.gif" alt="The results grid being sorted, a column resized and reordered, a long cell opened, and the export menu" width="100%"></a><br><sub>▶ <a href="docs/showcase/videos/short/s-results-grid.mp4">Watch the clip</a></sub></td>
-</tr>
-</table>
+**Prefer SQL? It's a real editor.**
+
+<a href="docs/showcase/videos/short/s-editor-autocomplete-errors.mp4"><img src="docs/showcase/previews/feature-sql.gif" alt="Table and column autocomplete in the SQL editor, and a parse error flagged inline before running" width="100%" /></a>
+
+- **Autocomplete** for tables and columns, parse errors flagged as you type, and classified query errors with a suggested fix.
+- **Schema browser** with approximate row counts. Click a name to insert it.
+- **Results grid** with sort, resize, reorder, paging, cell detail, copy, and export to CSV or JSON.
+
+<sub>▶ <a href="docs/showcase/videos/short/s-editor-autocomplete-errors.mp4">Editor clip</a> · <a href="docs/showcase/videos/short/s-results-grid.mp4">Results grid</a> · <a href="docs/showcase/videos/long/l3-sql-power-user.mp4">SQL power user (60s)</a></sub>
 
 ### 🔒 Safe by design
 
-<table>
-<tr>
-<td width="55%" valign="top"><a href="docs/showcase/videos/short/s-editor-unsafe-guard.mp4"><img src="docs/showcase/previews/s-editor-unsafe-guard.gif" alt="An UPDATE without a WHERE clause stopped by the Confirm Query dialog" width="100%"></a><br><sub>▶ <a href="docs/showcase/videos/short/s-editor-unsafe-guard.mp4">Watch the clip</a></sub></td>
-<td width="45%" valign="top">
+**Point it at a real database.**
+
+<a href="docs/showcase/videos/short/s-editor-unsafe-guard.mp4"><img src="docs/showcase/previews/feature-safety.gif" alt="An UPDATE without a WHERE clause stopped by the Confirm Query dialog" width="100%" /></a>
 
 - **Read-only by default.** The agent's queries run in a Postgres `READ ONLY` transaction that is always rolled back.
-- **You approve every change.** Statements that change data show a "Run this statement?" card labelled *Read*, *Changes rows* or *Destructive*. Approve with `⌘Y` or reject with `⌘N`. Running them without asking is an opt-in setting.
-- **Guarded editor.** `UPDATE` or `DELETE` without a `WHERE` clause asks for confirmation first.
-- **Secrets stay secret.** Passwords and API keys live in the OS credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service), unlocked with Touch ID or Windows Hello.
+- **You approve every change.** Statements that change data wait on a "Run this statement?" card (`⌘Y` to run). Running them without asking is opt-in.
+- **Guarded and locked.** `UPDATE` or `DELETE` without `WHERE` asks first. Passwords and API keys live in the OS keychain, behind Touch ID or Windows Hello.
 
-</td>
-</tr>
-</table>
+<sub>▶ <a href="docs/showcase/videos/short/s-editor-unsafe-guard.mp4">Unsafe-query guard</a> · <a href="docs/showcase/videos/short/s-agent-errors-stop.mp4">Errors and stop</a> · <a href="docs/showcase/videos/long/l4-safe-agent.mp4">Safe by design (63s)</a></sub>
 
 ### 🎨 Made to fit you
 
-<table>
-<tr>
-<td width="45%" valign="top">
+**Your model, your theme, your keys.**
 
-- Dark and light themes, with a choice of four accent colours.
-- Anthropic, OpenAI or OpenCode Go, with the model list fetched live. Switch with `/model` or `⌘M`.
-- A rebindable keymap: `⌘N` new project, `⌘O` open project, `⌘R` refresh schema, `⌘,` Settings.
-- Editor font size, tab width, query timeout and row limit are all configurable.
+<a href="docs/showcase/videos/short/s-app-themes-accents.mp4"><img src="docs/showcase/previews/feature-you.gif" alt="Switching between dark and light themes and cycling the accent colour" width="100%" /></a>
 
-</td>
-<td width="55%" valign="top"><a href="docs/showcase/videos/short/s-app-themes-accents.mp4"><img src="docs/showcase/previews/s-app-themes-accents.gif" alt="Switching between dark and light themes and cycling the accent colour" width="100%"></a><br><sub>▶ <a href="docs/showcase/videos/short/s-app-themes-accents.mp4">Watch the clip</a></sub></td>
-</tr>
-</table>
+- **Dark and light themes** with four accent colours.
+- **Anthropic, OpenAI or OpenCode Go**, with the model list fetched live. Switch with `/model` or `⌘M`.
+- **A rebindable keymap** plus editor font size, tab width, query timeout and row limit.
+
+<sub>▶ <a href="docs/showcase/videos/short/s-app-themes-accents.mp4">Themes clip</a> · <a href="docs/showcase/videos/short/s-agent-model-picker.mp4">Model picker</a> · <a href="docs/showcase/videos/short/s-settings-keymap.mp4">Keymap</a></sub>
 
 ## 🎬 Watch the promos
 
-Five one-minute promos. Click a poster to play it, or browse all [16 feature clips and 144 screenshots](docs/showcase/README.md).
+Four more one-minute promos, each about one side of kade. Click a card to play it with sound.
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/showcase/videos/long/l1-analyst-story.mp4"><img src="docs/showcase/posters/l1-analyst-story.jpg" alt="Analyst story" width="100%"></a><br><b>Analyst story</b><br><sub>Ask, follow up, save a note, explore the diagram, write SQL.</sub></td>
-<td width="50%" valign="top"><a href="docs/showcase/videos/long/l5-hard-question.mp4"><img src="docs/showcase/posters/l5-hard-question.jpg" alt="A hard question" width="100%"></a><br><b>A hard question</b><br><sub>A long, multi-turn analysis with a recovered failure.</sub></td>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l2-diagram-deep-dive.mp4"><img src="docs/showcase/previews/promo-l2.webp" alt="Diagram deep-dive" width="100%" /></a><br><b><a href="docs/showcase/videos/long/l2-diagram-deep-dive.mp4">Diagram deep-dive</a></b> · 62s<br><sub>Auto-layout, agent-made groups, observed cardinality, join paths, saved views and notes.</sub></td>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l5-hard-question.mp4"><img src="docs/showcase/previews/promo-l5.webp" alt="A hard question" width="100%" /></a><br><b><a href="docs/showcase/videos/long/l5-hard-question.mp4">A hard question</a></b> · 60s<br><sub>A long, multi-turn analysis with a recovered failure and a cohort-retention answer.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/showcase/videos/long/l2-diagram-deep-dive.mp4"><img src="docs/showcase/posters/l2-diagram-deep-dive.jpg" alt="Diagram deep-dive" width="100%"></a><br><b>Diagram deep-dive</b><br><sub>Groups, observed cardinality, join paths, views and notes.</sub></td>
-<td width="50%" valign="top"><a href="docs/showcase/videos/long/l3-sql-power-user.mp4"><img src="docs/showcase/posters/l3-sql-power-user.jpg" alt="SQL power user" width="100%"></a><br><b>SQL power user</b><br><sub>Autocomplete, inline errors, the results grid and the unsafe-query guard.</sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="docs/showcase/videos/long/l4-safe-agent.mp4"><img src="docs/showcase/posters/l4-safe-agent.jpg" alt="Safe by design" width="100%"></a><br><b>Safe by design</b><br><sub>Keychain unlock, read-only queries, approvals and clear errors.</sub></td>
-<td width="50%" valign="top"><a href="docs/showcase/README.md"><img src="docs/showcase/screenshots/ui/diagram-join-path.png" alt="The full showcase" width="100%"></a><br><b>The full showcase</b><br><sub>16 feature clips, 91 screenshots and 53 close-ups. <a href="docs/showcase/README.md">Open it</a>.</sub></td>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l3-sql-power-user.mp4"><img src="docs/showcase/previews/promo-l3.webp" alt="SQL power user" width="100%" /></a><br><b><a href="docs/showcase/videos/long/l3-sql-power-user.mp4">SQL power user</a></b> · 60s<br><sub>Autocomplete, inline and classified errors, the results grid and the unsafe-query guard.</sub></td>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l4-safe-agent.mp4"><img src="docs/showcase/previews/promo-l4.webp" alt="Safe by design" width="100%" /></a><br><b><a href="docs/showcase/videos/long/l4-safe-agent.mp4">Safe by design</a></b> · 63s<br><sub>Keychain unlock, read-only queries, approval cards, stop and plain-language errors.</sub></td>
 </tr>
 </table>
+
+Plus the [analyst story](docs/showcase/videos/long/l1-analyst-story.mp4) at the top, and [16 feature clips and 144 screenshots](docs/showcase/README.md) in the showcase.
 
 <sub>The videos and screenshots are rendered from kade's UI code with numbers from the <a href="docs/local-database.md">sample database</a>, not screen-recorded. The prompts behind them are in <a href="docs/showcase/prompts/">docs/showcase/prompts</a>.</sub>
 
