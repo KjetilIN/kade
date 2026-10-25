@@ -1,4 +1,4 @@
-use crate::agent::core::KadeAgentProvider;
+use crate::agent::KadeAgentProvider;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Page {

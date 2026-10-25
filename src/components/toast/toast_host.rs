@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
-use super::state::use_toast;
 use super::ToastCard;
+use crate::contexts::toast::use_toast;
 
 #[component]
 pub fn ToastHost() -> Element {

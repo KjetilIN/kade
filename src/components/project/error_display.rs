@@ -1,6 +1,9 @@
 use dioxus::prelude::*;
 
+use crate::components::js::copy_to_clipboard;
+use crate::components::syntax::syntax_class;
 use crate::components::{Button, ButtonVariant, IconCheck, IconErrorCircle};
+use crate::contexts::toast::use_toast;
 use crate::db::query_error::ClassifiedQueryError;
 use crate::sql::highlight::{apply_error_marker, highlighted_spans};
 
@@ -10,10 +13,13 @@ use crate::sql::highlight::{apply_error_marker, highlighted_spans};
 #[component]
 pub fn QueryErrorDisplay(error: ClassifiedQueryError, on_rerun: EventHandler<String>) -> Element {
     let mut copied = use_signal(|| false);
+    let toast = use_toast();
     let segments = apply_error_marker(
         highlighted_spans(&error.statement_text),
         error.position_span,
-    );
+    )
+    .into_iter()
+    .map(|(text, syntax, is_error)| (text, syntax_class(syntax), is_error));
     let has_position = error.position_span.is_some();
 
     rsx! {
@@ -89,9 +95,7 @@ pub fn QueryErrorDisplay(error: ClassifiedQueryError, on_rerun: EventHandler<Str
                     r#type: "button",
                     class: "text-xs text-fg-faint transition hover:text-fg",
                     onclick: move |_| {
-                        if let Ok(encoded) = serde_json::to_string(&error.raw_message) {
-                            let _ = document::eval(&format!("navigator.clipboard.writeText({encoded})"));
-                        }
+                        copy_to_clipboard(error.raw_message.clone(), toast);
                         copied.set(true);
                     },
                     if copied() { "Copied!" } else { "Copy error" }

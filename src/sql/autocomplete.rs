@@ -3,12 +3,14 @@
 // completed" extraction assumes the cursor is at the end of the text —
 // like #107's tab-width indent and #85's click-to-insert, Dioxus desktop
 // has no Rust-side access to the textarea's caret position (only reachable
-// via a `document::eval` JS round-trip, not used anywhere else in this
-// app).
+// via a `document::eval` JS round-trip).
 
 /// Common Postgres built-in function names, independent of the lexer's
 /// grammar-scoped `Keyword` enum (autocomplete suggests words the parser
 /// doesn't necessarily support yet, e.g. `JOIN`).
+use crate::db::schema::SchemaSnapshot;
+use crate::sql::highlight::Syntax;
+
 const FUNCTIONS: &[&str] = &[
     "COUNT", "SUM", "AVG", "MIN", "MAX", "NOW", "COALESCE", "LENGTH", "LOWER", "UPPER", "ROUND",
     "CAST",
@@ -35,8 +37,12 @@ pub fn current_word(text: &str) -> &str {
     &text[start..]
 }
 
+/// Whether `candidate` starts with `partial`, ignoring ASCII case. A
+/// prefix that would end inside a multibyte character doesn't match.
 fn matches_prefix(candidate: &str, partial: &str) -> bool {
-    candidate.len() >= partial.len() && candidate[..partial.len()].eq_ignore_ascii_case(partial)
+    candidate
+        .get(..partial.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(partial))
 }
 
 /// Case-insensitive prefix match against `KEYWORDS` and `FUNCTIONS`, only
@@ -115,40 +121,28 @@ pub fn detect_context(text_before_word: &str) -> SuggestionContext {
     }
 }
 
-fn table_names(schema: &crate::db::schema::SchemaSnapshot) -> Vec<String> {
+fn table_names(schema: &SchemaSnapshot) -> Vec<String> {
+    schema.tables().map(|(_, t)| t.name.clone()).collect()
+}
+
+fn column_names(schema: &SchemaSnapshot, table: Option<&str>) -> Vec<String> {
     schema
-        .schemas
-        .iter()
-        .flat_map(|s| s.tables.iter().map(|t| t.name.clone()))
+        .tables()
+        .filter(|(_, t)| table.is_none_or(|name| t.name.eq_ignore_ascii_case(name)))
+        .flat_map(|(_, t)| t.columns.iter().map(|c| c.name.clone()))
         .collect()
 }
 
-fn column_names(schema: &crate::db::schema::SchemaSnapshot, table: Option<&str>) -> Vec<String> {
-    schema
-        .schemas
-        .iter()
-        .flat_map(|s| &s.tables)
-        .filter(|t| table.is_none_or(|name| t.name.eq_ignore_ascii_case(name)))
-        .flat_map(|t| t.columns.iter().map(|c| c.name.clone()))
-        .collect()
-}
-
-fn matches_prefix_owned(candidate: &str, partial: &str) -> bool {
-    !partial.is_empty()
-        && candidate.len() >= partial.len()
-        && candidate[..partial.len()].eq_ignore_ascii_case(partial)
-}
-
-/// The syntax-highlight class a suggestion would render with once accepted
-/// and lexed in the editor — keywords get the keyword color; everything
-/// else (functions, table/column names) matches how an identifier renders
-/// today, since there's no distinct function-call highlighting yet.
+/// How a suggestion would be highlighted once accepted and lexed in the
+/// editor — keywords as keywords; everything else (functions, table/column
+/// names) as an identifier, since there's no distinct function-call
+/// highlighting yet.
 #[must_use]
-pub fn suggestion_class(suggestion: &str) -> &'static str {
+pub fn suggestion_syntax(suggestion: &str) -> Syntax {
     if KEYWORDS.iter().any(|k| k.eq_ignore_ascii_case(suggestion)) {
-        "text-syntax-keyword"
+        Syntax::Keyword
     } else {
-        "text-fg"
+        Syntax::Plain
     }
 }
 
@@ -159,7 +153,7 @@ pub fn suggestion_class(suggestion: &str) -> &'static str {
 /// a refreshed schema cache is reflected on the very next keystroke with no
 /// extra caching needed.
 #[must_use]
-pub fn suggestions(text: &str, schema: Option<&crate::db::schema::SchemaSnapshot>) -> Vec<String> {
+pub fn suggestions(text: &str, schema: Option<&SchemaSnapshot>) -> Vec<String> {
     let word = current_word(text);
     let generic = keyword_and_function_suggestions(word);
 
@@ -172,11 +166,11 @@ pub fn suggestions(text: &str, schema: Option<&crate::db::schema::SchemaSnapshot
     let schema_matches: Vec<String> = match context {
         SuggestionContext::Table => table_names(schema)
             .into_iter()
-            .filter(|name| matches_prefix_owned(name, word))
+            .filter(|name| !word.is_empty() && matches_prefix(name, word))
             .collect(),
         SuggestionContext::Column { table } => column_names(schema, table.as_deref())
             .into_iter()
-            .filter(|name| matches_prefix_owned(name, word))
+            .filter(|name| !word.is_empty() && matches_prefix(name, word))
             .collect(),
         SuggestionContext::General => Vec::new(),
     };
@@ -215,11 +209,11 @@ mod tests {
     }
 
     #[test]
-    fn suggestion_class_colors_keywords_and_leaves_everything_else_default() {
-        assert_eq!(suggestion_class("SELECT"), "text-syntax-keyword");
-        assert_eq!(suggestion_class("select"), "text-syntax-keyword");
-        assert_eq!(suggestion_class("COUNT"), "text-fg");
-        assert_eq!(suggestion_class("customers"), "text-fg");
+    fn suggestions_highlight_keywords_and_leave_everything_else_plain() {
+        assert_eq!(suggestion_syntax("SELECT"), Syntax::Keyword);
+        assert_eq!(suggestion_syntax("select"), Syntax::Keyword);
+        assert_eq!(suggestion_syntax("COUNT"), Syntax::Plain);
+        assert_eq!(suggestion_syntax("customers"), Syntax::Plain);
     }
 
     #[test]
@@ -233,43 +227,13 @@ mod tests {
         assert!(keyword_and_function_suggestions("1x").is_empty());
     }
 
-    use crate::db::schema::{ColumnInfo, SchemaInfo, SchemaSnapshot, TableInfo};
+    use crate::db::schema::test_support::{snapshot, table};
 
     fn sample_schema() -> SchemaSnapshot {
-        SchemaSnapshot {
-            schemas: vec![SchemaInfo {
-                name: "public".to_string(),
-                tables: vec![
-                    TableInfo {
-                        name: "customers".to_string(),
-                        columns: vec![
-                            ColumnInfo {
-                                name: "id".to_string(),
-                                data_type: "integer".to_string(),
-                                is_primary_key: true,
-                            },
-                            ColumnInfo {
-                                name: "email".to_string(),
-                                data_type: "text".to_string(),
-                                is_primary_key: false,
-                            },
-                        ],
-                        approx_row_count: None,
-                        foreign_keys: Vec::new(),
-                    },
-                    TableInfo {
-                        name: "orders".to_string(),
-                        columns: vec![ColumnInfo {
-                            name: "customer_id".to_string(),
-                            data_type: "integer".to_string(),
-                            is_primary_key: false,
-                        }],
-                        approx_row_count: None,
-                        foreign_keys: Vec::new(),
-                    },
-                ],
-            }],
-        }
+        snapshot(vec![
+            table("customers", &["id", "email"], &[]),
+            table("orders", &["customer_id"], &[]),
+        ])
     }
 
     #[test]
@@ -324,5 +288,28 @@ mod tests {
         let schema = sample_schema();
         let result = suggestions("sel", Some(&schema));
         assert_eq!(result.first(), Some(&"SELECT".to_string()));
+    }
+
+    #[test]
+    fn a_prefix_ending_inside_a_multibyte_character_does_not_match() {
+        // Regression: this used to slice "aæb" at byte 2, inside "æ", and
+        // panic.
+        let mut schema = sample_schema();
+        schema.schemas[0].tables[0].name = "aæb".to_string();
+        let result = suggestions("SELECT * FROM ab", Some(&schema));
+        assert!(!result.contains(&"aæb".to_string()));
+        assert!(matches_prefix("aæb", "aæ"));
+        assert!(!matches_prefix("aæb", "ab"));
+    }
+
+    #[test]
+    fn an_empty_word_suggests_no_schema_names() {
+        let schema = sample_schema();
+        assert!(suggestions("SELECT * FROM ", Some(&schema)).is_empty());
+    }
+
+    #[test]
+    fn current_word_counts_unicode_letters() {
+        assert_eq!(current_word("SELECT * FROM blåbær"), "blåbær");
     }
 }

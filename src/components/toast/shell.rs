@@ -1,5 +1,5 @@
-use super::state::{Toast, ToastSeverity};
 use crate::components::{IconErrorCircle, IconWarningTriangle};
+use crate::contexts::toast::{Toast, ToastSeverity};
 use dioxus::prelude::*;
 
 impl ToastSeverity {

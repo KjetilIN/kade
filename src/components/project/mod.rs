@@ -1,28 +1,20 @@
-mod input;
-mod model_picker;
-pub use input::{AgentLock, InputModel, InputSection, InputSubmission};
+mod composer;
+pub use composer::{AgentLock, InputMode, InputSection, InputSubmission};
 
 mod error_display;
 
-mod code_block;
-mod markdown;
+mod transcript;
+pub use transcript::tool_row_id;
+use transcript::AgentTranscript;
 
-mod notice_banner;
+mod output;
+pub use output::{OutputCanvas, OutputView};
 
-mod agent_transcript;
-use agent_transcript::AgentTranscript;
-pub use agent_transcript::{follow_agent_transcript, tool_row_id};
-
-mod output_canvas;
-pub use output_canvas::{OutputCanvas, OutputView, QueryOutput, QueryStats};
-
-mod schema_tree;
-
-mod schema_diagram;
-pub use schema_diagram::{MiniDiagram, SchemaDiagram};
+mod diagram;
+pub use diagram::{MiniDiagram, SchemaDiagram};
 
 mod schema_browser;
-pub use schema_browser::{SchemaBrowser, SchemaBrowserOpen};
+pub use schema_browser::SchemaBrowser;
 
 mod confirm_unsafe_query;
 pub use confirm_unsafe_query::ConfirmUnsafeQueryDialog;

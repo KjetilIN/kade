@@ -1,4 +1,34 @@
-use crate::db::driver::ConnectionInfo;
+//! Checking the connection form before it's tested or saved.
+
+use crate::db::connection::ConnectionInfo;
+
+/// What the form's fields say, as typed.
+pub struct ConnectionInputs<'a> {
+    pub host: &'a str,
+    pub port: &'a str,
+    pub database: &'a str,
+    pub username: &'a str,
+    pub password: &'a str,
+}
+
+/// The connection the inputs describe, or the error to show when a
+/// required field is empty or the port isn't a number.
+pub(super) fn validate(inputs: &ConnectionInputs<'_>) -> Result<ConnectionInfo, String> {
+    if let Some(message) = missing_connection_fields(inputs.host, inputs.username, inputs.password)
+    {
+        return Err(message);
+    }
+    if let Some(message) = invalid_port_message(inputs.port) {
+        return Err(message);
+    }
+    Ok(connection_info_from_inputs(
+        inputs.host,
+        inputs.port,
+        inputs.username,
+        inputs.password.to_string(),
+        inputs.database,
+    ))
+}
 
 pub(super) fn connection_info_from_inputs(
     host: &str,
@@ -193,5 +223,35 @@ mod tests {
             missing_connection_fields("localhost", "postgres", "secret"),
             None
         );
+    }
+
+    fn inputs<'a>(host: &'a str, port: &'a str, password: &'a str) -> ConnectionInputs<'a> {
+        ConnectionInputs {
+            host,
+            port,
+            database: " shop ",
+            username: "kade",
+            password,
+        }
+    }
+
+    #[test]
+    fn missing_fields_are_reported_before_the_port() {
+        assert_eq!(
+            validate(&inputs("", "abc", "")).unwrap_err(),
+            "Missing required fields: Host, Password"
+        );
+        assert!(validate(&inputs("db", "abc", "pw"))
+            .unwrap_err()
+            .starts_with("Invalid port"));
+    }
+
+    #[test]
+    fn valid_inputs_become_a_trimmed_connection() {
+        let info = validate(&inputs(" db ", "", "pw")).unwrap();
+        assert_eq!(info.host, "db");
+        assert_eq!(info.port, 5432);
+        assert_eq!(info.database, "shop");
+        assert_eq!(info.password, "pw");
     }
 }

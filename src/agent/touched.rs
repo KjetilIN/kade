@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::agent::tools::tool_types::ToolType;
 use crate::db::schema::SchemaSnapshot;
-use crate::db::schema_graph::{relations, resolve_tables, table_key};
+use crate::db::schema::{relations, resolve_tables, table_key};
 use crate::sql::tables::referenced_tables;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -95,8 +95,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::db::schema::test_support::{shop, table};
     use crate::db::schema::SchemaInfo;
-    use crate::db::schema_graph::test_support::{shop, table};
 
     #[test]
     fn schema_tools_touch_their_table_argument() {
