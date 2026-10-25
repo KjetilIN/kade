@@ -77,6 +77,18 @@ not by CI (CI's `e2e` job only fails the build if the `tests/e2e_*.rs` files are
 entirely). Unless the change has no user-visible behavior (pure internal refactor), in
 which case say so in the PR instead. Conventions and gotchas: skill `ui-testing`.
 
+## Showcase media (docs/showcase)
+
+The videos, GIF previews, posters and screenshots in `docs/showcase/` are **rendered, not screen-recorded**. HTML scenes rebuild kade's UI from the real component markup, strings and design tokens, and every number on screen comes from read-only `SELECT`s against the docker sample DB. Videos and GIFs are stored with Git LFS (`.gitattributes`).
+
+- **Prompts:** `docs/showcase/prompts/{long,short}/<id>.md` holds the `/brag` prompt for each video, the queries behind its numbers, a beat sheet and the music settings. To make a new or revised video, edit or add a prompt there and run `/brag` with it.
+- **Render sources are not in the repo.** They live in the gitignored local folder `brag-output/showcase-src/`; see its `README.md`. If that folder is gone, the videos can only be regenerated from the prompts.
+  - `kit/`: shared CSS, timeline engine (camera, cursor, captions, typing, hook/outro) and diagram builders.
+  - `scenes/<id>.html`: one scene per video (`SCENE` config + `renderState(t)`).
+  - `tools/build.sh <id> [video|shots|all]`: renders one scene into `docs/showcase/` (MP4, poster, GIF, 2× screenshots). `tools/gallery.py` regenerates `docs/showcase/README.md`.
+- **To re-render:** start the sample DB (`docker compose -f docker/docker-compose.yml up -d`), then run `brag-output/showcase-src/tools/build.sh <id>`. It needs Node, Python 3, ffmpeg and a Playwright Chromium; the first run creates `.venv/` and `node_modules/`. Review frames with `node tools/shoot.js scenes/<id>.html stills .work/<id> <t> …`.
+- **Rules when rendering:** never write to the DB (read-only queries only); don't invent numbers; don't show the unbuilt Local provider, Connections or Advanced settings pages; check the real component strings before changing a scene.
+
 ## More
 
 - Dioxus API notes and repo conventions: skill `dioxus-patterns`
