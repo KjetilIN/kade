@@ -20,7 +20,7 @@ Ask your database questions in plain English and watch the agent read the schema
 > [!IMPORTANT]
 > **kade is a personal project, shared as open source.** I built it as a tool for my own use. You're welcome to use it, and pull requests are very welcome.
 >
-> **Use it at your own risk.** kade connects to real databases, and its AI agent can make mistakes. The agent is read-only by default and asks before changing data, but you choose which database to connect and which statements to approve, and you're responsible for the result. Check what it does, keep backups, and think twice before pointing it at a production database. kade comes with no warranty; see the [MIT license](LICENSE).
+> **A word on the agent.** Like any AI tool, it can get things wrong. It's read-only by default and asks before changing data, but which database you connect and which statements you approve is up to you. It's worth reviewing what it runs and keeping backups, especially for databases you care about. kade is provided as is, under the [MIT license](LICENSE).
 
 <p align="center">
   <a href="docs/showcase/videos/long/l1-analyst-story.mp4">
