@@ -16,24 +16,33 @@ Ask questions about your data in plain language, or write SQL yourself, in one f
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/agent-tool-run.png" alt="The agent reading the schema and querying the database to find the most bought product" width="49%" />
-  &nbsp;
-  <img src="docs/screenshots/agent-analysis.png" alt="The agent's answer: a Markdown analysis with sales and review tables" width="49%" />
-</p>
-
-<p align="center"><sub>Left: the agent reads the schema and runs read-only queries, step by step. Right: its answer, with tables, once the steps collapse.</sub></p>
-
-## 🎬 Demo
-
-<!-- GitHub never autoplays video, so the demo is a GIF of the MP4 at 1.5x speed. -->
-
-<p align="center">
-  <a href="docs/demos/demo-advanced-query.mp4">
-    <img src="docs/demos/demo-advanced-query.gif" alt="Demo: the agent working through a cohort retention analysis, one tool call at a time" width="85%" />
+  <a href="docs/showcase/videos/long/l1-analyst-story.mp4">
+    <img src="docs/showcase/previews/l1-analyst-story.gif" alt="The agent answers a follow-up and draws the tables it joined as a small diagram in the chat" width="85%" />
   </a>
 </p>
 
-<p align="center"><sub>The agent working through a multi-step cohort retention analysis (1.5× speed). <a href="docs/demos/demo-advanced-query.mp4">Watch the full-quality video (55 s)</a>.</sub></p>
+<p align="center"><sub>Ask a question, watch every step, get an answer from your real data. <a href="docs/showcase/videos/long/l1-analyst-story.mp4">Watch the 60-second promo</a> · <a href="docs/showcase/README.md">see the full showcase</a>.</sub></p>
+
+## 🎬 Showcase
+
+Five short promos, each about a minute. Click a poster to play it.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l1-analyst-story.mp4"><img src="docs/showcase/posters/l1-analyst-story.jpg" alt="Analyst story" width="100%"></a><br><b>Analyst story</b><br><sub>Ask, follow up, save a note, explore the diagram, write SQL.</sub></td>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l5-hard-question.mp4"><img src="docs/showcase/posters/l5-hard-question.jpg" alt="A hard question" width="100%"></a><br><b>A hard question</b><br><sub>A long, multi-turn analysis with a recovered failure.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l2-diagram-deep-dive.mp4"><img src="docs/showcase/posters/l2-diagram-deep-dive.jpg" alt="Diagram deep-dive" width="100%"></a><br><b>Diagram deep-dive</b><br><sub>Groups, observed cardinality, join paths, views and notes.</sub></td>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l3-sql-power-user.mp4"><img src="docs/showcase/posters/l3-sql-power-user.jpg" alt="SQL power user" width="100%"></a><br><b>SQL power user</b><br><sub>Autocomplete, inline errors, the results grid and the unsafe-query guard.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/showcase/videos/long/l4-safe-agent.mp4"><img src="docs/showcase/posters/l4-safe-agent.jpg" alt="Safe agent" width="100%"></a><br><b>Safe by design</b><br><sub>Keychain unlock, read-only queries, approvals and clear errors.</sub></td>
+<td width="50%" valign="top"><a href="docs/showcase/README.md#feature-clips"><img src="docs/showcase/previews/s-diagram-relations.gif" alt="Feature clips" width="100%"></a><br><b>16 feature clips and 100+ screenshots</b><br><sub>One feature per clip, plus full-window shots and close-ups. <a href="docs/showcase/README.md">Open the showcase</a>.</sub></td>
+</tr>
+</table>
+
+<sub>The showcase videos and screenshots are rendered from kade's UI code with numbers from the sample database, not screen-recorded. The prompts behind them are in <a href="docs/showcase/prompts/">docs/showcase/prompts</a>.</sub>
 
 ## ✨ Key features
 
@@ -90,6 +99,7 @@ Unit tests never need a model or an API key; some e2e tests need the [sample dat
 
 - [Local database](docs/local-database.md): the bundled sample Postgres and how to reset it.
 - [Data storage](docs/data-storage.md): where projects, settings and credentials are kept.
+- [Showcase](docs/showcase/README.md): promo videos, feature clips and screenshots, with the prompts used to make them.
 - [Contributing guide](CONTRIBUTING.md): how to propose changes.
 
 ## 🤝 Contributing
