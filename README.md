@@ -17,6 +17,11 @@ Ask your database questions in plain English and watch the agent read the schema
 
 </div>
 
+> [!IMPORTANT]
+> **kade is a personal project, shared as open source.** I built it as a tool for my own use. You're welcome to use it, fork it and open pull requests.
+>
+> **Use it at your own risk.** kade connects to real databases, and its AI agent can make mistakes. The agent is read-only by default and asks before changing data, but you choose which database to connect and which statements to approve, and you're responsible for the result. Check what it does, keep backups, and think twice before pointing it at a production database. kade comes with no warranty; see the [MIT license](LICENSE).
+
 <p align="center">
   <a href="docs/showcase/videos/long/l1-analyst-story.mp4">
     <img src="docs/showcase/previews/hero-l1.webp" alt="One analyst session: a question in plain English, the agent's tool calls with their SQL, an answer from real data, a follow-up with a diagram, the schema diagram with cardinality, and the SQL editor" width="100%" />
