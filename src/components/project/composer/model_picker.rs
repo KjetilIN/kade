@@ -1,29 +1,24 @@
 use dioxus::prelude::*;
 
-use super::input::{next_suggestion_index, prev_suggestion_index};
+use super::keys::{next_index, previous_index};
 use crate::agent::commands::{is_command, parse_slash_command, SlashCommand};
 use crate::agent::models::{
     filter_providers, selectable_models, ListSource, ModelRef, ProviderModels,
 };
 use crate::agent::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
+use crate::components::{js, Backdrop};
 use crate::components::{IconCheck, IconCodeBrackets};
 use crate::contexts::ProviderKeyStatus;
 use crate::session::ModelLists;
 
-pub(super) const AGENT_INPUT_ID: &str = "agent-input";
+pub const AGENT_INPUT_ID: &str = "agent-input";
 const PICKER_INPUT_ID: &str = "model-picker-input";
 
-/// Focuses the input with `id` and puts the caret at the end of its text.
-/// Dioxus desktop has no Rust-side caret API (see the composer's comments
-/// on the same limitation), and `MountedData::set_focus` alone leaves the
-/// caret wherever the webview decides — so this goes through a JS eval.
-/// Only called once the target input is already in the DOM (from its own
-/// `onmounted`, or for the composer's input that stays mounted underneath).
-pub(super) fn focus_input_at_end(id: &str) {
-    let _ = document::eval(&format!(
-        "const el = document.getElementById('{id}'); \
-         if (el) {{ el.focus(); const end = el.value.length; el.setSelectionRange(end, end); }}"
-    ));
+/// Focuses the input with `id`, caret at the end. Only called once the
+/// target input is already in the DOM (from its own `onmounted`, or for the
+/// composer's input that stays mounted underneath).
+pub fn focus_input_at_end(id: &str) {
+    js::focus_at_end(id);
 }
 
 /// Renders `text` with its slash-command token (if any) in the accent color.
@@ -31,7 +26,7 @@ pub(super) fn focus_input_at_end(id: &str) {
 /// editing while this provides the coloring — same overlay technique as
 /// the SQL editor's syntax highlighting.
 #[component]
-pub(super) fn SlashCommandText(text: String) -> Element {
+pub fn SlashCommandText(text: String) -> Element {
     let (before, command, after) = parse_slash_command(&text).map_or_else(
         || (text.clone(), String::new(), String::new()),
         |parsed| {
@@ -70,10 +65,17 @@ fn retired_selection<'a>(list: &ProviderModels, selected: &'a ModelRef) -> Optio
 
 /// Keeps the highlighted row visible as the arrow keys move it.
 fn scroll_option_into_view(model: &ModelRef) {
-    let _ = document::eval(&format!(
-        "document.getElementById({:?})?.scrollIntoView({{block: 'nearest'}})",
-        option_id(model)
-    ));
+    js::scroll_into_view_nearest(&option_id(model));
+}
+
+/// What Enter picks: an exactly typed id wins over the highlighted row.
+/// Either way only a ready provider's model is in `choices`.
+fn enter_choice(choices: &[ModelRef], args: &str, highlighted: usize) -> Option<ModelRef> {
+    choices
+        .iter()
+        .find(|model| model.id == args.trim())
+        .or_else(|| choices.get(highlighted % choices.len().max(1)))
+        .cloned()
 }
 
 const fn row_class(highlighted: bool) -> &'static str {
@@ -140,9 +142,7 @@ pub fn ModelPicker(
     };
 
     rsx! {
-        div {
-            class: "fixed inset-0 z-50 flex items-center justify-center bg-backdrop/72",
-            onclick: move |_| dismiss(),
+        Backdrop { on_close: move |()| dismiss(),
             div {
                 role: "dialog",
                 aria_label: "Switch model",
@@ -185,22 +185,15 @@ pub fn ModelPicker(
                             onkeydown: move |event: KeyboardEvent| match event.key() {
                                     Key::ArrowDown => {
                                         event.prevent_default();
-                                        move_highlight(next_suggestion_index(highlighted(), choices.len()));
+                                        move_highlight(next_index(highlighted(), choices.len()));
                                     }
                                     Key::ArrowUp => {
                                         event.prevent_default();
-                                        move_highlight(prev_suggestion_index(highlighted(), choices.len()));
+                                        move_highlight(previous_index(highlighted(), choices.len()));
                                     }
                                     Key::Enter => {
                                         event.prevent_default();
-                                        // An exactly typed id wins over the highlight; either
-                                        // way only a ready provider's model is in `choices`.
-                                        let choice = choices
-                                            .iter()
-                                            .find(|model| model.id == args.trim())
-                                            .or_else(|| choices.get(highlighted() % choices.len().max(1)))
-                                            .cloned();
-                                        if let Some(model) = choice {
+                                        if let Some(model) = enter_choice(&choices, &args, highlighted()) {
                                             on_select.call(model);
                                         }
                                     }
@@ -330,5 +323,61 @@ pub fn ModelPicker(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::models::ProviderModels;
+
+    fn choices() -> Vec<ModelRef> {
+        vec![
+            ModelRef::new(KadeAgentProvider::Anthropic, "claude-sonnet-4-5"),
+            ModelRef::new(KadeAgentProvider::Anthropic, "claude-opus-4-5"),
+        ]
+    }
+
+    #[test]
+    fn enter_prefers_an_exactly_typed_id_over_the_highlight() {
+        assert_eq!(
+            enter_choice(&choices(), " claude-opus-4-5 ", 0).map(|m| m.id),
+            Some("claude-opus-4-5".to_string())
+        );
+        assert_eq!(
+            enter_choice(&choices(), "claude", 3).map(|m| m.id),
+            Some("claude-opus-4-5".to_string())
+        );
+        assert_eq!(enter_choice(&[], "x", 0), None);
+    }
+
+    #[test]
+    fn a_provider_needs_a_key_to_be_ready() {
+        let mut keys = ProviderKeySources::load();
+        keys.set(KadeAgentProvider::OpenAi, ApiKeySource::Missing);
+        assert!(!provider_ready(KadeAgentProvider::OpenAi, keys));
+        keys.set(KadeAgentProvider::OpenAi, ApiKeySource::Keychain);
+        assert!(provider_ready(KadeAgentProvider::OpenAi, keys));
+    }
+
+    #[test]
+    fn option_ids_include_the_provider() {
+        let model = ModelRef::new(KadeAgentProvider::OpenCodeGo, "gpt-6-luna");
+        assert_eq!(option_id(&model), "model-option-opencode-go-gpt-6-luna");
+    }
+
+    #[test]
+    fn a_selection_missing_from_the_live_list_is_shown_as_retired() {
+        let live = [crate::agent::models::FetchedModel::new(
+            "claude-sonnet-4-5",
+            Some(crate::agent::provider::ModelWire::Anthropic),
+        )];
+        let list = ProviderModels::build(KadeAgentProvider::Anthropic, Some(&live));
+        let gone = ModelRef::new(KadeAgentProvider::Anthropic, "claude-old");
+        assert_eq!(retired_selection(&list, &gone), Some("claude-old"));
+        let kept = ModelRef::new(KadeAgentProvider::Anthropic, "claude-sonnet-4-5");
+        assert_eq!(retired_selection(&list, &kept), None);
+        let catalog = ProviderModels::build(KadeAgentProvider::Anthropic, None);
+        assert_eq!(retired_selection(&catalog, &gone), None);
     }
 }

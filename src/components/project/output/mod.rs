@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use crate::agent::message::{NoticeAction, ToolCallId};
 use crate::agent::transcript::{ChatItem, TurnState};
 use crate::components::project::{AgentTranscript, SchemaDiagram};
-use crate::components::use_toast;
+use crate::contexts::toast::use_toast;
 use crate::db::result::{QueryOutput, QueryStats};
 use crate::db::schema::SchemaSnapshot;
 use crate::session::diagram::use_diagram;
@@ -48,7 +48,6 @@ pub fn OutputCanvas(
     on_agent_notice_action: EventHandler<NoticeAction>,
     /// Shows the Agent tab and scrolls to the call waiting for approval.
     on_show_approval: EventHandler<()>,
-    project_id: String,
     connected: bool,
     schema_loading: bool,
     schema: Option<SchemaSnapshot>,
@@ -79,7 +78,6 @@ pub fn OutputCanvas(
             }
             if active_view() == OutputView::Diagram {
                 SchemaDiagram {
-                    project_id,
                     connected,
                     schema_loading,
                     schema,

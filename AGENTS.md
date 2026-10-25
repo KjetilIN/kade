@@ -4,12 +4,26 @@ Minimal AI-assisted SQL client written in Rust with Dioxus 0.7 (desktop). Single
 
 ## Layout
 
-- `src/main.rs` — entry, `Route` enum, `App` (context providers)
-- `src/components/` — reusable UI (dialogs, nav, input, output canvas)
-- `src/views/` — routed pages (`Home`, `ProjectPage`)
-- `src/state/` — project state and persistence
-- `src/db/` — database drivers (sqlx, postgres)
+Layers depend downward only: `sql` ← `db` ← `agent`/`state` ← `session` ←
+`components` ← `views` ← `app`. Nothing below `components` builds markup or
+Tailwind classes.
+
+- `src/main.rs` — module list and `main()`
+- `src/app/` — `Route`, `App` (provides every context), `AppLayout`, global hotkeys, window configs, the Settings window, the native menu
+- `src/contexts/` — app-wide context types (vault lock, Settings window, provider keys, toasts) and `Trigger` for "do this once" requests
+- `src/views/` — routed pages (`Home`, `ProjectPage`; the page's effects live in `views/project/effects.rs`)
+- `src/session/` — non-rendering controllers the project page owns: agent turns, the diagram, SQL runs, model lists
+- `src/components/` — UI, one folder per area: `project/{composer,output,transcript,diagram,schema_browser}`, `dialog/`, `ui/` (buttons, fields, backdrop), `icons.rs`, `js.rs` (every `document::eval`), `syntax.rs` (highlight colors)
+- `src/agent/` — `provider/` (one file per provider), `models/` (lists, cache, selection), `runtime/` (the loop, prompts, errors, history), `tools/` (one module per tool group), `transcript/`
+- `src/db/` — `driver`, `connection`, `error`, `schema/` (snapshot, lookup, join paths), `result/` (rows, sort, export formats), `query_error/`, `profile/`
+- `src/sql/` — lexer, parser, statement splitting/classification, highlighting, autocomplete
+- `src/state/` — files under `~/.kade/`: projects, settings, keymap, per-project diagram/notes/profile
+- `src/secrets/` — the OS credential vault and unlock prompt
+- `src/markdown.rs`, `src/theme/` — agent-reply parsing, color themes
 - `docker/` — local test database
+
+Unit tests sit next to the code (`#[cfg(test)] mod tests`, or a `tests.rs`
+for big modules). Shared schema fixtures: `db::schema::test_support`.
 
 ## Commands
 

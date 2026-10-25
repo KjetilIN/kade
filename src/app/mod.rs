@@ -13,9 +13,9 @@ use dioxus::prelude::*;
 
 use crate::agent::ProviderKeySources;
 use crate::components::{
-    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, ToastHost, ToastQueue,
-    ToastState, UnlockScreen,
+    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, ToastHost, UnlockScreen,
 };
+use crate::contexts::toast::{ToastQueue, ToastState};
 use crate::contexts::{
     use_on_trigger, LockState, ModelPickerRequest, OpenSettingsRequest, ProviderKeyStatus,
     RefreshSchemaRequest, SchemaBrowserOpen, SettingsShowGeneration, SettingsTargetRequest,

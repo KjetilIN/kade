@@ -2,7 +2,6 @@ use dioxus::prelude::*;
 
 use crate::components::IconButton;
 
-#[allow(unused_imports)]
 #[component]
 pub fn Dialog(title: String, on_close: EventHandler<()>, children: Element) -> Element {
     rsx! {

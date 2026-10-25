@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 
 use super::ResultRows;
 use crate::components::js::copy_to_clipboard;
-use crate::components::ToastState;
+use crate::contexts::toast::ToastState;
 use crate::db::result::{format_copy_row, format_copy_table};
 
 /// Where the menu opened and which cell it's for. The row and table text

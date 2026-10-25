@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use super::window::format_detail_value;
+use crate::components::Backdrop;
 
 pub fn render_cell_detail(mut selected_cell: Signal<Option<String>>) -> Element {
     let Some(value) = selected_cell() else {
@@ -11,9 +12,7 @@ pub fn render_cell_detail(mut selected_cell: Signal<Option<String>>) -> Element 
     let detail = format_detail_value(&value);
 
     rsx! {
-        div {
-            class: "fixed inset-0 z-50 flex items-center justify-center bg-backdrop/72 p-4",
-            onclick: move |_| selected_cell.set(None),
+        Backdrop { on_close: move |()| selected_cell.set(None), padded: true,
             div {
                 class: "flex max-h-[90vh] w-[48rem] max-w-full flex-col gap-4 rounded-[12px] border border-border bg-surface p-5",
                 onclick: move |event| event.stop_propagation(),

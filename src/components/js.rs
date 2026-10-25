@@ -4,7 +4,7 @@
 
 use dioxus::prelude::*;
 
-use crate::components::ToastState;
+use crate::contexts::toast::ToastState;
 
 /// Copies `text`, showing an error toast if the webview refuses.
 pub fn copy_to_clipboard(text: String, mut toast: ToastState) {
@@ -99,5 +99,27 @@ pub fn follow_agent_transcript() {
 pub fn scroll_into_view(id: &str) {
     document::eval(&format!(
         "document.getElementById({id:?})?.scrollIntoView({{block:'center'}})"
+    ));
+}
+
+/// Focuses the element with `id`, if it's there.
+pub fn focus(id: &str) {
+    document::eval(&format!("document.getElementById({id:?})?.focus()"));
+}
+
+/// Focuses the input with `id` and puts the caret at the end of its text.
+/// Dioxus desktop has no Rust-side caret API, and `MountedData::set_focus`
+/// alone leaves the caret wherever the webview decides.
+pub fn focus_at_end(id: &str) {
+    let _ = document::eval(&format!(
+        "const el = document.getElementById('{id}'); \
+         if (el) {{ el.focus(); const end = el.value.length; el.setSelectionRange(end, end); }}"
+    ));
+}
+
+/// Scrolls the element with `id` just far enough to be visible.
+pub fn scroll_into_view_nearest(id: &str) {
+    let _ = document::eval(&format!(
+        "document.getElementById({id:?})?.scrollIntoView({{block: 'nearest'}})"
     ));
 }

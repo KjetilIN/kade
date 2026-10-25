@@ -1,4 +1,4 @@
-//! JSON schema verified against `src/state/project.rs`/`src/db/driver.rs`
+//! JSON schema verified against `src/state/project.rs`/`src/db/driver.rs`/`src/db/connection.rs`
 //! (`ProjectStateManager`/`SqlDriver`), not guessed.
 
 // Compiled fresh into every tests/e2e_*.rs binary — not every fn is used by
@@ -95,7 +95,7 @@ pub const OPENCODE_PLACEHOLDER_KEY: &str = "sk-opencode-e2e-placeholder";
 /// A model only OpenCode Go's (seeded) live list has, not the catalog.
 pub const GO_LIVE_ONLY_MODEL: &str = "e2e-live-only";
 
-/// Same FNV-1a fingerprint as `state::model_cache::key_fingerprint`.
+/// Same FNV-1a fingerprint as `agent::models::cache::key_fingerprint`.
 fn key_fingerprint(api_key: &str) -> String {
     let hash = api_key
         .bytes()

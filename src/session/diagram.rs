@@ -4,18 +4,21 @@
 //! tab isn't showing. Provided as a context.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use dioxus::prelude::*;
 
 use crate::agent::message::ToolCallId;
 use crate::agent::tools::output::UiAction;
-use crate::db::profile::Profile;
-use crate::db::schema::SchemaSnapshot;
-use crate::db::schema::{subset, JoinPath};
+use crate::contexts::toast::ToastState;
+use crate::db::profile::{self, Profile};
+use crate::db::schema::{subset, JoinPath, SchemaSnapshot};
 use crate::state::diagram::{DiagramLayout, Point, SavedView};
 use crate::state::notes::{Note, ProjectNotes};
-use crate::state::now_secs;
-use crate::state::profile_cache;
+use crate::state::{now_secs, profile_cache, ProjectStateManager};
+
+/// Where the diagram's top-left starts out on the canvas, in px.
+const INITIAL_PAN: Point = Point { x: 24.0, y: 24.0 };
 
 /// The diagram narrowed to a few tables (#214): opened by the agent's
 /// `show_in_diagram`, or from a saved view.
@@ -71,7 +74,7 @@ pub fn use_diagram_session(project_id: &str) -> DiagramSession {
         overlay: use_signal(|| false),
         profiling: use_signal(|| false),
         selection: use_signal(Vec::new),
-        pan: use_signal(|| Point { x: 24.0, y: 24.0 }),
+        pan: use_signal(|| INITIAL_PAN),
         zoom: use_signal(|| 1.0),
         fit_requested: use_signal(|| true),
         join_path: use_signal(|| None),
@@ -114,6 +117,43 @@ impl DiagramSession {
             .peek()
             .save(&self.id())
             .map_err(|error| format!("Could not save the diagram layout: {error}"))
+    }
+
+    /// Saves the layout, showing a warning toast if that fails.
+    pub fn save_layout_or_warn(self, mut toast: ToastState) {
+        if let Err(error) = self.save_layout() {
+            toast.warning(error);
+        }
+    }
+
+    /// Runs the profiling queries against the project's connection and
+    /// shows the result (#219). Does nothing while a profile is running.
+    pub fn refresh_profile(
+        self,
+        projects: Signal<ProjectStateManager>,
+        snapshot: SchemaSnapshot,
+        timeout: Duration,
+        mut toast: ToastState,
+    ) {
+        let mut profiling = self.profiling;
+        if *profiling.peek() {
+            return;
+        }
+        let driver = projects
+            .peek()
+            .get_project(&self.id())
+            .map(|project| project.driver().clone());
+        let Some(mut driver) = driver else {
+            return;
+        };
+        profiling.set(true);
+        spawn(async move {
+            let result = profile::run(&mut driver, &snapshot, timeout, now_secs()).await;
+            if let Err(error) = self.set_profile(result) {
+                toast.warning(error);
+            }
+            profiling.set(false);
+        });
     }
 
     pub fn save_notes(self) -> Result<(), String> {

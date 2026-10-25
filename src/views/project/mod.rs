@@ -11,9 +11,10 @@ use crate::agent::message::NoticeAction;
 use crate::agent::{ApiKeySource, KadeAgentProvider, ModelSelection};
 use crate::app::Route;
 use crate::components::{
-    js, use_toast, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputMode,
-    InputSection, InputSubmission, Nav, OutputCanvas, OutputView, SchemaBrowser,
+    js, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputMode, InputSection,
+    InputSubmission, Nav, OutputCanvas, OutputView, SchemaBrowser,
 };
+use crate::contexts::toast::use_toast;
 use crate::contexts::{
     OpenSettingsRequest, ProviderKeyStatus, SettingsTarget, SettingsTargetRequest,
 };
@@ -204,7 +205,7 @@ pub fn ProjectPage(id: String) -> Element {
             }
             div { class: "flex min-h-0 flex-1",
                 SchemaBrowser {
-                    project_id: id.clone(),
+                    project_id: id,
                     connected,
                     loading: schema_loading,
                     error: schema_error,
@@ -229,7 +230,6 @@ pub fn ProjectPage(id: String) -> Element {
                         }
                     },
                     on_show_approval: move |()| show_approval(output_view, agent),
-                    project_id: id,
                     connected,
                     schema_loading: schema_loading(),
                     schema: schema.clone(),

@@ -6,7 +6,8 @@
 use dioxus::prelude::*;
 
 use crate::agent::{KadeAgentProvider, ProviderKeySources};
-use crate::components::{HexagonMark, Spinner, ToastState};
+use crate::components::{HexagonMark, Spinner};
+use crate::contexts::toast::ToastState;
 use crate::contexts::{LockState, ProviderKeyStatus, VaultLock};
 use crate::secrets::auth::{authenticate, AuthError, PROMPTS};
 use crate::secrets::{unlock, StoreError};

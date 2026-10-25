@@ -14,7 +14,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use crate::components::project::error_display::QueryErrorDisplay;
-use crate::components::ToastState;
+use crate::contexts::toast::ToastState;
 use crate::db::result::{sort_rows, QueryOutput, TableCell, TableSort};
 use cell_detail::render_cell_detail;
 use context_menu::{render_context_menu, CellContextMenu};

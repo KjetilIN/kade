@@ -1,30 +1,39 @@
+//! The Settings window: a page tree on the left, the selected page on the
+//! right, and Save / Cancel at the bottom.
+
+mod agent;
+mod appearance;
+mod draft;
+mod editor;
+mod general;
+mod keymap;
+mod nav;
+mod provider_key;
+mod tree;
+
+use std::collections::HashSet;
+use std::time::Duration;
+
 use dioxus::prelude::*;
 
-use crate::agent::{ApiKeySource, KadeAgentProvider, ProviderKeySources};
-use crate::components::{
-    Button, ButtonVariant, HexagonMark, IconButton, IconChevron, IconCodeBrackets, IconDatabase,
-    IconKeyboard, IconList, IconPlug, IconSearch, IconSliders, IconSun,
-};
+use crate::agent::{KadeAgentProvider, ProviderKeySources};
+use crate::components::{js, Button, ButtonVariant, IconButton, IconSearch};
 use crate::contexts::{
     ProviderKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
 };
 use crate::state::SettingsState;
-
-mod agent;
-mod appearance;
-mod editor;
-mod general;
-mod keymap;
-mod provider_key;
-mod tree;
-
 use agent::AgentPage;
 use appearance::AppearancePage;
+use draft::{use_settings_draft, SettingsDraft};
 use editor::EditorPage;
 use general::GeneralPage;
 use keymap::KeymapPage;
+use nav::{SettingsNav, PROVIDERS_GROUP};
 use provider_key::ProviderKeyPage;
-use tree::{row_class, Page, TREE};
+use tree::Page;
+
+/// How long a provider page gets to render before its key field is focused.
+const FOCUS_DELAY: Duration = Duration::from_millis(50);
 
 const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
@@ -86,31 +95,6 @@ pub fn SettingsWindowRoot(
     }
 }
 
-/// The nav icon for a top-level tree entry, matched by its label — a
-/// semantic icon per section rather than one icon reused everywhere.
-fn tree_icon(label: &str) -> Element {
-    const CLASS: &str = "h-4 w-4 flex-none";
-    match label {
-        "General" => rsx! { IconList { class: CLASS } },
-        "Appearance" => rsx! { IconSun { class: CLASS } },
-        "Providers" => rsx! { IconPlug { class: CLASS } },
-        "Agent" => rsx! { HexagonMark { class: CLASS } },
-        "Connections" => rsx! { IconDatabase { class: CLASS } },
-        "Editor" => rsx! { IconCodeBrackets { class: CLASS } },
-        "Keymap" => rsx! { IconKeyboard { class: CLASS } },
-        _ => rsx! { IconSliders { class: CLASS } },
-    }
-}
-
-/// A provider's sidebar dot: filled once it has a key, an outline otherwise.
-const fn provider_dot_class(configured: bool) -> &'static str {
-    if configured {
-        "h-2 w-2 flex-none rounded-full bg-accent"
-    } else {
-        "h-2 w-2 flex-none rounded-full border border-fg-faint"
-    }
-}
-
 #[component]
 fn SettingsPanel(
     mut saved: Signal<SettingsState>,
@@ -121,22 +105,11 @@ fn SettingsPanel(
     let mut provider_keys = provider_keys.0;
     let mut target = target.0;
     let mut save_error = use_signal(|| None::<String>);
-
-    // In-memory edits; only written to `saved` and disk on Save. The window
-    // is never recreated once shown (see `SettingsWindowRoot`), so these
-    // don't get a fresh `use_signal` initializer each time it reopens —
-    // the effect below resyncs them from `saved` on every reopen instead
-    // (including the first one, since it also runs on mount).
-    let mut draft = use_signal(|| saved.read().clone());
-    let mut font_text = use_signal(|| saved.read().font_size.to_string());
-    let mut query_timeout_text = use_signal(|| saved.read().query_timeout_secs.to_string());
-    let mut row_limit_text = use_signal(|| saved.read().default_row_limit.to_string());
-    let mut editor_font_size_text = use_signal(|| saved.read().editor_font_size.to_string());
-    let mut tab_width_text = use_signal(|| saved.read().tab_width.to_string());
+    let edits = use_settings_draft(saved);
     let mut selected = use_signal(|| Page::General);
-    let mut providers_open = use_signal(|| true);
-    let mut agent_open = use_signal(|| false);
+    let mut open_groups = use_signal(|| HashSet::from([PROVIDERS_GROUP]));
 
+    // Runs on mount and on every reopen.
     use_effect(move || {
         show_generation.0.track();
         save_error.set(None);
@@ -146,25 +119,19 @@ fn SettingsPanel(
         if let Some(SettingsTarget::ProviderKey(provider)) = requested {
             target.set(None);
             selected.set(Page::for_provider(provider));
-            providers_open.set(true);
+            open_groups.with_mut(|groups| {
+                groups.insert(PROVIDERS_GROUP);
+            });
             let input_id = format!("{}-api-key", provider_key::slug(provider));
-            // After the page has rendered its input.
             spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                document::eval(&format!("document.getElementById({input_id:?})?.focus()"));
+                tokio::time::sleep(FOCUS_DELAY).await;
+                js::focus(&input_id);
             });
         }
-        let current = saved.read().clone();
-        font_text.set(current.font_size.to_string());
-        query_timeout_text.set(current.query_timeout_secs.to_string());
-        row_limit_text.set(current.default_row_limit.to_string());
-        editor_font_size_text.set(current.editor_font_size.to_string());
-        tab_width_text.set(current.tab_width.to_string());
-        draft.set(current);
+        edits.reset(saved.read().clone());
     });
 
-    let page = selected();
-    let has_hotkey_conflicts = !draft.read().hotkeys.conflicts().is_empty();
+    let has_hotkey_conflicts = !edits.draft.read().hotkeys.conflicts().is_empty();
 
     rsx! {
         div {
@@ -191,93 +158,8 @@ fn SettingsPanel(
             }
 
             div { class: "flex min-h-0 flex-1",
-                nav { class: "w-[230px] flex-none overflow-y-auto border-r border-border p-2.5",
-                    for entry in TREE.iter() {
-                        if let Some(leaf) = entry.page {
-                            button {
-                                key: "{entry.label}",
-                                r#type: "button",
-                                class: row_class(page == leaf),
-                                onclick: move |_| selected.set(leaf),
-                                {tree_icon(entry.label)}
-                                span { "{entry.label}" }
-                            }
-                        } else {
-                            {
-                                let is_providers = entry.label == "Providers";
-                                let open = if is_providers { providers_open() } else { agent_open() };
-                                rsx! {
-                                    button {
-                                        key: "{entry.label}",
-                                        r#type: "button",
-                                        class: row_class(false),
-                                        onclick: move |_| {
-                                            if is_providers {
-                                                providers_open.set(!providers_open());
-                                            } else {
-                                                agent_open.set(!agent_open());
-                                            }
-                                        },
-                                        IconChevron { class: "h-4 w-4 flex-none transition", open }
-                                        {tree_icon(entry.label)}
-                                        span { "{entry.label}" }
-                                    }
-                                    if open {
-                                        for child in entry.children.iter().copied() {
-                                            button {
-                                                key: "{child.title()}",
-                                                r#type: "button",
-                                                class: "{row_class(page == child)} pl-[23px]",
-                                                onclick: move |_| selected.set(child),
-                                                if is_providers {
-                                                    span {
-                                                        class: provider_dot_class(
-                                                            child
-                                                                .provider()
-                                                                .is_some_and(|provider| {
-                                                                    provider_keys().get(provider) != ApiKeySource::Missing
-                                                                }),
-                                                        ),
-                                                    }
-                                                } else {
-                                                    IconSliders { class: "h-4 w-4 flex-none" }
-                                                }
-                                                span { "{child.title()}" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                div { class: "min-w-0 flex-1 overflow-y-auto p-8",
-                    div { class: "mb-6 flex flex-col gap-1",
-                        span { class: "font-mono text-[10px] tracking-[0.14em] text-fg-faint", "{page.eyebrow()}" }
-                        h2 { class: "font-display text-[19px] font-bold text-fg", "{page.title()}" }
-                    }
-
-                    if page == Page::General {
-                        GeneralPage { draft, font_text, query_timeout_text, row_limit_text }
-                    } else if page == Page::Appearance {
-                        AppearancePage { draft }
-                    } else if page == Page::Editor {
-                        EditorPage { draft, editor_font_size_text, tab_width_text }
-                    } else if page == Page::Keymap {
-                        KeymapPage { draft }
-                    } else if page == Page::Agent {
-                        AgentPage { draft }
-                    } else if page == Page::ProviderAnthropic {
-                        ProviderKeyPage { provider: KadeAgentProvider::Anthropic, key_sources: provider_keys }
-                    } else if page == Page::ProviderOpenCodeGo {
-                        ProviderKeyPage { provider: KadeAgentProvider::OpenCodeGo, key_sources: provider_keys }
-                    } else if page == Page::ProviderOpenAi {
-                        ProviderKeyPage { provider: KadeAgentProvider::OpenAi, key_sources: provider_keys }
-                    } else {
-                        p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
-                    }
-                }
+                SettingsNav { selected, open_groups, provider_keys }
+                SettingsPage { page: selected(), edits, provider_keys }
             }
 
             if let Some(message) = save_error() {
@@ -303,12 +185,7 @@ fn SettingsPanel(
                     button_type: "button".to_string(),
                     disabled: has_hotkey_conflicts,
                     onclick: move |_| {
-                        let mut next = draft.read().clone();
-                        // Picked from the composer's `/model` picker, not
-                        // edited here — keep whatever's current rather than
-                        // the possibly stale copy in `draft`.
-                        next.selected_model.clone_from(&saved.read().selected_model);
-                        next.selected_provider.clone_from(&saved.read().selected_provider);
+                        let next = edits.to_save(&saved.read());
                         if let Err(error) = next.save() {
                             save_error.set(Some(format!("Could not save settings: {error}")));
                             return;
@@ -318,6 +195,61 @@ fn SettingsPanel(
                     },
                     "Save"
                 }
+            }
+        }
+    }
+}
+
+/// The selected page, under its heading.
+#[component]
+fn SettingsPage(
+    page: Page,
+    edits: SettingsDraft,
+    provider_keys: Signal<ProviderKeySources>,
+) -> Element {
+    let SettingsDraft {
+        draft,
+        font_text,
+        query_timeout_text,
+        row_limit_text,
+        editor_font_size_text,
+        tab_width_text,
+    } = edits;
+    rsx! {
+        div { class: "min-w-0 flex-1 overflow-y-auto p-8",
+            div { class: "mb-6 flex flex-col gap-1",
+                span { class: "font-mono text-[10px] tracking-[0.14em] text-fg-faint", "{page.eyebrow()}" }
+                h2 { class: "font-display text-[19px] font-bold text-fg", "{page.title()}" }
+            }
+
+            match page {
+                Page::General => rsx! {
+                    GeneralPage { draft, font_text, query_timeout_text, row_limit_text }
+                },
+                Page::Appearance => rsx! {
+                    AppearancePage { draft }
+                },
+                Page::Editor => rsx! {
+                    EditorPage { draft, editor_font_size_text, tab_width_text }
+                },
+                Page::Keymap => rsx! {
+                    KeymapPage { draft }
+                },
+                Page::Agent => rsx! {
+                    AgentPage { draft }
+                },
+                Page::ProviderAnthropic => rsx! {
+                    ProviderKeyPage { provider: KadeAgentProvider::Anthropic, key_sources: provider_keys }
+                },
+                Page::ProviderOpenCodeGo => rsx! {
+                    ProviderKeyPage { provider: KadeAgentProvider::OpenCodeGo, key_sources: provider_keys }
+                },
+                Page::ProviderOpenAi => rsx! {
+                    ProviderKeyPage { provider: KadeAgentProvider::OpenAi, key_sources: provider_keys }
+                },
+                Page::ProviderLocal | Page::Connections | Page::Advanced => rsx! {
+                    p { class: "text-[13px] text-fg-faint", "These settings are not available yet." }
+                },
             }
         }
     }

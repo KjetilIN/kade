@@ -1,3 +1,6 @@
+mod backdrop;
+pub use backdrop::Backdrop;
+
 mod button;
 pub use button::{Button, ButtonVariant};
 

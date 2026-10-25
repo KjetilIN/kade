@@ -1,6 +1,5 @@
-mod input;
-mod model_picker;
-pub use input::{AgentLock, InputMode, InputSection, InputSubmission};
+mod composer;
+pub use composer::{AgentLock, InputMode, InputSection, InputSubmission};
 
 mod error_display;
 
@@ -11,10 +10,8 @@ use transcript::AgentTranscript;
 mod output;
 pub use output::{OutputCanvas, OutputView};
 
-mod schema_tree;
-
-mod schema_diagram;
-pub use schema_diagram::{MiniDiagram, SchemaDiagram};
+mod diagram;
+pub use diagram::{MiniDiagram, SchemaDiagram};
 
 mod schema_browser;
 pub use schema_browser::SchemaBrowser;

@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use super::state::{use_dialog, DialogKind};
 use super::{CreateNewProjectDialog, OpenProjectDialog, RenameProjectDialog};
+use crate::components::Backdrop;
 
 #[component]
 pub fn DialogHost() -> Element {
@@ -25,11 +26,6 @@ pub fn DialogHost() -> Element {
     };
 
     rsx! {
-        div {
-            class: "fixed inset-0 bg-backdrop/72 flex items-center justify-center z-50",
-            onclick: move |_| dialog.0.set(DialogKind::None),
-
-            {content}
-        }
+        Backdrop { on_close: move |()| dialog.0.set(DialogKind::None), {content} }
     }
 }

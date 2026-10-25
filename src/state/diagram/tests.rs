@@ -336,3 +336,14 @@ fn card_heights_grow_by_one_row_per_column() {
     assert_eq!(card_height(1) - card_height(0), ROW_HEIGHT);
     assert!(card_height(0) > HEADER_HEIGHT);
 }
+
+#[test]
+fn removing_tables_from_groups_drops_emptied_groups() {
+    let mut layout = DiagramLayout::default();
+    layout.move_to_group(&["public.a".to_string()], "Solo");
+    layout.move_to_group(&["public.b".to_string(), "public.c".to_string()], "Pair");
+    layout.remove_from_groups(&["public.a".to_string(), "public.b".to_string()]);
+    assert_eq!(layout.groups.len(), 1);
+    assert_eq!(layout.groups[0].name, "Pair");
+    assert_eq!(layout.groups[0].tables, ["public.c"]);
+}

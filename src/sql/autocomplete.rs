@@ -227,43 +227,13 @@ mod tests {
         assert!(keyword_and_function_suggestions("1x").is_empty());
     }
 
-    use crate::db::schema::{ColumnInfo, SchemaInfo, SchemaSnapshot, TableInfo};
+    use crate::db::schema::test_support::{snapshot, table};
 
     fn sample_schema() -> SchemaSnapshot {
-        SchemaSnapshot {
-            schemas: vec![SchemaInfo {
-                name: "public".to_string(),
-                tables: vec![
-                    TableInfo {
-                        name: "customers".to_string(),
-                        columns: vec![
-                            ColumnInfo {
-                                name: "id".to_string(),
-                                data_type: "integer".to_string(),
-                                is_primary_key: true,
-                            },
-                            ColumnInfo {
-                                name: "email".to_string(),
-                                data_type: "text".to_string(),
-                                is_primary_key: false,
-                            },
-                        ],
-                        approx_row_count: None,
-                        foreign_keys: Vec::new(),
-                    },
-                    TableInfo {
-                        name: "orders".to_string(),
-                        columns: vec![ColumnInfo {
-                            name: "customer_id".to_string(),
-                            data_type: "integer".to_string(),
-                            is_primary_key: false,
-                        }],
-                        approx_row_count: None,
-                        foreign_keys: Vec::new(),
-                    },
-                ],
-            }],
-        }
+        snapshot(vec![
+            table("customers", &["id", "email"], &[]),
+            table("orders", &["customer_id"], &[]),
+        ])
     }
 
     #[test]

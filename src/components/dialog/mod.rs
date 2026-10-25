@@ -1,6 +1,9 @@
 mod shell;
 pub use shell::Dialog;
 
+mod confirm;
+pub use confirm::ConfirmDialog;
+
 mod create_new_project;
 pub use create_new_project::CreateNewProjectDialog;
 

@@ -53,6 +53,14 @@ impl DiagramLayout {
         self.groups.retain(|group| !group.tables.is_empty());
     }
 
+    /// Takes `keys` out of every group, and drops groups left empty.
+    pub fn remove_from_groups(&mut self, keys: &[String]) {
+        for group in &mut self.groups {
+            group.tables.retain(|table| !keys.contains(table));
+        }
+        self.groups.retain(|group| !group.tables.is_empty());
+    }
+
     /// Renames a group; `false` when there's no such group or the new name
     /// is blank or already taken.
     pub fn rename_group(&mut self, from: &str, to: &str) -> bool {

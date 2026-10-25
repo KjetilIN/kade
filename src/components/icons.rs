@@ -1,4 +1,24 @@
+//! The app's icons: 24×24 SVGs drawn with the current text color.
+
 use dioxus::prelude::*;
+
+/// The `<svg>` most icons share: a 24×24 view box stroked in the current
+/// color with round caps and joins.
+#[component]
+pub fn StrokeIcon(class: String, stroke_width: &'static str, children: Element) -> Element {
+    rsx! {
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width,
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            {children}
+        }
+    }
+}
 
 /// Outline hexagon brand mark. Reused for the Welcome hero, the Workspace
 /// top-bar brand, and the Agent tab icon in the view switcher (same mark,
@@ -6,14 +26,7 @@ use dioxus::prelude::*;
 #[component]
 pub fn HexagonMark(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "1.5",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "1.5",
             path { d: "M12 2 21 7 21 17 12 22 3 17 3 7Z" }
         }
     }
@@ -22,14 +35,7 @@ pub fn HexagonMark(class: String) -> Element {
 #[component]
 pub fn IconGrid(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             rect { x: "3", y: "3", width: "8", height: "8", rx: "1.5" }
             rect { x: "13", y: "3", width: "8", height: "8", rx: "1.5" }
             rect { x: "3", y: "13", width: "8", height: "8", rx: "1.5" }
@@ -38,19 +44,11 @@ pub fn IconGrid(class: String) -> Element {
     }
 }
 
-/// Filled circle with a literal white X — error toast icon. The white stroke
-/// is a hardcoded contrast mark inside the icon, not a themeable surface.
+/// Two linked boxes: the Diagram tab.
 #[component]
 pub fn IconDiagram(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             rect { x: "2", y: "3", width: "8", height: "6", rx: "1.5" }
             rect { x: "14", y: "15", width: "8", height: "6", rx: "1.5" }
             path { d: "M10 6h3a2 2 0 0 1 2 2v7" }
@@ -58,6 +56,8 @@ pub fn IconDiagram(class: String) -> Element {
     }
 }
 
+/// Filled circle with a literal white X — error toast icon. The white stroke
+/// is a hardcoded contrast mark inside the icon, not a themeable surface.
 #[component]
 pub fn IconErrorCircle(class: String) -> Element {
     rsx! {
@@ -81,14 +81,7 @@ pub fn IconErrorCircle(class: String) -> Element {
 #[component]
 pub fn IconWarningTriangle(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M12 2 22 20H2Z" }
             path { d: "M12 9v4" }
             path { d: "M12 16.5h.01" }
@@ -99,14 +92,7 @@ pub fn IconWarningTriangle(class: String) -> Element {
 #[component]
 pub fn IconEyeOpen(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" }
             circle { cx: "12", cy: "12", r: "3" }
         }
@@ -116,14 +102,7 @@ pub fn IconEyeOpen(class: String) -> Element {
 #[component]
 pub fn IconEyeOff(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" }
             circle { cx: "12", cy: "12", r: "3" }
             path { d: "M2 2 22 22" }
@@ -134,14 +113,7 @@ pub fn IconEyeOff(class: String) -> Element {
 #[component]
 pub fn IconPlus(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             circle { cx: "12", cy: "12", r: "9" }
             path { d: "M12 8v8M8 12h8" }
         }
@@ -151,14 +123,7 @@ pub fn IconPlus(class: String) -> Element {
 #[component]
 pub fn IconFolder(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z" }
         }
     }
@@ -167,14 +132,7 @@ pub fn IconFolder(class: String) -> Element {
 #[component]
 pub fn IconCheck(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M20 6 9 17l-5-5" }
         }
     }
@@ -184,14 +142,7 @@ pub fn IconCheck(class: String) -> Element {
 #[component]
 pub fn IconPencil(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M12 20h9" }
             path { d: "M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" }
         }
@@ -201,14 +152,7 @@ pub fn IconPencil(class: String) -> Element {
 #[component]
 pub fn IconSearch(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             circle { cx: "11", cy: "11", r: "7" }
             path { d: "m20 20-3.5-3.5" }
         }
@@ -219,14 +163,7 @@ pub fn IconSearch(class: String) -> Element {
 pub fn IconChevron(class: String, open: bool) -> Element {
     let rotation = if open { "rotate-90" } else { "" };
     rsx! {
-        svg {
-            class: "{class} {rotation}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class: "{class} {rotation}", stroke_width: "2",
             path { d: "m9 6 6 6-6 6" }
         }
     }
@@ -253,14 +190,7 @@ pub fn IconSliders(class: String) -> Element {
 #[component]
 pub fn IconCodeBrackets(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M8 4 2 12l6 8" }
             path { d: "M16 4l6 8-6 8" }
         }
@@ -271,14 +201,7 @@ pub fn IconCodeBrackets(class: String) -> Element {
 #[component]
 pub fn IconChevronDown(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M6 9l6 6 6-6" }
         }
     }
@@ -288,14 +211,7 @@ pub fn IconChevronDown(class: String) -> Element {
 #[component]
 pub fn IconChevronUp(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M6 15l6-6 6 6" }
         }
     }
@@ -306,14 +222,7 @@ pub fn IconChevronUp(class: String) -> Element {
 #[component]
 pub fn IconArrowUp(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M12 19V5" }
             path { d: "M5 12l7-7 7 7" }
         }
@@ -324,14 +233,7 @@ pub fn IconArrowUp(class: String) -> Element {
 #[component]
 pub fn IconRefresh(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M3 12a9 9 0 0 1 15.4-6.4L21 8" }
             path { d: "M21 3v5h-5" }
             path { d: "M21 12a9 9 0 0 1-15.4 6.4L3 16" }
@@ -360,14 +262,7 @@ pub fn IconList(class: String) -> Element {
 #[component]
 pub fn IconSun(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             circle { cx: "12", cy: "12", r: "4" }
             path { d: "M12 2v2M12 20v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2 12h2M20 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" }
         }
@@ -378,14 +273,7 @@ pub fn IconSun(class: String) -> Element {
 #[component]
 pub fn IconPlug(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M9 2v4M15 2v4" }
             path { d: "M7 6h10v5a5 5 0 0 1-10 0Z" }
             path { d: "M12 16v6" }
@@ -397,14 +285,7 @@ pub fn IconPlug(class: String) -> Element {
 #[component]
 pub fn IconDatabase(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z" }
             path { d: "M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6" }
             path { d: "M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" }
@@ -416,14 +297,7 @@ pub fn IconDatabase(class: String) -> Element {
 #[component]
 pub fn IconKeyboard(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             rect { x: "2", y: "5", width: "20", height: "14", rx: "2" }
             path { d: "M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6" }
         }
@@ -434,14 +308,7 @@ pub fn IconKeyboard(class: String) -> Element {
 #[component]
 pub fn IconDownload(class: String) -> Element {
     rsx! {
-        svg {
-            class: "{class}",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
+        StrokeIcon { class, stroke_width: "2",
             path { d: "M12 3v12" }
             path { d: "M7 10l5 5 5-5" }
             path { d: "M4 19h16" }

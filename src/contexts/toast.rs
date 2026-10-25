@@ -1,3 +1,6 @@
+//! Short messages shown in the corner of the window: errors and warnings
+//! any part of the app can raise.
+
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use std::time::Duration;
@@ -29,7 +32,7 @@ pub struct ToastQueue {
     next_id: u64,
 }
 
-/// Mirrors `DialogState(pub Signal<DialogKind>)`.
+/// The queue of toasts on screen, provided by the app root.
 #[derive(Clone, Copy)]
 pub struct ToastState(pub Signal<ToastQueue>);
 

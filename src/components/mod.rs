@@ -20,8 +20,7 @@ pub use dialog::{
 };
 
 mod toast;
-#[allow(unused_imports)]
-pub use toast::{use_toast, ToastHost, ToastQueue, ToastSeverity, ToastState};
+pub use toast::ToastHost;
 
 mod icons;
 pub use icons::{
@@ -29,12 +28,15 @@ pub use icons::{
     IconCodeBrackets, IconDatabase, IconDiagram, IconDownload, IconErrorCircle, IconEyeOff,
     IconEyeOpen, IconFolder, IconGrid, IconKeyboard, IconList, IconPencil, IconPlug, IconPlus,
     IconRefresh, IconSearch, IconSliders, IconStop, IconSun, IconWarningTriangle, IconX, Spinner,
+    StrokeIcon,
 };
 
+pub mod format;
 pub mod js;
 pub mod syntax;
 
 mod ui;
 pub use ui::{
-    modifier_label, Button, ButtonVariant, IconButton, TextField, Toggle, INPUT_CLASS, LABEL_CLASS,
+    modifier_label, Backdrop, Button, ButtonVariant, IconButton, TextField, Toggle, INPUT_CLASS,
+    LABEL_CLASS,
 };

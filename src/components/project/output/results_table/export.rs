@@ -6,7 +6,8 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use super::ResultRows;
-use crate::components::{IconDownload, ToastState};
+use crate::components::IconDownload;
+use crate::contexts::toast::ToastState;
 use crate::db::result::{format_csv, format_json};
 
 const ITEM_CLASS: &str = "rounded px-3 py-2 text-left text-xs text-fg hover:bg-bg";
