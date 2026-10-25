@@ -1,0 +1,62 @@
+name: Update changelog
+
+# Regenerates CHANGELOG.md's [Unreleased] section from the commits since the
+# latest v* tag and opens (or updates) a PR with it. Manual, owner-only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: changelog
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    name: Update [Unreleased]
+    # workflow_dispatch already needs write access; this narrows it to the owner.
+    if: github.actor == 'KjetilIN' && github.triggering_actor == 'KjetilIN'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: chore/changelog-unreleased
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: git-cliff
+      - name: Regenerate [Unreleased]
+        run: scripts/changelog.sh
+      - name: Open or update the PR
+        run: |
+          if git diff --quiet -- CHANGELOG.md; then
+            echo "CHANGELOG.md is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git commit -am "Update changelog"
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "Update changelog" \
+              --body "Regenerates the \`[Unreleased]\` section of CHANGELOG.md from the commits since the latest release tag. Triggered by @${{ github.actor }} via the **Update changelog** workflow."
+          fi
+
+  reject:
+    name: Reject non-owner
+    if: github.actor != 'KjetilIN' || github.triggering_actor != 'KjetilIN'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::error::Only @KjetilIN can run this workflow (triggered by @${{ github.triggering_actor }})."
+          exit 1

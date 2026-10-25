@@ -1,10 +1,34 @@
 [package]
-name = "kade"
+# Published as `kade-sql` because `kade` is taken on crates.io; the binary is still `kade`.
+name = "kade-sql"
 version = "0.1.0"
 authors = ["Kjetil Indrehus <kjetilindrehus@gmail.com>"]
-description = "Minimal AI-assisted SQL client"
+description = "Minimal AI-assisted SQL client for Postgres"
 license = "MIT"
 edition = "2021"
+repository = "https://github.com/KjetilIN/kade"
+readme = "README.md"
+keywords = ["sql", "postgres", "database", "ai", "gui"]
+categories = ["database", "gui"]
+# Only what a build needs: keeps docs/ (LFS media), tests/ and docker/ out of the package.
+# assets/tailwind.css is gitignored, so it has to be listed explicitly.
+include = [
+    "/src/**",
+    "/assets/**",
+    "/assets/tailwind.css",
+    "/build.rs",
+    "/tailwind.css",
+    "/Dioxus.toml",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+]
+
+[[bin]]
+name = "kade"
+path = "src/main.rs"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

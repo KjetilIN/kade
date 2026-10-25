@@ -20,6 +20,13 @@ fn main() {
         "node_modules/.bin/tailwindcss"
     };
     let binary = manifest_dir.join(binary);
+    // The crates.io package has no node_modules but ships a prebuilt
+    // assets/tailwind.css; use it as-is (cargo publish also forbids build
+    // scripts writing into the source directory).
+    if !binary.exists() && manifest_dir.join("assets/tailwind.css").exists() {
+        println!("cargo:warning=Tailwind CLI not found; using the prebuilt assets/tailwind.css");
+        return;
+    }
     assert!(
         binary.exists(),
         "Tailwind CLI not found at {}. Run `npm install` first.",

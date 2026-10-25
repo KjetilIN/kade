@@ -14,3 +14,14 @@ node_modules/
 
 # Local brag render output
 brag-output*/
+
+# Secrets and keys must never be committed
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Maintainer's local launch checklist
+/LAUNCH.md

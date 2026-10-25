@@ -134,6 +134,23 @@ Plus the [analyst story](docs/showcase/videos/long/l1-analyst-story.mp4) at the 
 4. Add an API key for the agent: Anthropic in **Settings → Providers → Anthropic** (or `ANTHROPIC_API_KEY`), an [OpenCode Go](https://opencode.ai/docs/go/) subscription key in **Settings → Providers → OpenCode Go** (or `OPENCODE_API_KEY`), or an OpenAI key in **Settings → Providers → OpenAI** (or `OPENAI_API_KEY`).
 5. Create a project, switch the composer to **Agent** mode, pick a model with `/model` (`Cmd+M`), and ask a question.
 
+### Install with cargo
+
+If you have a Rust toolchain, you can build and install kade from [crates.io](https://crates.io/crates/kade-sql). The crate is called `kade-sql` because `kade` was taken, but the command it installs is `kade`:
+
+```bash
+cargo install kade-sql --locked
+kade
+```
+
+This compiles the whole app from source, which takes a few minutes. On Linux you first need the WebKitGTK system libraries, for example on Debian/Ubuntu:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+The app loads its styles and fonts from the installed crate's source folder (under `~/.cargo/registry`), so don't clear Cargo's cache while you use it this way.
+
 ## 🛠️ Development
 
 <details>
@@ -160,6 +177,9 @@ Unit tests never need a model or an API key; some e2e tests need the [sample dat
 - [Data storage](docs/data-storage.md): where projects, settings and credentials are kept.
 - [Showcase](docs/showcase/README.md): promo videos, feature clips and screenshots, with the prompts used to make them.
 - [Contributing guide](CONTRIBUTING.md): how to propose changes.
+- [Changelog](CHANGELOG.md): what changed in each release.
+- [Security policy](SECURITY.md): how to report a vulnerability privately.
+- [Code of conduct](CODE_OF_CONDUCT.md).
 
 ## 🤝 Contributing
 

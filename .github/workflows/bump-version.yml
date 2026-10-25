@@ -1,0 +1,67 @@
+name: Bump version
+
+# Bumps Cargo.toml/Cargo.lock to the given version, moves CHANGELOG.md's
+# [Unreleased] section under it, and opens a release PR. Tagging and
+# publishing stay manual. Manual, owner-only.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New version, e.g. 0.2.0 (must be greater than the current one)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump-version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump to ${{ inputs.version }}
+    # workflow_dispatch already needs write access; this narrows it to the owner.
+    if: github.actor == 'KjetilIN' && github.triggering_actor == 'KjetilIN'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      # Passed through env, never interpolated into the script, so the input
+      # can't inject shell.
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: git-cliff
+      - name: Bump version and changelog
+        run: scripts/bump-version.sh "$VERSION"
+      - name: Open the release PR
+        run: |
+          version="${VERSION#v}"
+          branch="release/v$version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Release v$version"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Release v$version" \
+            --body "Bumps the version to \`$version\` and moves the \`[Unreleased]\` changelog entries under it. After merging, tag \`v$version\` on main and publish (see the release steps)."
+
+  reject:
+    name: Reject non-owner
+    if: github.actor != 'KjetilIN' || github.triggering_actor != 'KjetilIN'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::error::Only @KjetilIN can run this workflow (triggered by @${{ github.triggering_actor }})."
+          exit 1

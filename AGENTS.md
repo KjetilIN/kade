@@ -73,8 +73,7 @@ The E2E suite (below) verifies *behavior* — clicks, form state, navigation, qu
 
 **Any change under `src/components/**` or `src/views/**` needs a new or updated Rust e2e
 test under `tests/`** — this is required by the `rust-verify` skill and checked in review,
-not by CI (CI's `e2e` job only fails the build if the `tests/e2e_*.rs` files are removed
-entirely). Unless the change has no user-visible behavior (pure internal refactor), in
+not by CI (CI does not run the E2E suite; run it locally with `./scripts/run-e2e.sh`). Unless the change has no user-visible behavior (pure internal refactor), in
 which case say so in the PR instead. Conventions and gotchas: skill `ui-testing`.
 
 ## Showcase media (docs/showcase)

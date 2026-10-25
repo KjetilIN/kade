@@ -13,7 +13,22 @@ Thanks for contributing to `kade`.
    cargo clippy --all-targets --all-features -- -D warnings
    cargo test
    ```
+   UI changes should also pass the end-to-end suite, which runs locally rather than in CI (see `AGENTS.md`):
+   ```bash
+   ./scripts/run-e2e.sh
+   ```
 5. Open a pull request with a clear summary of what changed and why
+
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
+
+## Releases
+
+Releases are cut by the maintainer with two manual workflows that only @KjetilIN can run:
+
+- **Update changelog** regenerates the `[Unreleased]` section of `CHANGELOG.md` from merged PRs and opens a PR.
+- **Bump version** takes a version, bumps `Cargo.toml`/`Cargo.lock`, moves `[Unreleased]` under it and opens a release PR.
+
+Both use `scripts/changelog.sh` and `scripts/bump-version.sh`, which you can also run locally (they need [git-cliff](https://git-cliff.org/)). PR titles become changelog lines, so start them with a verb such as Add, Fix or Remove.
 
 ## Scope
 
