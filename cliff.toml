@@ -1,0 +1,42 @@
+# git-cliff config for CHANGELOG.md. Only the section body is rendered here;
+# scripts/changelog.sh splices it into CHANGELOG.md under `## [Unreleased]`
+# (or a new `## [X.Y.Z] - date` heading on a version bump).
+#
+# PRs are squash-merged as "Title (#123)" and don't follow conventional
+# commits, so commits are grouped by their leading verb instead.
+
+[changelog]
+header = ""
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {{ commit.message | split(pat="\n") | first | trim }}\
+{% endfor %}
+{% endfor %}
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = false
+filter_unconventional = false
+split_commits = false
+topo_order = false
+sort_commits = "oldest"
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+.*$"
+commit_preprocessors = [
+  # "(#123)" -> link to the PR
+  { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/KjetilIN/kade/pull/${1}))" },
+  # Drop conventional-ish prefixes like "fix(ci): " that a few PRs use.
+  { pattern = '^(feat|fix|chore|ci|docs|refactor|test)(\([^)]*\))?!?:\s*', replace = "" },
+]
+commit_parsers = [
+  { message = "^Merge ", skip = true },
+  { message = "^(Release|Bump version|Update changelog)", skip = true },
+  { message = "^deps", group = "<!-- 3 -->Dependencies" },
+  { message = "^(Add|Support|Implement|Introduce|Show|Allow)", group = "<!-- 0 -->Added" },
+  { message = "^(Fix|Stop|Prevent|Handle)", group = "<!-- 2 -->Fixed" },
+  { message = "^(Remove|Drop|Delete)", group = "<!-- 4 -->Removed" },
+  { message = ".*", group = "<!-- 1 -->Changed" },
+]

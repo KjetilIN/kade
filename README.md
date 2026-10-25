@@ -17,6 +17,11 @@ Ask your database questions in plain English and watch the agent read the schema
 
 </div>
 
+> [!IMPORTANT]
+> **kade is a personal project, shared as open source.** I built it as a tool for my own use. You're welcome to use it, and pull requests are very welcome.
+>
+> **A word on the agent.** Like any AI tool, it can get things wrong. It's read-only by default and asks before changing data, but which database you connect and which statements you approve is up to you. It's worth reviewing what it runs and keeping backups, especially for databases you care about. kade is provided as is, under the [MIT license](LICENSE).
+
 <p align="center">
   <a href="docs/showcase/videos/long/l1-analyst-story.mp4">
     <img src="docs/showcase/previews/hero-l1.webp" alt="One analyst session: a question in plain English, the agent's tool calls with their SQL, an answer from real data, a follow-up with a diagram, the schema diagram with cardinality, and the SQL editor" width="100%" />
@@ -134,6 +139,23 @@ Plus the [analyst story](docs/showcase/videos/long/l1-analyst-story.mp4) at the 
 4. Add an API key for the agent: Anthropic in **Settings → Providers → Anthropic** (or `ANTHROPIC_API_KEY`), an [OpenCode Go](https://opencode.ai/docs/go/) subscription key in **Settings → Providers → OpenCode Go** (or `OPENCODE_API_KEY`), or an OpenAI key in **Settings → Providers → OpenAI** (or `OPENAI_API_KEY`).
 5. Create a project, switch the composer to **Agent** mode, pick a model with `/model` (`Cmd+M`), and ask a question.
 
+### Install with cargo
+
+If you have a Rust toolchain, you can build and install kade from [crates.io](https://crates.io/crates/kade-sql). The crate is called `kade-sql` because `kade` was taken, but the command it installs is `kade`:
+
+```bash
+cargo install kade-sql --locked
+kade
+```
+
+This compiles the whole app from source, which takes a few minutes. On Linux you first need the WebKitGTK system libraries, for example on Debian/Ubuntu:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+The app loads its styles and fonts from the installed crate's source folder (under `~/.cargo/registry`), so don't clear Cargo's cache while you use it this way.
+
 ## 🛠️ Development
 
 <details>
@@ -160,6 +182,9 @@ Unit tests never need a model or an API key; some e2e tests need the [sample dat
 - [Data storage](docs/data-storage.md): where projects, settings and credentials are kept.
 - [Showcase](docs/showcase/README.md): promo videos, feature clips and screenshots, with the prompts used to make them.
 - [Contributing guide](CONTRIBUTING.md): how to propose changes.
+- [Changelog](CHANGELOG.md): what changed in each release.
+- [Security policy](SECURITY.md): how to report a vulnerability privately.
+- [Code of conduct](CODE_OF_CONDUCT.md).
 
 ## 🤝 Contributing
 
