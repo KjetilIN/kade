@@ -62,7 +62,7 @@ keyring = "4.2.0"
 rig = "0.44.0"
 # rig's reqwest transport, named directly so OpenCode Go requests can carry
 # extra headers (rig's own `client()` doesn't take middleware).
-rig-reqwest = "0.44.0"
+rig-reqwest = "0.45.0"
 # Session ids for OpenCode Go (`x-opencode-session`).
 uuid = { version = "1", features = ["v4"] }
 # Markdown for agent replies. Only the parser: events are mapped to RSX
