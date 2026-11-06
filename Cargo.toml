@@ -40,6 +40,8 @@ enum_glob_use = "deny"
 pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
 unwrap_used = "deny"
+# Pedantic since Rust 1.99; its fix spells out `[] as [T; 0]` in every test assert.
+assert_is_empty = "allow"
 
 [dependencies]
 # 0.7.10 is what Cargo.lock already resolves to; desktop::icon_from_memory (window icon) needs it.
