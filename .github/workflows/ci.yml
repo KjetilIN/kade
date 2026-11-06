@@ -19,7 +19,9 @@ jobs:
   build:
     name: Build & Test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A cold cache (new toolchain or dependency bump) plus the main-only
+    # desktop build runs past 15m, and a timed-out run never saves the cache.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
