@@ -303,7 +303,7 @@ impl KadeAgent {
         let prompt = history
             .pop()
             .unwrap_or_else(|| rig::message::Message::user(""));
-        let tools = ToolType::ALL
+        let tools: Vec<_> = ToolType::ALL
             .into_iter()
             .filter(|tool| tool.offered_in(self.config.permission_mode))
             .map(ToolType::definition)
