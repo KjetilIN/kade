@@ -50,7 +50,7 @@ fn tool_call(id: &str, name: &str, args: serde_json::Value) -> AssistantContent 
 
 /// The tool results in the last message of `request`.
 fn last_tool_results(request: &CompletionRequest) -> Vec<&rig::message::ToolResult> {
-    let Some(Message::User { content }) = request.chat_history.last() else {
+    let Some(Message::User { content }) = request.chat_history.last().map(AsRef::as_ref) else {
         panic!("expected the request to end with a user turn");
     };
     content
@@ -146,7 +146,7 @@ async fn the_request_carries_the_system_prompt_and_tools() {
     assert!(preamble.ends_with(READ_ONLY_PROMPT));
     assert_eq!(request.tools.len(), ToolType::ALL.len() - 1);
     assert!(matches!(
-        request.chat_history.last(),
+        request.chat_history.last().map(AsRef::as_ref),
         Some(Message::User { .. })
     ));
 }

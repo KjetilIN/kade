@@ -5,7 +5,7 @@
 
 use rig::driver::DynModel;
 use rig::http_client::{
-    DynHttpClient, HeaderMap, HeaderValue, HttpClientExt, HttpMiddleware, Method, Request, Uri,
+    DynHttpClient, Exchange, HeaderMap, HeaderValue, HttpClientExt, HttpMiddleware, Request,
 };
 use rig::operation::Completion;
 use rig::providers::anthropic::{self, AnthropicConfig};
@@ -59,8 +59,7 @@ impl SessionHeaders {
 impl HttpMiddleware for SessionHeaders {
     fn before_request_headers<'a>(
         &'a self,
-        _method: &'a Method,
-        _uri: &'a Uri,
+        _exchange: Exchange<'a>,
         headers: &'a mut HeaderMap,
     ) -> WasmBoxedFuture<'a, rig::http_client::Result<()>> {
         self.apply(headers);
