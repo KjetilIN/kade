@@ -5212,7 +5212,7 @@ dependencies = [
  "pulldown-cmark",
  "rfd",
  "rig",
- "rig-reqwest",
+ "rig-reqwest 0.46.0",
  "robius-authentication",
  "serde",
  "serde_json",
@@ -8375,7 +8375,7 @@ dependencies = [
  "rig-helixdb",
  "rig-lancedb",
  "rig-milvus",
- "rig-reqwest",
+ "rig-reqwest 0.45.0",
  "rig-tungstenite",
  "rig-typesafeai",
  "rig-vectorize",
@@ -8436,8 +8436,8 @@ dependencies = [
  "mime_guess",
  "ordered-float",
  "rig-derive",
- "rig-http",
- "rig-reqwest",
+ "rig-http 0.45.0",
+ "rig-reqwest 0.45.0",
  "rig-tungstenite",
  "schemars 1.2.3",
  "serde",
@@ -8512,6 +8512,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rig-http"
+version = "0.46.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac927db714f03f383330e16ef360d4ab288fdf42eecab6156982fab90786d5bd"
+dependencies = [
+ "bytes",
+ "futures",
+ "futures-timer",
+ "http 1.5.0",
+ "mime",
+ "thiserror 2.0.20",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "rig-lancedb"
 version = "0.45.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8548,7 +8564,7 @@ checksum = "f39f4e24a96df954e66ef153b12682afdeef05671408eda83bb60f0303d19904"
 dependencies = [
  "reqwest 0.13.5",
  "rig-core",
- "rig-reqwest",
+ "rig-reqwest 0.45.0",
  "serde",
  "serde_json",
 ]
@@ -8563,7 +8579,24 @@ dependencies = [
  "futures",
  "http 1.5.0",
  "reqwest 0.13.5",
- "rig-http",
+ "rig-http 0.45.0",
+ "thiserror 2.0.20",
+ "tracing",
+ "url",
+ "webpki-root-certs",
+]
+
+[[package]]
+name = "rig-reqwest"
+version = "0.46.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a203e5c50e5460024594cc4ccf6cfc99c7ff22aee57cbacef0fb52ea0c7abd10"
+dependencies = [
+ "bytes",
+ "futures",
+ "http 1.5.0",
+ "reqwest 0.13.5",
+ "rig-http 0.46.0",
  "thiserror 2.0.20",
  "tracing",
  "url",
@@ -8577,7 +8610,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ba7906f696aee0da3d24825330bb5ff2cf2af86d8e308120f81d9cf581d1e30"
 dependencies = [
  "futures",
- "rig-http",
+ "rig-http 0.45.0",
  "thiserror 2.0.20",
  "tokio",
  "tokio-tungstenite",
@@ -8591,7 +8624,7 @@ checksum = "2a133d334a2b498355a9bc4e640beb9fc8c6a7f2da057484dc0ab3c98dc19e92"
 dependencies = [
  "http 1.5.0",
  "rig-core",
- "rig-reqwest",
+ "rig-reqwest 0.45.0",
  "serde",
  "serde_json",
 ]
