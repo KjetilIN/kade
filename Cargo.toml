@@ -47,7 +47,7 @@ assert_is_empty = "allow"
 # 0.7.10 is what Cargo.lock already resolves to; desktop::icon_from_memory (window icon) needs it.
 dioxus = { version = "0.7.10", features = ["router"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "7"
 strum = { version = "0.28.0", features = ["derive"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio", "chrono", "json"] }
@@ -64,7 +64,7 @@ keyring = "4.2.0"
 rig = "0.46.0"
 # rig's reqwest transport, named directly so OpenCode Go requests can carry
 # extra headers (rig's own `client()` doesn't take middleware).
-rig-reqwest = "0.45.0"
+rig-reqwest = "0.46.0"
 # Session ids for OpenCode Go (`x-opencode-session`).
 uuid = { version = "1", features = ["v4"] }
 # Markdown for agent replies. Only the parser: events are mapped to RSX
