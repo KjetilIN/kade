@@ -79,8 +79,7 @@ pub fn group_domains(snapshot: &SchemaSnapshot, groups: &[Value]) -> ToolOutput 
         let name = group
             .get("name")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
+            .map_or_default(str::trim);
         if name.is_empty() {
             problems.push("Every group needs a name.".to_string());
             continue;
@@ -96,8 +95,7 @@ pub fn group_domains(snapshot: &SchemaSnapshot, groups: &[Value]) -> ToolOutput 
         let tables = group
             .get("tables")
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+            .map_or_default(Vec::as_slice);
         match resolve_all(snapshot, tables.iter()) {
             Ok(keys) => {
                 problems.extend(

@@ -553,8 +553,7 @@ pub fn SchemaDiagram(
                                 show_schema_prefix,
                                 lit_columns: focus_columns
                                     .get(key.as_str())
-                                    .map(|columns| columns.iter().map(ToString::to_string).collect())
-                                    .unwrap_or_default(),
+                                    .map_or_default(|columns| columns.iter().map(ToString::to_string).collect()),
                                 column_notes: column_notes(&notes_now.notes, key),
                                 note_count: notes_now.for_table(key).count(),
                                 handles: card_handles,

@@ -2,6 +2,9 @@
 // `volatile_composites` doesn't recognize as volatile-compatible; this is a
 // false positive against generated code, not a real defect.
 #![allow(clippy::volatile_composites)]
+// The `Routable` derive on `Route` expands to an unreachable call; generated
+// code, not a real defect.
+#![allow(unreachable_code)]
 
 mod agent;
 mod app;

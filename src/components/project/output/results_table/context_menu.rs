@@ -26,8 +26,7 @@ impl CellContextMenu {
         self.result
             .rows
             .get(self.row_index)
-            .map(|row| format_copy_row(row))
-            .unwrap_or_default()
+            .map_or_default(|row| format_copy_row(row))
     }
 
     fn table_text(&self) -> String {
