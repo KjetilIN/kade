@@ -51,8 +51,9 @@ fn mentioned(name: &str, args: &Value) -> Vec<String> {
         Some(ToolType::ReadTableColumns | ToolType::ProposeNote | ToolType::ReadNotes) => {
             text("table").into_iter().collect()
         }
-        Some(ToolType::SelectQuery | ToolType::ExecuteStatement) => text("sql")
-            .map_or_default(|sql| referenced_tables(&sql)),
+        Some(ToolType::SelectQuery | ToolType::ExecuteStatement) => {
+            text("sql").map_or_default(|sql| referenced_tables(&sql))
+        }
         Some(ToolType::FindJoinPath) => text("from").into_iter().chain(text("to")).collect(),
         Some(ToolType::ShowInDiagram) => strings(args, "tables").map(str::to_string).collect(),
         Some(ToolType::GroupDomains) => args
