@@ -13,8 +13,7 @@ pub fn RenameProjectDialog() -> Element {
     let current_name = projects
         .read()
         .get_project(&project_id)
-        .map(|project| project.name().to_string())
-        .unwrap_or_default();
+        .map_or_default(|project| project.name().to_string());
 
     let mut name = use_signal(|| current_name.clone());
     let mut error = use_signal(|| None::<String>);

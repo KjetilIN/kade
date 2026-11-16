@@ -30,6 +30,8 @@ use settings_window::{
     create_settings_window, reveal_or_spawn_settings_window, SettingsWindowContexts,
 };
 
+// `Routable` expands to code rustc flags as unreachable; a false positive on generated code.
+#[allow(unreachable_code)]
 #[derive(Debug, Clone, Routable, PartialEq, Eq)]
 #[rustfmt::skip]
 pub enum Route {
