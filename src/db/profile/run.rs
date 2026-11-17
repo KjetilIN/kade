@@ -58,7 +58,7 @@ pub async fn run(
             let (sql, sampled) = relation_sql(schema, table, fk, parent);
             match driver.query_read_only(&sql, timeout).await {
                 Ok(rows) => {
-                    let values = rows.first().map(counts).unwrap_or_default();
+                    let values = rows.first().map_or_default(counts);
                     let Some(found) = RelationCounts::from_values(&values) else {
                         profile.skipped.push(format!("{key}.{}", fk.name));
                         continue;
@@ -99,7 +99,7 @@ pub async fn run(
         let (sql, probes, sampled) = health_sql(schema, table);
         match driver.query_read_only(&sql, timeout).await {
             Ok(rows) => {
-                let values = rows.first().map(texts).unwrap_or_default();
+                let values = rows.first().map_or_default(texts);
                 let (issues, stats) = health_issues(&key, table, &probes, &values, sampled);
                 profile.health.extend(issues);
                 profile.tables.push(stats);
