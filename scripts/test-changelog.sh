@@ -47,7 +47,7 @@ fi
 grep -q 'No v\* tag found' output
 cmp original CHANGELOG.md
 
-git tag v0.1.0
+git -c tag.gpgSign=false tag v0.1.0
 bash scripts/changelog.sh
 cat > expected <<'EOF'
 # Changelog
