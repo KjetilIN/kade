@@ -11,10 +11,45 @@ use crate::agent::selection::selection_context;
 use crate::agent::transcript::{self, ChatItem, ToolStatus};
 use crate::components::{js, tool_row_id, OutputView};
 use crate::contexts::toast::ToastState;
+use crate::session::a2ui::ModuleSession;
 use crate::session::agent::AgentSession;
 use crate::session::diagram::DiagramSession;
+use crate::session::query::ExecutionSettings;
 use crate::session::ModelLists;
 use crate::state::{ProjectStateManager, SettingsState};
+
+/// Runs the queries behind the chat's `a2ui` modules (each module's
+/// queries once it appears, and again whenever a control changes them) and
+/// the previews of statements waiting for approval.
+pub fn use_run_module_queries(
+    project_id: String,
+    projects: Signal<ProjectStateManager>,
+    settings: Signal<SettingsState>,
+    agent: AgentSession,
+    modules: ModuleSession,
+) {
+    use_effect(move || {
+        // Rows the agent already read checking its answer: shown as they
+        // are, not run again. They arrive before the answer itself, so
+        // they're here by the time its modules are.
+        let mut module_rows = agent.module_rows;
+        let prefetched = std::mem::take(&mut *module_rows.write());
+        if !prefetched.is_empty() {
+            modules.seed(prefetched);
+        }
+        let items = agent.items.read();
+        let mut missing = modules.missing(&transcript::modules_in(&items));
+        missing.extend(modules.missing_sql(transcript::previews_in(&items)));
+        drop(items);
+        if missing.is_empty() {
+            return;
+        }
+        let run = ExecutionSettings::from_settings(&settings.peek());
+        for sql in missing {
+            modules.run(projects, &project_id, sql, run);
+        }
+    });
+}
 
 /// How long the Agent tab gets to render a row before it's scrolled to.
 const ROW_RENDER_DELAY: Duration = Duration::from_millis(50);

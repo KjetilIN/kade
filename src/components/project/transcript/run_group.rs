@@ -5,12 +5,12 @@ use std::collections::HashSet;
 
 use dioxus::prelude::*;
 
+use super::a2ui::AnswerView;
 use super::approvals::{NoteApproval, StatementApproval};
-use super::markdown_view::MarkdownText;
 use super::tool_row::ToolRow;
 use crate::agent::message::ToolCallId;
 use crate::agent::tools::tool_types::ToolType;
-use crate::agent::transcript::{proposed_note, sql_of, ChatItem, Run, ToolStatus};
+use crate::agent::transcript::{preview_sql_of, proposed_note, sql_of, ChatItem, Run, ToolStatus};
 use crate::components::{IconCheck, IconChevron};
 use crate::state::HotkeyBindings;
 
@@ -34,6 +34,8 @@ enum ToolView {
     /// An `execute_statement` call waiting for approval.
     StatementApproval {
         sql: String,
+        /// A read-only query for the rows it would change.
+        preview: Option<String>,
     },
     /// A `propose_note` call waiting for approval.
     NoteApproval {
@@ -52,6 +54,7 @@ fn tool_view(name: &str, args: &serde_json::Value, status: &ToolStatus) -> ToolV
         .flatten()
         .map(|sql| ToolView::StatementApproval {
             sql: sql.to_string(),
+            preview: preview_sql_of(args),
         });
     let note = (name == ToolType::ProposeNote.name())
         .then(|| proposed_note(args))
@@ -106,11 +109,12 @@ pub fn RunGroup(
                                             on_approve,
                                         }
                                     },
-                                    ToolView::StatementApproval { sql } => rsx! {
+                                    ToolView::StatementApproval { sql, preview } => rsx! {
                                         StatementApproval {
                                             key: "{call_id.0}",
                                             call_id,
                                             sql,
+                                            preview,
                                             hotkeys: hotkeys.clone(),
                                             on_approve,
                                         }
@@ -129,7 +133,9 @@ pub fn RunGroup(
                             }
                             ChatItem::Assistant(text) => rsx! {
                                 div { key: "{index}", class: "text-fg-muted",
-                                    MarkdownText { text }
+                                    // Modules belong in the final answer, but
+                                    // one written here still renders as one.
+                                    AnswerView { text, interactive: false }
                                 }
                             },
                             _ => rsx! {},
@@ -175,7 +181,8 @@ mod tests {
                 &waiting
             ),
             ToolView::StatementApproval {
-                sql: "DELETE FROM a".into()
+                sql: "DELETE FROM a".into(),
+                preview: None,
             }
         );
         assert_eq!(
