@@ -2,6 +2,7 @@
 //! loop built on rig, its tools, slash-command parsing, and the transcript
 //! the agent panel renders.
 
+pub mod a2ui;
 pub mod commands;
 pub mod models;
 pub mod provider;

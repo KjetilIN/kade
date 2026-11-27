@@ -664,3 +664,157 @@ fn session_ids_are_unique_header_values() {
     assert_ne!(a, b);
     assert!(rig::http_client::HeaderValue::from_str(&a).is_ok());
 }
+
+/// An answer with one `a2ui` block holding `module`.
+fn answer_with_module(module: &serde_json::Value) -> String {
+    format!("Here you go.\n```a2ui\n{module}\n```\n")
+}
+
+/// A module that reads a query it never declares.
+fn broken_module() -> serde_json::Value {
+    json!({"v": 1, "layout": [{"type": "metric", "label": "x", "query": "nope", "column": "c"}]})
+}
+
+/// A module that needs nothing from the database.
+fn choices_module() -> serde_json::Value {
+    json!({"v": 1, "layout": [{"type": "choices", "options": [{"label": "More"}]}]})
+}
+
+/// The text of the user turn a request ends with.
+fn last_user_text(request: &CompletionRequest) -> String {
+    let Some(Message::User { content }) = request.chat_history.last().map(AsRef::as_ref) else {
+        panic!("expected the request to end with a user turn");
+    };
+    content
+        .iter()
+        .filter_map(|part| match part {
+            UserContent::Text(text) => Some(text.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn shown_answers(events: &[AgentEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::AssistantText(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_preamble_explains_modules() {
+    let model = MockCompletionModel::text("hi");
+    let mut agent = agent(&model, AgentConfig::default());
+    send(&mut agent, "hello").await.0.unwrap();
+    let requests = model.requests();
+    let preamble = requests[0].system_instructions().unwrap();
+    assert!(preamble.contains(crate::agent::a2ui::UI_PROMPT));
+}
+
+#[tokio::test]
+async fn a_broken_module_is_sent_back_and_only_the_fix_is_shown() {
+    let broken = answer_with_module(&broken_module());
+    let fixed = answer_with_module(&choices_module());
+    let model = MockCompletionModel::from_turns([
+        MockTurn::text(broken.clone()),
+        MockTurn::text(fixed.clone()),
+    ]);
+    let mut agent = agent(&model, AgentConfig::default());
+
+    let (result, events) = send(&mut agent, "show me").await;
+
+    assert!(result.is_ok());
+    assert_eq!(shown_answers(&events), [fixed.as_str()]);
+    assert_eq!(model.request_count(), 2);
+    let feedback = last_user_text(&model.requests()[1]);
+    assert!(
+        feedback.contains("Module 1: A component reads query `nope`"),
+        "{feedback}"
+    );
+    assert!(matches!(
+        agent.history().messages(),
+        [
+            KadeAgentMessage::User { .. },
+            KadeAgentMessage::AssistantText { text },
+            KadeAgentMessage::UiFeedback { .. },
+            KadeAgentMessage::AssistantText { .. },
+        ] if *text == broken
+    ));
+}
+
+#[tokio::test]
+async fn module_retries_are_capped_and_the_last_answer_is_shown() {
+    let broken = answer_with_module(&broken_module());
+    let model = MockCompletionModel::from_turns([
+        MockTurn::text(broken.clone()),
+        MockTurn::text(broken.clone()),
+        MockTurn::text(broken.clone()),
+        MockTurn::text("never reached"),
+    ]);
+    let mut agent = agent(&model, AgentConfig::default());
+
+    let (result, events) = send(&mut agent, "show me").await;
+
+    assert!(result.is_ok());
+    assert_eq!(model.request_count(), 3);
+    assert_eq!(shown_answers(&events), [broken.as_str()]);
+}
+
+#[tokio::test]
+async fn module_queries_that_write_are_refused_before_the_database() {
+    let writes = json!({
+        "v": 1,
+        "queries": {"q": "DELETE FROM users"},
+        "layout": [{"type": "table", "query": "q"}]
+    });
+    let model = MockCompletionModel::from_turns([
+        MockTurn::text(answer_with_module(&writes)),
+        MockTurn::text("ok"),
+    ]);
+    let mut agent = agent(&model, AgentConfig::default());
+
+    send(&mut agent, "show me").await.0.unwrap();
+
+    let feedback = last_user_text(&model.requests()[1]);
+    assert!(
+        feedback.contains("Query `q`: only a read-only SELECT"),
+        "{feedback}"
+    );
+}
+
+#[tokio::test]
+async fn modules_alongside_tool_calls_are_not_checked() {
+    let model = MockCompletionModel::from_turns([
+        MockTurn::from_contents([
+            AssistantContent::text(answer_with_module(&broken_module())),
+            tool_call("a", "unknown", json!({})),
+        ]),
+        MockTurn::text("done"),
+    ]);
+    let mut agent = agent(&model, AgentConfig::default());
+
+    send(&mut agent, "go").await.0.unwrap();
+
+    assert!(!agent
+        .history()
+        .messages()
+        .iter()
+        .any(|message| matches!(message, KadeAgentMessage::UiFeedback { .. })));
+}
+
+#[tokio::test]
+async fn a_module_with_nothing_to_run_sends_no_rows() {
+    let answer = answer_with_module(&choices_module());
+    let model = MockCompletionModel::text(answer.clone());
+    let mut agent = agent(&model, AgentConfig::default());
+
+    let (result, events) = send(&mut agent, "what next?").await;
+
+    assert!(result.is_ok());
+    assert!(
+        matches!(&events[..], [AgentEvent::AssistantText(text), AgentEvent::TurnFinished] if *text == answer)
+    );
+}

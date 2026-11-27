@@ -67,6 +67,9 @@ pub struct QueryStats {
     pub statement_count: usize,
 }
 
+/// What a cell of a type kade can't decode (e.g. `numeric`, `date`) shows.
+pub const UNSUPPORTED_VALUE: &str = "<unsupported value>";
+
 /// One decoded value: its display text, plus what it sorts and exports as.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableCell {
@@ -142,6 +145,22 @@ impl TableCell {
         &self.display
     }
 
+    /// The value as a number, for charts: integers and floats, and text
+    /// that reads as one.
+    pub fn number(&self) -> Option<f64> {
+        match &self.sort_value {
+            #[allow(clippy::cast_precision_loss)]
+            SortValue::Integer(value) => Some(*value as f64),
+            SortValue::Float(value) => Some(*value),
+            SortValue::Text(text) => text
+                .trim()
+                .parse()
+                .ok()
+                .filter(|value: &f64| value.is_finite()),
+            SortValue::Null | SortValue::Boolean(_) => None,
+        }
+    }
+
     fn to_json_value(&self) -> serde_json::Value {
         if let Some(value) = &self.json_value {
             return value.clone();
@@ -202,7 +221,7 @@ fn decode_cell(row: &sqlx::postgres::PgRow, index: usize) -> TableCell {
         });
     }
 
-    TableCell::text("<unsupported value>")
+    TableCell::text(UNSUPPORTED_VALUE)
 }
 
 fn display_or_null<T: std::fmt::Display>(value: Option<T>) -> TableCell {
@@ -212,6 +231,17 @@ fn display_or_null<T: std::fmt::Display>(value: Option<T>) -> TableCell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_are_read_from_numeric_and_numeric_looking_cells() {
+        assert_eq!(TableCell::integer(42).number(), Some(42.0));
+        assert_eq!(TableCell::float(1.5).number(), Some(1.5));
+        assert_eq!(TableCell::text(" 12.25 ").number(), Some(12.25));
+        assert_eq!(TableCell::text("Books").number(), None);
+        assert_eq!(TableCell::text("NaN").number(), None);
+        assert_eq!(TableCell::null().number(), None);
+        assert_eq!(TableCell::boolean(true).number(), None);
+    }
 
     #[test]
     fn display_or_null_none_is_null() {

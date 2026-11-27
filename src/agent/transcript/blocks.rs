@@ -129,6 +129,16 @@ fn make_run(items: &[ChatItem], latest: bool) -> Run {
     }
 }
 
+/// The index of the conversation's latest answer, when the conversation
+/// ends with one (notices aside): its quick replies are the ones still
+/// answerable.
+pub fn latest_answer(blocks: &[Block]) -> Option<usize> {
+    let index = blocks
+        .iter()
+        .rposition(|block| !matches!(block, Block::Notice(_)))?;
+    matches!(blocks[index], Block::Assistant(_)).then_some(index)
+}
+
 /// The key of the run holding `call_id`'s row, if any.
 pub fn run_key_of(blocks: Vec<Block>, call_id: &ToolCallId) -> Option<String> {
     blocks.into_iter().find_map(|block| match block {

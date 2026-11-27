@@ -82,6 +82,10 @@ impl KadeAgentHistoryManager {
                         }));
                     }
                 }
+                KadeAgentMessage::UiFeedback { text } => {
+                    flush(&mut turns, &mut assistant);
+                    user.push(UserContent::text(text));
+                }
                 KadeAgentMessage::Error { .. } => {}
             }
         }
@@ -260,6 +264,25 @@ mod tests {
         history.push(user("a long question"));
 
         assert_eq!(history.to_request_history().len(), 1);
+    }
+
+    #[test]
+    fn module_feedback_is_sent_as_a_user_turn() {
+        let mut history = KadeAgentHistoryManager::new(usize::MAX);
+        history.push(user("show me"));
+        history.push(KadeAgentMessage::AssistantText {
+            text: "draft".into(),
+        });
+        history.push(KadeAgentMessage::UiFeedback {
+            text: "fix it".into(),
+        });
+
+        let turns = history.to_request_history();
+        assert_eq!(turns.len(), 3);
+        let Some(Message::User { content }) = turns.last() else {
+            panic!("expected a user turn last, got {turns:?}");
+        };
+        assert!(matches!(&content[0], UserContent::Text(text) if text.text == "fix it"));
     }
 
     #[test]

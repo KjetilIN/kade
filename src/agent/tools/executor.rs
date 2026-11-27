@@ -9,13 +9,16 @@ use serde_json::Value;
 use super::context_tools::{read_groups, read_notes};
 use super::diagram_tools::{group_domains, propose_note, show_in_diagram};
 use super::format::format_rows;
+use super::lookup::resolve_table_key;
 use super::output::{ToolOutput, UiAction};
 use super::schema_tools::{find_join_path, schema_listing, table_columns};
 use super::tool_types::ToolType;
+use crate::agent::a2ui::{self, SchemaRef, UiSpec};
 use crate::agent::touched::touched_by;
 use crate::db::driver::SqlDriver;
 use crate::db::profile;
-use crate::db::schema::SchemaSnapshot;
+use crate::db::result::{QueryOutput, UNSUPPORTED_VALUE};
+use crate::db::schema::{join_paths, SchemaSnapshot};
 use crate::sql::classify::{classify_sql, StatementKind};
 use crate::sql::statements::split_statements;
 use crate::state::diagram::DomainGroup;
@@ -73,6 +76,44 @@ fn single_statement(sql: &str) -> Result<String, ToolOutput> {
         count => Err(ToolOutput::error(format!(
             "This call included {count} SQL statements — send one at a time."
         ))),
+    }
+}
+
+/// What checking a module found: its problems, and the rows each query
+/// returned (by bound SQL), which the app can show instead of running the
+/// queries again.
+#[derive(Debug, Default)]
+pub struct ModuleCheck {
+    pub errors: Vec<String>,
+    pub rows: Vec<(String, QueryOutput)>,
+}
+
+/// Whether what a module names exists in `snapshot`.
+fn check_schema_ref(snapshot: &SchemaSnapshot, schema_ref: &SchemaRef) -> Result<(), String> {
+    match schema_ref {
+        SchemaRef::Table(table) => resolve_table_key(snapshot, table).map(|_| ()),
+        SchemaRef::Column { table, column } => {
+            let key = resolve_table_key(snapshot, table)?;
+            let has_column = snapshot
+                .table(&key)
+                .is_some_and(|info| info.columns.iter().any(|c| c.name == *column));
+            if has_column {
+                Ok(())
+            } else {
+                Err(format!("{key} has no column `{column}`."))
+            }
+        }
+        SchemaRef::Path { from, to } => {
+            let (from, to) = (
+                resolve_table_key(snapshot, from)?,
+                resolve_table_key(snapshot, to)?,
+            );
+            if join_paths(snapshot, &from, &to).is_empty() {
+                Err(format!("No foreign-key path connects {from} and {to}."))
+            } else {
+                Ok(())
+            }
+        }
     }
 }
 
@@ -175,6 +216,91 @@ impl ToolExecutor {
                 self.with_schema(|snapshot, this| read_notes(snapshot, &this.notes, wanted))
                     .await
             }
+        }
+    }
+
+    /// Checks what an `a2ui` module needs from the database: each query
+    /// runs once, read-only, with its params at their defaults, and the
+    /// columns components read must be in its result (when it has rows to
+    /// tell); `schema_table`s must name real tables. Messages are for the
+    /// model.
+    pub async fn check_module(&mut self, spec: &UiSpec) -> ModuleCheck {
+        let mut errors = Vec::new();
+        let mut rows = Vec::new();
+        let values = a2ui::defaults(spec);
+        let columns = a2ui::referenced_columns(spec);
+        for (name, sql) in spec.all_queries() {
+            let wanted = columns
+                .iter()
+                .find_map(|(query, wanted)| (*query == name).then_some(wanted.as_slice()))
+                .unwrap_or_default();
+            match self.check_module_query(spec, &sql, &values, wanted).await {
+                Ok(result) => rows.push(result),
+                Err(error) => errors.push(format!("Query `{name}`: {error}")),
+            }
+        }
+
+        let refs = a2ui::schema_refs(spec);
+        if !refs.is_empty() {
+            match self.fetch_schema().await {
+                Ok(snapshot) => errors.extend(
+                    refs.iter()
+                        .filter_map(|schema_ref| check_schema_ref(&snapshot, schema_ref).err()),
+                ),
+                Err(output) => errors.push(output.content),
+            }
+        }
+        ModuleCheck { errors, rows }
+    }
+
+    async fn check_module_query(
+        &mut self,
+        spec: &UiSpec,
+        sql: &str,
+        values: &a2ui::ParamValues,
+        wanted: &[String],
+    ) -> Result<(String, QueryOutput), String> {
+        let bound = a2ui::bind(spec, sql, values)?;
+        let statement = single_statement(&bound).map_err(|output| output.content)?;
+        if classify_sql(&statement) != StatementKind::ReadOnly {
+            return Err("only a read-only SELECT can be shown in a module.".to_string());
+        }
+        let rows = self
+            .driver
+            .query_read_only(&statement, self.query_timeout)
+            .await
+            .map_err(|error| error.to_string())?;
+        // Capped like the app caps a module's rows, so they can be shown.
+        let output = QueryOutput::from_rows(&rows[..rows.len().min(self.max_rows)]);
+        let QueryOutput::Table { columns, rows } = &output else {
+            // No rows, so no column names to check against.
+            return Ok((bound, output));
+        };
+        let missing: Vec<_> = wanted
+            .iter()
+            .filter(|column| !columns.contains(column))
+            .map(|column| format!("`{column}`"))
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "it returns no column {}; its columns are {}.",
+                missing.join(", "),
+                columns.join(", ")
+            ));
+        }
+        let undecodable: Vec<_> = columns
+            .iter()
+            .zip(rows.first().into_iter().flatten())
+            .filter(|(column, cell)| wanted.contains(column) && cell.display() == UNSUPPORTED_VALUE)
+            .map(|(column, _)| format!("`{column}`"))
+            .collect();
+        if undecodable.is_empty() {
+            Ok((bound, output))
+        } else {
+            Err(format!(
+                "the app can't read column {}: cast numbers with ::float8 and dates with ::text.",
+                undecodable.join(", ")
+            ))
         }
     }
 
@@ -290,6 +416,39 @@ mod tests {
     /// so a driver that never connected is enough.
     fn executor() -> ToolExecutor {
         ToolExecutor::new(SqlDriver::disconnected(), Duration::from_secs(1), 50)
+    }
+
+    #[test]
+    fn module_schema_refs_are_checked_against_the_schema() {
+        let shop = crate::db::schema::test_support::shop();
+        assert!(check_schema_ref(&shop, &SchemaRef::Table("orders".into())).is_ok());
+        assert!(check_schema_ref(&shop, &SchemaRef::Table("nope".into())).is_err());
+        assert!(check_schema_ref(
+            &shop,
+            &SchemaRef::Column {
+                table: "addresses".into(),
+                column: "customer_id".into()
+            }
+        )
+        .is_ok());
+        assert_eq!(
+            check_schema_ref(
+                &shop,
+                &SchemaRef::Column {
+                    table: "addresses".into(),
+                    column: "zip".into()
+                }
+            ),
+            Err("public.addresses has no column `zip`.".into())
+        );
+        assert!(check_schema_ref(
+            &shop,
+            &SchemaRef::Path {
+                from: "order_items".into(),
+                to: "customers".into()
+            }
+        )
+        .is_ok());
     }
 
     #[test]

@@ -9,7 +9,7 @@ mod model;
 mod run;
 mod sql;
 
-pub use model::{Profile, RelationProfile};
+pub use model::{HealthIssue, HealthKind, Profile, RelationProfile};
 pub use run::run;
 
 /// Schemas bigger than this are only partly profiled.
