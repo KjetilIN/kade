@@ -3,7 +3,7 @@
 //! the user, since they appear in the chat.
 
 use super::chart::{bars, Bar};
-use super::format::format_value;
+use super::format::{format_number, format_value};
 use super::spec::{BarChart, LineChart, Metric, TableView};
 use crate::db::result::TableCell;
 
@@ -87,9 +87,7 @@ pub fn table_data(
                     .iter()
                     .map(|&index| {
                         row.get(index)
-                            .map(TableCell::display)
-                            .unwrap_or_default()
-                            .to_string()
+                            .map_or_else(String::new, |cell| cell.display().to_string())
                     })
                     .collect()
             })
@@ -114,7 +112,7 @@ pub fn metric_delta(
     if change.abs() < f64::EPSILON {
         return None;
     }
-    let amount = format_value("", Some(change.abs()), metric.format, None, None);
+    let amount = format_number(change.abs(), metric.format);
     let sign = if change > 0.0 { '+' } else { '−' };
     Some(format!("{sign}{amount} vs default"))
 }
@@ -150,34 +148,33 @@ pub fn line_data(
 ) -> Result<LineData, String> {
     let x = column_index(columns, &chart.x_column)?;
     let y = column_index(columns, &chart.y_column)?;
-    let points: Vec<(&str, f64)> = rows
+    // (x as shown, y, y as shown): the y cells' own text labels the range
+    // in the plain format.
+    let points: Vec<(&str, f64, &str)> = rows
         .iter()
-        .filter_map(|row| Some((row.get(x)?.display(), row.get(y)?.number()?)))
+        .filter_map(|row| {
+            let cell = row.get(y)?;
+            Some((row.get(x)?.display(), cell.number()?, cell.display()))
+        })
         .collect();
-    let values: Vec<f64> = points.iter().map(|(_, value)| *value).collect();
-    let shown = |value: f64| format_value("", Some(value), chart.format, None, None);
-    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let extreme = |pick: fn(f64, f64) -> bool| {
+        points
+            .iter()
+            .copied()
+            .reduce(|best, point| if pick(point.1, best.1) { point } else { best })
+            .map_or_else(String::new, |(_, value, shown)| {
+                format_value(shown, Some(value), chart.format, None, None)
+            })
+    };
+    let label = |point: Option<&(&str, f64, &str)>| {
+        point.map_or_else(String::new, |(x, _, _)| (*x).to_string())
+    };
     Ok(LineData {
-        first: points
-            .first()
-            .map(|(x, _)| (*x).to_string())
-            .unwrap_or_default(),
-        last: points
-            .last()
-            .map(|(x, _)| (*x).to_string())
-            .unwrap_or_default(),
-        low: if values.is_empty() {
-            String::new()
-        } else {
-            shown(low)
-        },
-        high: if values.is_empty() {
-            String::new()
-        } else {
-            shown(high)
-        },
-        values,
+        first: label(points.first()),
+        last: label(points.last()),
+        low: extreme(|value, best| value < best),
+        high: extreme(|value, best| value > best),
+        values: points.iter().map(|(_, value, _)| *value).collect(),
     })
 }
 
@@ -216,7 +213,7 @@ pub fn distribution_data(
             .unwrap_or(0.0))
     };
     let (distinct, total) = (first("distinct_values")?, first("total")?);
-    let count = |value: f64| format_value("", Some(value), None, None, None);
+    let count = |value: f64| format_number(value, None);
     Ok(DistributionData {
         summary: format!(
             "{} of {} distinct values · {} rows",

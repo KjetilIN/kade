@@ -38,15 +38,22 @@ pub fn use_run_module_queries(
             modules.seed(prefetched);
         }
         let items = agent.items.read();
-        let mut missing = modules.missing(&transcript::modules_in(&items));
-        missing.extend(modules.missing_sql(transcript::previews_in(&items)));
+        let schema = projects
+            .peek()
+            .get_project(&project_id)
+            .and_then(|project| project.schema().cloned());
+        let missing = modules.missing(&transcript::modules_in(&items), schema.as_ref());
+        let previews = modules.missing_previews(transcript::previews_in(&items));
         drop(items);
-        if missing.is_empty() {
+        if missing.is_empty() && previews.is_empty() {
             return;
         }
         let run = ExecutionSettings::from_settings(&settings.peek());
         for sql in missing {
             modules.run(projects, &project_id, sql, run);
+        }
+        for (call_id, sql) in previews {
+            modules.run_preview(projects, &project_id, call_id, &sql, run);
         }
     });
 }

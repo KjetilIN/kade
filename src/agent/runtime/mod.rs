@@ -296,7 +296,11 @@ impl KadeAgent {
             let response = self.call_model(request).await?;
             self.check_cancelled()?;
 
-            match self.check_modules(&response).await {
+            let outcome = self.check_modules(&response).await;
+            // Stop pressed while the modules were checked: neither the
+            // answer nor its rows are kept.
+            self.check_cancelled()?;
+            match outcome {
                 ModuleOutcome::Broken { draft, feedback }
                     if module_retries < MAX_MODULE_RETRIES =>
                 {
@@ -372,13 +376,16 @@ impl KadeAgent {
         let mut rows = Vec::new();
         let mut number = 0;
         for segment in a2ui::split(&text) {
+            if self.cancelled.load(Ordering::Relaxed) {
+                break;
+            }
             let Segment::Module { spec, .. } = segment else {
                 continue;
             };
             number += 1;
             let found = match spec {
                 Ok(spec) => {
-                    let check = self.tools.check_module(&spec).await;
+                    let check = self.tools.check_module(&spec, &self.cancelled).await;
                     rows.extend(check.rows);
                     check.errors
                 }

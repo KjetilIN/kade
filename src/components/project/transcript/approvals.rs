@@ -83,8 +83,10 @@ pub fn StatementApproval(
     // Outside a project page there's nothing to run the preview with.
     let host = try_use_context::<ModuleHost>();
     let preview = preview
-        .zip(host)
-        .map(|(sql, host)| preview_view(&host, &sql));
+        .is_some()
+        .then_some(host)
+        .flatten()
+        .map(|host| preview_view(&host, &call_id));
 
     rsx! {
         div {

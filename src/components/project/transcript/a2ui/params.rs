@@ -4,7 +4,7 @@
 
 use dioxus::prelude::*;
 
-use crate::agent::a2ui::{format_value, slider_step, Param, ParamValue, ParamValues};
+use crate::agent::a2ui::{format_number, slider_step, Param, ParamValue, ParamValues};
 use crate::contexts::a2ui::ModuleHost;
 
 #[component]
@@ -51,7 +51,7 @@ fn NumberControl(
     let host = use_context::<ModuleHost>();
     // The value under the thumb while it's dragged, before it's applied.
     let mut dragging = use_signal(|| None::<f64>);
-    let shown = format_value("", Some(dragging().unwrap_or(value)), None, None, None);
+    let shown = format_number(dragging().unwrap_or(value), None);
     let id = format!("a2ui-param-{name}");
     rsx! {
         div { class: "a2ui-param flex min-w-[180px] flex-1 flex-col gap-1",

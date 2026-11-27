@@ -1,5 +1,6 @@
-//! A `health` component's rows: the latest profile's data-quality issues,
-//! each with a read-only query that shows the rows behind it.
+//! A `health` component's report: the latest profile's data-quality
+//! issues, each with a read-only query that shows the rows behind it, and
+//! what the profile couldn't check — so a gap never reads as clean data.
 
 use crate::db::profile::{HealthIssue, HealthKind, Profile};
 use crate::db::schema::{resolve_tables, table_key, SchemaSnapshot};
@@ -18,13 +19,28 @@ pub struct HealthRow {
     pub fix_sql: Option<String>,
 }
 
-/// The issues in `profile`, for `table` only when given. Serious ones
-/// first.
-pub fn health_rows(
+/// What the latest profile says about a table, or all of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HealthReport {
+    /// Serious issues first.
+    pub rows: Vec<HealthRow>,
+    /// What the profile didn't check, or only checked on a sample.
+    pub notes: Vec<String>,
+    /// No issues, and everything in scope was checked: only then can the
+    /// data be called clean.
+    pub clean: bool,
+}
+
+/// How many failed checks a note names before it just counts the rest.
+const NAMED_SKIPS: usize = 3;
+
+/// The issues in `profile`, for `table` only when given, with how much of
+/// that scope the profile actually checked.
+pub fn health_report(
     profile: &Profile,
     table: Option<&str>,
     snapshot: &SchemaSnapshot,
-) -> Result<Vec<HealthRow>, String> {
+) -> Result<HealthReport, String> {
     let wanted = match table {
         Some(name) => match resolve_tables(snapshot, name).as_slice() {
             [(schema, info)] => Some(table_key(schema, &info.name)),
@@ -32,10 +48,12 @@ pub fn health_rows(
         },
         None => None,
     };
+    let in_scope = |key: &str| wanted.as_ref().is_none_or(|wanted| key == wanted);
+
     let mut rows: Vec<HealthRow> = profile
         .health
         .iter()
-        .filter(|issue| wanted.as_ref().is_none_or(|key| issue.table == *key))
+        .filter(|issue| in_scope(&issue.table))
         .map(|issue| HealthRow {
             text: issue.describe(),
             serious: matches!(
@@ -48,7 +66,73 @@ pub fn health_rows(
         })
         .collect();
     rows.sort_by_key(|row| !row.serious);
-    Ok(rows)
+
+    let mut notes = Vec::new();
+    // A table's own checks, its keys' and its columns' are skipped as
+    // `key`, `key.<key name>` and `key.<column>`; the tables past the cap
+    // as one line of their own.
+    let skipped: Vec<&String> = profile
+        .skipped
+        .iter()
+        .filter(|entry| {
+            wanted
+                .as_ref()
+                .is_none_or(|key| *entry == key || entry.starts_with(&format!("{key}.")))
+        })
+        .collect();
+    let checked = wanted.as_ref().map_or(!profile.tables.is_empty(), |key| {
+        profile.tables.iter().any(|stats| stats.table == *key)
+    });
+    if let Some(key) = wanted.as_ref().filter(|_| !checked) {
+        notes.push(format!(
+            "{key} wasn't profiled, so its issues aren't known."
+        ));
+    }
+    if !skipped.is_empty() {
+        notes.push(skipped_note(&skipped));
+    }
+    let sampled = profile
+        .tables
+        .iter()
+        .filter(|stats| stats.sampled && in_scope(&stats.table))
+        .count();
+    match (sampled, &wanted) {
+        (0, _) => {}
+        (_, Some(key)) => notes.push(format!("{key} was checked on a sample of its rows.")),
+        (1, None) => notes.push("1 table was checked on a sample of its rows.".to_string()),
+        (count, None) => notes.push(format!(
+            "{count} tables were checked on a sample of their rows."
+        )),
+    }
+
+    Ok(HealthReport {
+        clean: rows.is_empty() && checked && skipped.is_empty(),
+        rows,
+        notes,
+    })
+}
+
+fn skipped_note(skipped: &[&String]) -> String {
+    let named = skipped
+        .iter()
+        .take(NAMED_SKIPS)
+        .map(|entry| entry.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let rest = skipped.len().saturating_sub(NAMED_SKIPS);
+    let checks = if skipped.len() == 1 {
+        "check"
+    } else {
+        "checks"
+    };
+    if rest == 0 {
+        format!("{} {checks} couldn't run: {named}.", skipped.len())
+    } else {
+        format!(
+            "{} {checks} couldn't run: {named} and {rest} more.",
+            skipped.len()
+        )
+    }
 }
 
 /// A query listing the rows behind `issue`.

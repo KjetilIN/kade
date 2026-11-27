@@ -540,7 +540,7 @@ fn previews_are_collected_only_while_awaiting_approval() {
     };
     assert_eq!(
         previews_in(&[call(ToolStatus::AwaitingApproval)]),
-        ["SELECT * FROM t"]
+        [(id("a"), "SELECT * FROM t".to_string())]
     );
     assert!(previews_in(&[call(ToolStatus::Running)]).is_empty());
 }

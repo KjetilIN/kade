@@ -120,26 +120,35 @@ fn literal(param: &Param, value: Option<&ParamValue>) -> String {
 }
 
 /// `value` clamped to `min..=max` and rounded to the nearest step from
-/// `min`.
+/// `min`, at the precision the step and `min` are written with — so
+/// stepping by 0.1 gives 0.3, not 0.30000000000000004.
 fn snap(value: f64, min: f64, max: f64, step: Option<f64>) -> f64 {
     let (low, high) = if min <= max { (min, max) } else { (max, min) };
     let value = value.clamp(low, high);
     match step {
-        Some(step) if step > 0.0 => ((value - low) / step).round().mul_add(step, low).min(high),
+        Some(step) if step > 0.0 => {
+            let snapped = ((value - low) / step).round().mul_add(step, low).min(high);
+            let precision = decimals(step).max(decimals(low));
+            format!("{snapped:.precision$}").parse().unwrap_or(snapped)
+        }
         _ => value,
     }
+}
+
+/// How many decimals `value` is written with, at most 15.
+fn decimals(value: f64) -> usize {
+    format!("{value}")
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len())
+        .min(15)
 }
 
 /// A number as SQL. Negative numbers are parenthesised, so a placeholder
 /// right after a minus sign can't turn into a `--` comment.
 fn number_literal(value: f64) -> String {
-    let text = if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{value:.0}")
-    } else {
-        // Display never uses an exponent, which SQL would read differently.
-        let rounded = (value * 1e9).round() / 1e9;
-        format!("{rounded}")
-    };
+    // Display writes the shortest exact form and never uses an exponent,
+    // which SQL would read differently.
+    let text = format!("{value}");
     if value < 0.0 {
         format!("({text})")
     } else {

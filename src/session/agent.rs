@@ -70,14 +70,15 @@ pub fn use_agent_session() -> AgentSession {
 /// (`KADE_E2E_AGENT_REPLY`), since the suite can't drive a real model.
 #[cfg(feature = "e2e-testing")]
 fn seeded_items() -> Vec<ChatItem> {
-    std::env::var("KADE_E2E_AGENT_REPLY")
-        .map(|reply| {
+    std::env::var("KADE_E2E_AGENT_REPLY").map_or_else(
+        |_| Vec::new(),
+        |reply| {
             vec![
                 ChatItem::User("Show me the categories".to_string()),
                 ChatItem::Assistant(reply),
             ]
-        })
-        .unwrap_or_default()
+        },
+    )
 }
 
 #[cfg(not(feature = "e2e-testing"))]

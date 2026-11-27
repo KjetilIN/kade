@@ -2,6 +2,7 @@
 //! the tool needs (the schema, query rows, a profile) and hands it to the
 //! tool's function.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -13,11 +14,11 @@ use super::lookup::resolve_table_key;
 use super::output::{ToolOutput, UiAction};
 use super::schema_tools::{find_join_path, schema_listing, table_columns};
 use super::tool_types::ToolType;
-use crate::agent::a2ui::{self, SchemaRef, UiSpec};
+use crate::agent::a2ui::{self, ColumnUse, SchemaRef, UiSpec};
 use crate::agent::touched::touched_by;
 use crate::db::driver::SqlDriver;
 use crate::db::profile;
-use crate::db::result::{QueryOutput, UNSUPPORTED_VALUE};
+use crate::db::result::{QueryOutput, TableCell, UNSUPPORTED_VALUE};
 use crate::db::schema::{join_paths, SchemaSnapshot};
 use crate::sql::classify::{classify_sql, StatementKind};
 use crate::sql::statements::split_statements;
@@ -86,6 +87,48 @@ fn single_statement(sql: &str) -> Result<String, ToolOutput> {
 pub struct ModuleCheck {
     pub errors: Vec<String>,
     pub rows: Vec<(String, QueryOutput)>,
+}
+
+/// Whether the columns a module reads are in its query's result, and can
+/// be shown: every shown column must decode in every row read.
+fn check_columns(
+    columns: &[String],
+    rows: &[Vec<TableCell>],
+    used: &ColumnUse,
+) -> Result<(), String> {
+    let missing: Vec<_> = used
+        .columns
+        .iter()
+        .filter(|column| !columns.contains(column))
+        .map(|column| format!("`{column}`"))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "it returns no column {}; its columns are {}.",
+            missing.join(", "),
+            columns.join(", ")
+        ));
+    }
+    let undecodable: Vec<_> = columns
+        .iter()
+        .enumerate()
+        .filter(|(index, column)| {
+            (used.all || used.columns.contains(column))
+                && rows.iter().any(|row| {
+                    row.get(*index)
+                        .is_some_and(|cell| cell.display() == UNSUPPORTED_VALUE)
+                })
+        })
+        .map(|(_, column)| format!("`{column}`"))
+        .collect();
+    if undecodable.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the app can't read column {}: cast numbers with ::float8 and dates with ::text.",
+            undecodable.join(", ")
+        ))
+    }
 }
 
 /// Whether what a module names exists in `snapshot`.
@@ -224,30 +267,47 @@ impl ToolExecutor {
     /// columns components read must be in its result (when it has rows to
     /// tell); `schema_table`s must name real tables. Messages are for the
     /// model.
-    pub async fn check_module(&mut self, spec: &UiSpec) -> ModuleCheck {
+    pub async fn check_module(&mut self, spec: &UiSpec, cancelled: &AtomicBool) -> ModuleCheck {
         let mut errors = Vec::new();
         let mut rows = Vec::new();
+
+        // First, so the queries a `distribution` implies can be built.
+        let refs = a2ui::schema_refs(spec);
+        let snapshot = if refs.is_empty() {
+            None
+        } else {
+            match self.fetch_schema().await {
+                Ok(snapshot) => {
+                    errors
+                        .extend(refs.iter().filter_map(|schema_ref| {
+                            check_schema_ref(&snapshot, schema_ref).err()
+                        }));
+                    Some(snapshot)
+                }
+                Err(output) => {
+                    errors.push(output.content);
+                    None
+                }
+            }
+        };
+
         let values = a2ui::defaults(spec);
-        let columns = a2ui::referenced_columns(spec);
-        for (name, sql) in spec.all_queries() {
-            let wanted = columns
+        let column_uses = a2ui::referenced_columns(spec);
+        for (name, sql) in spec.all_queries(snapshot.as_ref()) {
+            // Stopped: the turn ends without this answer, so stop querying.
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
+            let column_use = column_uses
                 .iter()
-                .find_map(|(query, wanted)| (*query == name).then_some(wanted.as_slice()))
+                .find_map(|(query, column_use)| (*query == name).then(|| column_use.clone()))
                 .unwrap_or_default();
-            match self.check_module_query(spec, &sql, &values, wanted).await {
+            match self
+                .check_module_query(spec, &sql, &values, &column_use)
+                .await
+            {
                 Ok(result) => rows.push(result),
                 Err(error) => errors.push(format!("Query `{name}`: {error}")),
-            }
-        }
-
-        let refs = a2ui::schema_refs(spec);
-        if !refs.is_empty() {
-            match self.fetch_schema().await {
-                Ok(snapshot) => errors.extend(
-                    refs.iter()
-                        .filter_map(|schema_ref| check_schema_ref(&snapshot, schema_ref).err()),
-                ),
-                Err(output) => errors.push(output.content),
             }
         }
         ModuleCheck { errors, rows }
@@ -258,50 +318,26 @@ impl ToolExecutor {
         spec: &UiSpec,
         sql: &str,
         values: &a2ui::ParamValues,
-        wanted: &[String],
+        used: &ColumnUse,
     ) -> Result<(String, QueryOutput), String> {
         let bound = a2ui::bind(spec, sql, values)?;
         let statement = single_statement(&bound).map_err(|output| output.content)?;
         if classify_sql(&statement) != StatementKind::ReadOnly {
             return Err("only a read-only SELECT can be shown in a module.".to_string());
         }
-        let rows = self
+        // Capped while fetching, like the app caps a module's rows, so the
+        // rows can be shown as they are.
+        let (columns, rows) = self
             .driver
-            .query_read_only(&statement, self.query_timeout)
+            .query_read_only_capped(&statement, self.query_timeout, self.max_rows)
             .await
             .map_err(|error| error.to_string())?;
-        // Capped like the app caps a module's rows, so they can be shown.
-        let output = QueryOutput::from_rows(&rows[..rows.len().min(self.max_rows)]);
+        let output = QueryOutput::from_columns_and_rows(columns, &rows);
         let QueryOutput::Table { columns, rows } = &output else {
-            // No rows, so no column names to check against.
             return Ok((bound, output));
         };
-        let missing: Vec<_> = wanted
-            .iter()
-            .filter(|column| !columns.contains(column))
-            .map(|column| format!("`{column}`"))
-            .collect();
-        if !missing.is_empty() {
-            return Err(format!(
-                "it returns no column {}; its columns are {}.",
-                missing.join(", "),
-                columns.join(", ")
-            ));
-        }
-        let undecodable: Vec<_> = columns
-            .iter()
-            .zip(rows.first().into_iter().flatten())
-            .filter(|(column, cell)| wanted.contains(column) && cell.display() == UNSUPPORTED_VALUE)
-            .map(|(column, _)| format!("`{column}`"))
-            .collect();
-        if undecodable.is_empty() {
-            Ok((bound, output))
-        } else {
-            Err(format!(
-                "the app can't read column {}: cast numbers with ::float8 and dates with ::text.",
-                undecodable.join(", ")
-            ))
-        }
+        check_columns(columns, rows, used)?;
+        Ok((bound, output))
     }
 
     /// Fetches the schema fresh (the agent should see tables created a
@@ -416,6 +452,47 @@ mod tests {
     /// so a driver that never connected is enough.
     fn executor() -> ToolExecutor {
         ToolExecutor::new(SqlDriver::disconnected(), Duration::from_secs(1), 50)
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_module_check_runs_no_queries() {
+        let spec: UiSpec = serde_json::from_value(json!({
+            "v": 1,
+            "queries": {"q": "SELECT 1 AS n"},
+            "layout": [{"type": "metric", "label": "n", "query": "q", "column": "n"}]
+        }))
+        .expect("a valid module");
+        // The driver never connected: had the query run, it would have
+        // failed and been reported.
+        let check = executor().check_module(&spec, &AtomicBool::new(true)).await;
+        assert!(check.errors.is_empty() && check.rows.is_empty());
+    }
+
+    #[test]
+    fn module_columns_must_exist_and_decode() {
+        let columns = vec!["name".to_string(), "price".to_string()];
+        let rows = vec![
+            vec![TableCell::text("a"), TableCell::integer(1)],
+            vec![TableCell::text("b"), TableCell::text(UNSUPPORTED_VALUE)],
+        ];
+        let named = |names: &[&str]| ColumnUse {
+            all: false,
+            columns: names.iter().map(|name| (*name).to_string()).collect(),
+        };
+        assert!(check_columns(&columns, &rows, &named(&["name"])).is_ok());
+        assert!(check_columns(&columns, &rows, &named(&["nope"]))
+            .is_err_and(|error| error.contains("no column `nope`")));
+        // A later row's undecodable cell counts too.
+        assert!(check_columns(&columns, &rows, &named(&["price"]))
+            .is_err_and(|error| error.contains("`price`")));
+        // A table showing every column checks them all.
+        let all = ColumnUse {
+            all: true,
+            columns: Vec::new(),
+        };
+        assert!(check_columns(&columns, &rows, &all).is_err_and(|error| error.contains("`price`")));
+        // Empty results still know their columns.
+        assert!(check_columns(&columns, &[], &named(&["nope"])).is_err());
     }
 
     #[test]

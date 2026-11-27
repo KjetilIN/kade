@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use sqlx::PgPool;
+use sqlx::{Column, Executor, PgPool, SqlSafeStr, SqlStr, Statement};
 use strum::{EnumString, IntoStaticStr, VariantArray};
 
 use super::connection::ConnectionInfo;
@@ -181,12 +181,51 @@ impl SqlDriver {
         .await
     }
 
+    /// Like [`Self::query_read_only`], but reads at most `max_rows` rows,
+    /// through a cursor, so a huge result is never loaded whole. Also
+    /// returns the statement's column names, which a result with no rows
+    /// otherwise lacks. Runs only what a cursor can: a `SELECT`, `VALUES`
+    /// or `TABLE`, possibly under `WITH`.
+    pub async fn query_read_only_capped(
+        &mut self,
+        statement: &str,
+        timeout: Duration,
+        max_rows: usize,
+    ) -> Result<(Vec<String>, Vec<sqlx::postgres::PgRow>), QueryError> {
+        let pool = self.pool().await.map_err(QueryError::Sql)?;
+        with_timeout(timeout, async {
+            let mut transaction = pool.begin().await?;
+            sqlx::query("SET TRANSACTION READ ONLY")
+                .execute(&mut *transaction)
+                .await?;
+            let prepared = (&mut *transaction).prepare(user_sql(statement)).await?;
+            let columns = prepared
+                .columns()
+                .iter()
+                .map(|column| column.name().to_string())
+                .collect();
+            // Only the app's own text is added around the user's statement:
+            // the cursor's fixed name and a row count.
+            user_statement(&format!(
+                "DECLARE kade_rows NO SCROLL CURSOR FOR {statement}"
+            ))
+            .execute(&mut *transaction)
+            .await?;
+            let rows = user_statement(&format!("FETCH FORWARD {} FROM kade_rows", max_rows.max(1)))
+                .fetch_all(&mut *transaction)
+                .await?;
+            transaction.rollback().await?;
+            Ok((columns, rows))
+        })
+        .await
+    }
+
     pub async fn fetch_schema(&mut self) -> Result<SchemaSnapshot, sqlx::Error> {
         schema::fetch_schema(self.pool().await?).await
     }
 }
 
-/// Wraps user-authored SQL for execution. This is the one deliberate
+/// Marks user-authored SQL as safe to run. This is the one deliberate
 /// exception to parameter binding in this codebase: running arbitrary
 /// user-authored SQL *is* the product, so there's no fixed query shape to
 /// bind values into — `AssertSqlSafe` is sqlx's explicit opt-out for that
@@ -194,10 +233,15 @@ impl SqlDriver {
 /// `schema::fetch_schema`'s `information_schema` query) must still use
 /// sqlx's bound-parameter APIs for any value it splices in, rather than
 /// formatting/concatenating a query string — see #89.
+fn user_sql(statement: &str) -> SqlStr {
+    sqlx::AssertSqlSafe(statement.to_owned()).into_sql_str()
+}
+
+/// User-authored SQL (see [`user_sql`]), ready to run.
 fn user_statement(
     statement: &str,
 ) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
+    sqlx::query(user_sql(statement))
 }
 
 /// Counts occurrences of `needle` across every `.rs` file under `src/`.

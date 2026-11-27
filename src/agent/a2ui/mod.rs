@@ -32,14 +32,14 @@ pub use data::{
     chart_bars, column_numbers, distribution_data, line_data, metric_delta, metric_value,
     table_data, DistributionData, LineData, TableData,
 };
-pub use format::format_value;
-pub use health::health_rows;
+pub use format::format_number;
+pub use health::{health_report, HealthRow};
 pub use join::join_view;
 pub use params::{bind, defaults, slider_step, ParamValue, ParamValues};
 pub use parse::{split, Segment, FENCE_LANGUAGE};
 pub use prompt::UI_PROMPT;
-pub use spec::{distribution_query_name, Choices, Component, Param, TableView, UiSpec};
-pub use validate::{referenced_columns, schema_refs, SchemaRef};
+pub use spec::{distribution_query_name, Choices, Component, Metric, Param, TableView, UiSpec};
+pub use validate::{referenced_columns, schema_refs, ColumnUse, SchemaRef};
 
 /// The feedback the model gets when its answer's modules didn't check out,
 /// so it can send the answer again with the blocks fixed.

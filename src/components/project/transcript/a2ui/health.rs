@@ -1,9 +1,9 @@
 //! Data-quality issues from the latest profile, each with a query that
-//! lists the rows behind it.
+//! lists the rows behind it, and what the profile couldn't check.
 
 use dioxus::prelude::*;
 
-use crate::agent::a2ui::health_rows;
+use crate::agent::a2ui::{health_report, HealthRow};
 use crate::components::{Button, ButtonVariant};
 use crate::contexts::a2ui::ModuleHost;
 
@@ -28,21 +28,36 @@ pub fn HealthView(table: Option<String>, interactive: bool) -> Element {
             }
         };
     };
-    let rows = match health_rows(profile, table.as_deref(), schema) {
-        Ok(rows) => rows,
+    let report = match health_report(profile, table.as_deref(), schema) {
+        Ok(report) => report,
         Err(error) => {
             return rsx! {
                 p { class: "text-[11px] text-error-text", "{error}" }
             };
         }
     };
-    if rows.is_empty() {
-        return rsx! {
-            p { class: "a2ui-health text-xs text-success", "No data-quality issues found." }
-        };
-    }
+    let notes = report.notes;
     rsx! {
-        ul { class: "a2ui-health flex flex-col divide-y divide-border rounded-[6px] border border-border bg-bg text-xs",
+        div { class: "a2ui-health flex flex-col gap-1.5 text-xs",
+            if report.clean {
+                p { class: "text-success", "No data-quality issues found." }
+            } else if report.rows.is_empty() {
+                p { class: "text-fg-muted", "No issues found in what the profile checked." }
+            } else {
+                HealthRows { rows: report.rows }
+            }
+            for note in notes {
+                p { class: "a2ui-health-note text-[11px] text-fg-faint", "{note}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn HealthRows(rows: Vec<HealthRow>) -> Element {
+    let host = use_context::<ModuleHost>();
+    rsx! {
+        ul { class: "flex flex-col divide-y divide-border rounded-[6px] border border-border bg-bg text-xs",
             for (index, row) in rows.into_iter().enumerate() {
                 li { key: "{index}", class: "flex items-center gap-2 px-3 py-1.5",
                     span {

@@ -131,17 +131,19 @@ pub fn preview_sql_of(args: &serde_json::Value) -> Option<String> {
 }
 
 /// The previews of the statements among `items` still waiting for the
-/// user's approval.
-pub fn previews_in(items: &[ChatItem]) -> Vec<String> {
+/// user's approval, by call.
+pub fn previews_in(items: &[ChatItem]) -> Vec<(ToolCallId, String)> {
     items
         .iter()
         .filter_map(|item| match item {
             ChatItem::Tool {
+                call_id,
                 name,
                 args,
                 status: ToolStatus::AwaitingApproval,
-                ..
-            } if name == ToolType::ExecuteStatement.name() => preview_sql_of(args),
+            } if name == ToolType::ExecuteStatement.name() => {
+                preview_sql_of(args).map(|sql| (call_id.clone(), sql))
+            }
             _ => None,
         })
         .collect()

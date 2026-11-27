@@ -5,6 +5,7 @@
 use serde_json::json;
 
 use super::chart::bars;
+use super::format::format_value;
 use super::params::placeholders;
 use super::parse::parse_module;
 use super::spec::{Format, Metric};
@@ -223,13 +224,39 @@ fn leaf_components_are_checked() {
     assert_eq!(errors.len(), 6, "{errors:?}");
 }
 
+fn named(columns: &[&str]) -> ColumnUse {
+    ColumnUse {
+        all: false,
+        columns: columns.iter().map(|column| (*column).to_string()).collect(),
+    }
+}
+
 #[test]
 fn referenced_columns_are_collected_per_query() {
     assert_eq!(
         referenced_columns(&spec(revenue())),
+        [("rev".to_string(), named(&["name", "total"]))]
+    );
+}
+
+#[test]
+fn a_table_without_a_projection_reads_every_column() {
+    let module = spec(json!({
+        "v": 1,
+        "queries": {"q": "SELECT * FROM products"},
+        "layout": [
+            {"type": "table", "query": "q"},
+            {"type": "metric", "label": "x", "query": "q", "column": "price"}
+        ]
+    }));
+    assert_eq!(
+        referenced_columns(&module),
         [(
-            "rev".to_string(),
-            vec!["name".to_string(), "total".to_string()]
+            "q".to_string(),
+            ColumnUse {
+                all: true,
+                columns: vec!["price".to_string()]
+            }
         )]
     );
 }
@@ -565,33 +592,178 @@ fn a_trend_query_counts_as_shown_and_its_column_as_read() {
     assert_eq!(
         referenced_columns(&module),
         [
-            ("now".to_string(), vec!["n".to_string()]),
-            ("trend".to_string(), vec!["d".to_string()])
+            ("now".to_string(), named(&["n"])),
+            ("trend".to_string(), named(&["d"]))
         ]
     );
 }
 
 #[test]
-fn distributions_imply_a_query_of_their_own() {
+fn distributions_imply_a_query_once_their_table_resolves() {
+    use crate::db::schema::test_support::{snapshot, table};
+    let schema = snapshot(vec![
+        table("sales.2026", &["id", "status"], &[]),
+        table("Order Items", &["id", "status"], &[]),
+    ]);
     let module = spec(json!({
         "v": 1,
-        "layout": [{"type": "distribution", "table": "public.Order Items", "column": "status"}]
+        "layout": [
+            {"type": "distribution", "table": "sales.2026", "column": "status"},
+            {"type": "distribution", "table": "public.Order Items", "column": "status"},
+            {"type": "distribution", "table": "nope", "column": "status"}
+        ]
     }));
     assert_eq!(validate(&module), Vec::<String>::new());
-    let queries = module.all_queries();
-    assert_eq!(queries.len(), 1);
+    // Without a schema nothing can be resolved, so nothing is implied.
+    assert!(module.all_queries(None).is_empty());
+
+    let queries = module.all_queries(Some(&schema));
+    assert_eq!(queries.len(), 2);
     assert_eq!(
         queries[0].0,
-        distribution_query_name("public.Order Items", "status")
+        distribution_query_name("sales.2026", "status")
     );
+    // The dot stays inside the table's name.
     assert!(
-        queries[0]
-            .1
-            .contains("FROM public.\"Order Items\" GROUP BY 1"),
+        queries[0].1.contains("FROM \"sales.2026\" GROUP BY 1"),
         "{}",
         queries[0].1
     );
+    assert!(queries[1].1.contains("FROM \"Order Items\" GROUP BY 1"));
     assert!(queries[0].1.starts_with("SELECT status::text AS value"));
+}
+
+#[test]
+fn the_query_limit_counts_distinct_distributions() {
+    let distributions: Vec<_> = (0..9)
+        .map(|index| json!({"type": "distribution", "table": "t", "column": format!("c{index}")}))
+        .chain(std::iter::once(
+            json!({"type": "distribution", "table": "t", "column": "c0"}),
+        ))
+        .collect();
+    let errors = errors_of(json!({"v": 1, "layout": distributions}));
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("at most 8 queries")),
+        "{errors:?}"
+    );
+
+    let eight: Vec<_> = (0..8)
+        .map(|index| json!({"type": "distribution", "table": "t", "column": format!("c{index}")}))
+        .collect();
+    assert_eq!(
+        errors_of(json!({"v": 1, "layout": eight})),
+        Vec::<String>::new()
+    );
+}
+
+// ---- review fixes: fences, precision, formats ----
+
+#[test]
+fn a2ui_blocks_inside_other_code_blocks_stay_markdown() {
+    let module = r#"{"v": 1, "layout": [{"type": "text", "text": "hi"}]}"#;
+    for text in [
+        format!("Example:\n````\n```a2ui\n{module}\n```\n````\nDone.\n"),
+        format!("Example:\n~~~\n```a2ui\n{module}\n```\n~~~\n"),
+        "```json\n```a2ui\n```\n".to_string(),
+    ] {
+        let segments = split(&text);
+        assert!(
+            segments
+                .iter()
+                .all(|segment| matches!(segment, Segment::Markdown(_))),
+            "{text:?} gave {segments:?}"
+        );
+    }
+}
+
+#[test]
+fn a_module_fence_closes_on_a_matching_or_longer_fence() {
+    let module = r#"{"v": 1, "layout": [{"type": "text", "text": "x"}]}"#;
+    // A shorter or different fence inside doesn't close it.
+    let text = format!("````a2ui\n{module}\n```\n~~~~\n`````\nafter\n");
+    let segments = split(&text);
+    assert!(matches!(&segments[0], Segment::Module { source, .. } if source.contains("~~~~")));
+    assert_eq!(segments[1], Segment::Markdown("after\n".into()));
+
+    let indented = format!("    ```a2ui\n{module}\n    ```\n");
+    assert!(matches!(
+        split(&indented).as_slice(),
+        [Segment::Markdown(_)]
+    ));
+}
+
+#[test]
+fn snapped_values_keep_their_precision() {
+    let module = |step: f64, min: f64, default: f64| {
+        spec(json!({
+            "v": 1,
+            "params": {"x": {"kind": "number", "label": "x", "default": default, "min": min, "max": 1, "step": step}},
+            "queries": {"q": "SELECT {{x}}"},
+            "layout": [{"type": "table", "query": "q"}]
+        }))
+    };
+    let tiny = module(1e-10, 0.0, 1e-10);
+    assert_eq!(
+        bind(&tiny, "{{x}}", &defaults(&tiny)).unwrap(),
+        "0.0000000001"
+    );
+    let tenths = module(0.1, 0.0, 0.0);
+    let mut values = defaults(&tenths);
+    values.insert("x".into(), ParamValue::Number(0.31));
+    assert_eq!(bind(&tenths, "{{x}}", &values).unwrap(), "0.3");
+}
+
+#[test]
+fn plain_line_labels_use_the_cells_own_text() {
+    use crate::db::result::TableCell;
+    let columns = vec!["day".to_string(), "n".to_string()];
+    let cells = vec![
+        vec![TableCell::text("a"), TableCell::text("0012.50")],
+        vec![TableCell::text("b"), TableCell::text("3")],
+    ];
+    let Component::LineChart(chart) = component(json!({
+        "type": "line_chart", "query": "q", "x_column": "day", "y_column": "n", "format": "plain"
+    })) else {
+        unreachable!()
+    };
+    let data = line_data(&columns, &cells, &chart).unwrap();
+    assert_eq!((data.low.as_str(), data.high.as_str()), ("3", "0012.50"));
+}
+
+#[test]
+fn plain_deltas_show_the_number_itself() {
+    use crate::db::result::TableCell;
+    let columns = vec!["n".to_string()];
+    let metric = metric_of(json!({
+        "type": "metric", "label": "x", "query": "q", "column": "n", "format": "plain"
+    }));
+    assert_eq!(
+        metric_delta(
+            (&columns, &[vec![TableCell::integer(1_250)]]),
+            (&columns, &[vec![TableCell::integer(1_000)]]),
+            &metric
+        ),
+        Some("+250 vs default".into())
+    );
+}
+
+#[test]
+fn empty_results_with_columns_show_no_rows_instead_of_a_column_error() {
+    let columns = vec!["category".to_string(), "n".to_string()];
+    let Component::BarChart(chart) = component(json!({
+        "type": "bar_chart", "query": "q", "label_column": "category", "value_column": "n"
+    })) else {
+        unreachable!()
+    };
+    assert_eq!(chart_bars(&columns, &[], &chart), Ok(Vec::new()));
+    let Component::Table(table) = component(json!({
+        "type": "table", "query": "q", "columns": ["n"]
+    })) else {
+        unreachable!()
+    };
+    assert_eq!(table_data(&columns, &[], &table).unwrap().rows.len(), 0);
 }
 
 #[test]
@@ -723,7 +895,8 @@ fn health_rows_put_broken_data_first_with_a_query_for_it() {
         ..Profile::default()
     };
 
-    let rows = health_rows(&profile, None, &shop).unwrap();
+    let report = health_report(&profile, None, &shop).unwrap();
+    let rows = &report.rows;
     assert!(rows[0].serious && rows[0].text.contains("orders.customer_id"));
     assert_eq!(
         rows[0].fix_sql.as_deref(),
@@ -737,9 +910,58 @@ fn health_rows_put_broken_data_first_with_a_query_for_it() {
         Some("SELECT * FROM customers WHERE email IS NULL LIMIT 100")
     );
 
-    let customers = health_rows(&profile, Some("customers"), &shop).unwrap();
-    assert_eq!(customers.len(), 1);
-    assert!(health_rows(&profile, Some("nope"), &shop).is_err());
+    let customers = health_report(&profile, Some("customers"), &shop).unwrap();
+    assert_eq!(customers.rows.len(), 1);
+    assert!(health_report(&profile, Some("nope"), &shop).is_err());
+}
+
+fn stats(table: &str, sampled: bool) -> serde_json::Value {
+    json!({"table": table, "rows": 10, "sampled": sampled, "ranges": []})
+}
+
+#[test]
+fn health_is_clean_only_when_the_whole_scope_was_checked() {
+    use crate::db::profile::Profile;
+    let shop = crate::db::schema::test_support::shop();
+    let profile: Profile = serde_json::from_value(json!({
+        "tables": [stats("public.orders", false), stats("public.products", true)],
+        "skipped": ["public.customers", "public.orders.orders_customer_id_fkey"]
+    }))
+    .unwrap();
+
+    // Checked, but one of its keys' checks failed.
+    let orders = health_report(&profile, Some("orders"), &shop).unwrap();
+    assert!(!orders.clean);
+    assert_eq!(
+        orders.notes,
+        ["1 check couldn't run: public.orders.orders_customer_id_fkey."]
+    );
+
+    // Its own check failed, so it was never profiled.
+    let customers = health_report(&profile, Some("customers"), &shop).unwrap();
+    assert!(!customers.clean);
+    assert!(customers.notes[0].contains("public.customers wasn't profiled"));
+
+    let products = health_report(&profile, Some("products"), &shop).unwrap();
+    assert!(products.clean);
+    assert_eq!(
+        products.notes,
+        ["public.products was checked on a sample of its rows."]
+    );
+
+    let all = health_report(&profile, None, &shop).unwrap();
+    assert!(!all.clean);
+    assert!(all.notes[0].starts_with("2 checks couldn't run"));
+    assert_eq!(all.notes[1], "1 table was checked on a sample of its rows.");
+
+    let fully: Profile =
+        serde_json::from_value(json!({"tables": [stats("public.orders", false)]})).unwrap();
+    assert!(health_report(&fully, None, &shop).unwrap().clean);
+    assert!(
+        !health_report(&Profile::default(), None, &shop)
+            .unwrap()
+            .clean
+    );
 }
 
 #[test]

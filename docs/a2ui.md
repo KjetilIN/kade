@@ -55,15 +55,15 @@ The protocol is inspired by Google's [A2UI](https://a2ui.org), but kade doesn't 
 | `metric` | `label`, `query`, `column`, `row?` (0), `format?`, `prefix?`, `suffix?`, `compare?`, `trend_query?` + `trend_column?` | one value as a stat tile. `compare` adds the change from the params' defaults (a what-if); a trend adds a sparkline |
 | `bar_chart` | `query`, `label_column`, `value_column`, `format?`, `max_bars?` (20) | one horizontal bar per row |
 | `line_chart` | `query`, `x_column`, `y_column`, `format?` | a line over the rows in query order, labelled with the first and last x and the y range |
-| `distribution` | `table`, `column` | the 20 most common values as bars, with "x of y distinct values · n rows". The app writes and runs the query itself |
-| `health` | `table?` | the latest `profile_schema` issues, serious ones first, each with a **Fix query** that opens the rows behind it. Offers **Run profile** when there's none |
+| `distribution` | `table`, `column` | the 20 most common values as bars, with "x of y distinct values · n rows". The app resolves the table against the schema, then writes and runs the query itself. It counts toward the 8-query limit |
+| `health` | `table?` | the latest `profile_schema` issues, serious ones first, each with a **Fix query** that opens the rows behind it. It says what the profile didn't check (failed checks, unprofiled tables, sampled rows) and only calls the data clean when everything in scope was checked. Offers **Run profile** when there's none |
 | `join_path` | `from`, `to` | the shortest foreign-key path as a chain of tables and hops, with **Show in diagram** |
 | `table` | `query`, `columns?` (all), `max_rows?` (20) | a small table |
 | `sql` | `sql`, `title?` | highlighted SQL, with **Open in editor** and **Run** buttons |
 | `schema_table` | `table` | columns, types and PK/FK markers from the schema, with **Show in diagram** |
 | `choices` | `prompt?`, `options: [{label, reply?}]`, `multi?`, `submit_label?`, `allow_other?` | quick replies, plus a text field with `allow_other`. Only the latest answer's can be picked |
 
-Outside modules, `execute_statement` takes an optional `preview_sql`. This is a read-only SELECT of the rows an UPDATE or DELETE would change, and the approval card shows its rows above **Run statement**.
+Outside modules, `execute_statement` takes an optional `preview_sql`. This is a read-only SELECT of the rows an UPDATE or DELETE would change, and the approval card shows its rows above **Run statement**. Each pending call fetches its preview itself, and never reuses a module's rows or another call's.
 
 `format` is one of:
 - `number`: thousands separators, at most 2 decimals. This is the default for numbers.
@@ -81,11 +81,12 @@ kade can't decode `numeric` or `date` values (they show as `<unsupported value>`
    - The agent doesn't need to test a module's queries with `select_query`, because the check below runs them.
 2. **Check.** When the model gives a final answer (one with no tool calls), `KadeAgent::run_loop` checks every block before the user sees it:
    - **Structure** (`validate.rs`): the version; that every query and param a component names exists; that every placeholder is declared, every param used and every query shown; param ranges and options; and size limits (8 queries, 40 components, nesting depth 4).
-   - **Database** (`ToolExecutor::check_module`): each query, including the ones a `distribution` implies, is run once, read-only, with default params. The check confirms the query is a single read-only statement that runs, and that the columns components read exist and can be decoded. It also checks that every table and column a component names exists, and that a `join_path`'s tables are connected.
+   - **Database** (`ToolExecutor::check_module`): each query, including the ones a `distribution` implies, is run once, read-only, with default params. The check confirms the query is a single read-only statement that runs, and that the columns components read exist, even when it returns no rows. It also checks that every value a component shows can be decoded; for a `table` with no `columns` list, that means every column. It also checks that every table and column a component names exists, and that a `join_path`'s tables are connected. Pressing Stop ends the check between queries, and the answer is dropped.
 3. **Retry.** If the check finds errors, the draft and a hidden `UiFeedback` message listing them go into history, and the model is asked again. This happens at most twice. The draft is never shown. After that, the answer is shown as it is, and a broken block renders as an error card holding its JSON.
 4. **Render.** `AnswerView` (`src/components/project/transcript/a2ui/`) splits an answer into Markdown and modules.
-   - `use_run_module_queries` runs each module's bound queries through `ModuleSession` (`src/session/a2ui.rs`). It uses the same `query_read_only` path as the agent's tools: a `READ ONLY` transaction that is always rolled back.
-   - Results are cached by bound SQL. The rows the check already read come along as an `AgentEvent::ModuleRows`, sent just before the answer. `ModuleSession::seed` puts them in that cache, so the modules show those rows without running the queries again.
+   - `use_run_module_queries` runs each module's bound queries through `ModuleSession` (`src/session/a2ui.rs`), using `SqlDriver::query_read_only_capped`. That runs in a `READ ONLY` transaction that is always rolled back. It reads through a cursor up to the row limit, so a huge result is never loaded whole, and it keeps the column names even when no rows come back.
+   - Results are cached by bound SQL. The rows the check already read come along as an `AgentEvent::ModuleRows`, sent just before the answer. `ModuleSession::seed` puts them in that cache, replacing older rows for the same SQL, so the modules show what the answer was checked against without running the queries again.
+   - Each run carries a request token. A run that finishes after **Refresh**, `/clear` or newer rows have replaced it is dropped instead of overwriting them.
    - **Refresh** on a module re-runs its queries, and `/clear` forgets everything.
 
 ## Adding a component

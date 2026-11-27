@@ -20,12 +20,14 @@ use dioxus::prelude::*;
 use super::markdown_view::MarkdownText;
 use crate::agent::a2ui::{
     self, chart_bars, column_numbers, distribution_data, distribution_query_name, line_data,
-    metric_delta, metric_value, split, table_data, Component, ParamValues, Segment, TableData,
-    TableView, UiSpec,
+    metric_delta, metric_value, split, table_data, Component, Metric, ParamValues, Segment,
+    TableData, TableView, UiSpec,
 };
+use crate::agent::message::ToolCallId;
 use crate::components::{IconRefresh, IconSliders};
 use crate::contexts::a2ui::ModuleHost;
 use crate::db::result::{QueryOutput, TableCell};
+use crate::db::schema::SchemaSnapshot;
 use crate::session::a2ui::ModuleQuery;
 use bar_chart::{BarChartView, DistributionView};
 use choices::ChoicesView;
@@ -48,15 +50,15 @@ pub enum View<T> {
     Problem(String),
 }
 
-/// The rows `sql` returned, for a statement's preview: what `TableModule`
-/// shows.
-pub fn preview_view(host: &ModuleHost, sql: &str) -> View<TableData> {
+/// The rows the preview of the statement `call_id` waits on returned:
+/// what `TableModule` shows.
+pub fn preview_view(host: &ModuleHost, call_id: &ToolCallId) -> View<TableData> {
     let table = TableView {
         query: String::new(),
         columns: None,
         max_rows: None,
     };
-    match host.session.result(sql) {
+    match host.session.preview(call_id) {
         None | Some(ModuleQuery::Loading) => View::Loading,
         Some(ModuleQuery::Failed(error)) => View::Problem(error),
         Some(ModuleQuery::Ready(QueryOutput::Table { columns, rows })) => {
@@ -65,11 +67,7 @@ pub fn preview_view(host: &ModuleHost, sql: &str) -> View<TableData> {
                 Err(error) => View::Problem(error),
             }
         }
-        Some(ModuleQuery::Ready(_)) => View::Ready(TableData {
-            columns: Vec::new(),
-            rows: Vec::new(),
-            hidden: 0,
-        }),
+        Some(ModuleQuery::Ready(_)) => View::Problem("The preview returned no rows.".to_string()),
     }
 }
 
@@ -113,23 +111,27 @@ struct Rows {
 struct Data(Vec<(String, View<Rows>)>);
 
 impl Data {
-    fn new(host: &ModuleHost, spec: &UiSpec, values: &ParamValues) -> Self {
+    fn new(
+        host: &ModuleHost,
+        spec: &UiSpec,
+        values: &ParamValues,
+        schema: Option<&SchemaSnapshot>,
+    ) -> Self {
         Self(
-            spec.all_queries()
+            spec.all_queries(schema)
                 .into_iter()
                 .map(|(name, sql)| {
                     let view = match a2ui::bind(spec, &sql, values) {
                         Ok(bound) => match host.session.result(&bound) {
                             None | Some(ModuleQuery::Loading) => View::Loading,
                             Some(ModuleQuery::Failed(error)) => View::Problem(error),
+                            // Columns and all, even with no rows.
                             Some(ModuleQuery::Ready(QueryOutput::Table { columns, rows })) => {
                                 View::Ready(Rows { columns, rows })
                             }
-                            // No rows: an empty table rather than a problem.
-                            Some(ModuleQuery::Ready(_)) => View::Ready(Rows {
-                                columns: Vec::new(),
-                                rows: Vec::new(),
-                            }),
+                            Some(ModuleQuery::Ready(_)) => {
+                                View::Problem("The query returned no result.".to_string())
+                            }
                         },
                         Err(error) => View::Problem(error),
                     };
@@ -137,6 +139,10 @@ impl Data {
                 })
                 .collect(),
         )
+    }
+
+    fn has(&self, query: &str) -> bool {
+        self.0.iter().any(|(name, _)| name == query)
     }
 
     fn rows(&self, query: &str) -> Option<&Rows> {
@@ -181,13 +187,14 @@ fn UiModule(source: String, spec: UiSpec, interactive: bool) -> Element {
         };
     };
     let values = host.session.values(&source, &spec);
+    let schema = host.schema.read();
     let context = Context {
-        data: Data::new(&host, &spec, &values),
-        baseline: Data::new(&host, &spec, &a2ui::defaults(&spec)),
+        data: Data::new(&host, &spec, &values, schema.as_ref()),
+        baseline: Data::new(&host, &spec, &a2ui::defaults(&spec), schema.as_ref()),
         interactive,
     };
     let bound: Vec<String> = spec
-        .all_queries()
+        .all_queries(schema.as_ref())
         .iter()
         .filter_map(|(_, sql)| a2ui::bind(&spec, sql, &values).ok())
         .collect();
@@ -223,6 +230,38 @@ fn UiModule(source: String, spec: UiSpec, interactive: bool) -> Element {
     }
 }
 
+/// A metric, with its change from the defaults and its trend when asked.
+fn render_metric(metric: &Metric, context: &Context, index: usize) -> Element {
+    let data = &context.data;
+    let view = data.view(&metric.query, |rows| {
+        metric_value(&rows.columns, &rows.rows, metric)
+    });
+    let delta = if metric.compare {
+        match (
+            data.rows(&metric.query),
+            context.baseline.rows(&metric.query),
+        ) {
+            (Some(current), Some(baseline)) => metric_delta(
+                (&current.columns, &current.rows),
+                (&baseline.columns, &baseline.rows),
+                metric,
+            ),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let trend = match (&metric.trend_query, &metric.trend_column) {
+        (Some(query), Some(column)) => data
+            .rows(query)
+            .and_then(|rows| column_numbers(&rows.columns, &rows.rows, column).ok()),
+        _ => None,
+    };
+    rsx! {
+        MetricTile { key: "{index}", label: metric.label.clone(), view, delta, trend }
+    }
+}
+
 fn render_component(component: &Component, context: &Context, index: usize) -> Element {
     let data = &context.data;
     match component {
@@ -246,35 +285,7 @@ fn render_component(component: &Component, context: &Context, index: usize) -> E
                 }
             }
         },
-        Component::Metric(metric) => {
-            let view = data.view(&metric.query, |rows| {
-                metric_value(&rows.columns, &rows.rows, metric)
-            });
-            let delta = if metric.compare {
-                match (
-                    data.rows(&metric.query),
-                    context.baseline.rows(&metric.query),
-                ) {
-                    (Some(current), Some(baseline)) => metric_delta(
-                        (&current.columns, &current.rows),
-                        (&baseline.columns, &baseline.rows),
-                        metric,
-                    ),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            let trend = match (&metric.trend_query, &metric.trend_column) {
-                (Some(query), Some(column)) => data
-                    .rows(query)
-                    .and_then(|rows| column_numbers(&rows.columns, &rows.rows, column).ok()),
-                _ => None,
-            };
-            rsx! {
-                MetricTile { key: "{index}", label: metric.label.clone(), view, delta, trend }
-            }
-        }
+        Component::Metric(metric) => render_metric(metric, context, index),
         Component::BarChart(chart) => {
             let view = data.view(&chart.query, |rows| {
                 chart_bars(&rows.columns, &rows.rows, chart)
@@ -292,9 +303,13 @@ fn render_component(component: &Component, context: &Context, index: usize) -> E
             }
         }
         Component::Distribution { table, column } => {
-            let view = data.view(&distribution_query_name(table, column), |rows| {
-                distribution_data(&rows.columns, &rows.rows)
-            });
+            let name = distribution_query_name(table, column);
+            // No implied query: the schema has no such table.
+            let view = if data.has(&name) {
+                data.view(&name, |rows| distribution_data(&rows.columns, &rows.rows))
+            } else {
+                View::Problem(format!("There's no column {column} on {table}."))
+            };
             rsx! {
                 DistributionView { key: "{index}", title: format!("{table}.{column}"), view }
             }

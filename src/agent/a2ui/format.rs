@@ -25,6 +25,16 @@ pub fn format_value(
     )
 }
 
+/// A number the app worked out itself (a change, a total), which has no
+/// cell text to show for the plain format: there it's the number's own
+/// shortest form.
+pub fn format_number(value: f64, format: Option<Format>) -> String {
+    match format {
+        Some(Format::Plain) => format!("{value}"),
+        _ => format_value("", Some(value), format, None, None),
+    }
+}
+
 /// `value` with at most `decimals` decimals (trailing zeros dropped) and a
 /// comma between thousands.
 fn grouped(value: f64, decimals: usize) -> String {

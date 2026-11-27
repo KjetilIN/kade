@@ -4,7 +4,8 @@
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 
-use crate::sql::ident::quote_identifier;
+use crate::db::schema::{resolve_tables, SchemaSnapshot};
+use crate::sql::ident::{qualified_table_identifier, quote_identifier};
 
 /// The only version there is; a module states it as `"v": 1`.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -37,18 +38,37 @@ impl UiSpec {
     }
 
     /// The named queries plus the ones components imply (a `distribution`
-    /// counts its column's values), in that order.
-    pub fn all_queries(&self) -> Vec<(String, String)> {
+    /// counts its column's values), in that order. A distribution whose
+    /// table `schema` doesn't have implies none; without a schema, none do.
+    pub fn all_queries(&self, schema: Option<&SchemaSnapshot>) -> Vec<(String, String)> {
         let mut queries = self.queries.clone();
         visit(&self.layout, &mut |component| {
             if let Component::Distribution { table, column } = component {
                 let name = distribution_query_name(table, column);
-                if !queries.iter().any(|(existing, _)| *existing == name) {
-                    queries.push((name, distribution_sql(table, column)));
+                let sql = schema.and_then(|schema| distribution_sql(schema, table, column));
+                if let Some(sql) = sql {
+                    if !queries.iter().any(|(existing, _)| *existing == name) {
+                        queries.push((name, sql));
+                    }
                 }
             }
         });
         queries
+    }
+
+    /// How many distinct queries the module runs: the named ones plus one
+    /// per distinct distribution.
+    pub fn query_count(&self) -> usize {
+        let mut distributions = Vec::new();
+        visit(&self.layout, &mut |component| {
+            if let Component::Distribution { table, column } = component {
+                let name = distribution_query_name(table, column);
+                if !distributions.contains(&name) {
+                    distributions.push(name);
+                }
+            }
+        });
+        self.queries.len() + distributions.len()
     }
 }
 
@@ -67,20 +87,22 @@ pub fn distribution_query_name(table: &str, column: &str) -> String {
 }
 
 /// The 20 most common values of `table.column`, with how many distinct
-/// values and rows there are in all. Built by the app from names, each
-/// part quoted as an identifier where needed.
-pub fn distribution_sql(table: &str, column: &str) -> String {
-    let table = table
-        .split('.')
-        .map(|part| quote_identifier(part.trim()))
-        .collect::<Vec<_>>()
-        .join(".");
+/// values and rows there are in all. Built by the app: the table is
+/// resolved against `schema` (as `resolve_tables` reads names) and its
+/// schema, table and column are quoted as identifiers separately, so a
+/// dot inside a name stays part of it. `None` when no single table matches.
+pub fn distribution_sql(schema: &SchemaSnapshot, table: &str, column: &str) -> Option<String> {
+    let found = resolve_tables(schema, table);
+    let [(schema_name, info)] = found.as_slice() else {
+        return None;
+    };
+    let table = qualified_table_identifier(schema_name, &info.name);
     let column = quote_identifier(column.trim());
-    format!(
+    Some(format!(
         "SELECT {column}::text AS value, COUNT(*)::float8 AS count, \
          COUNT(*) OVER ()::float8 AS distinct_values, SUM(COUNT(*)) OVER ()::float8 AS total \
          FROM {table} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20"
-    )
+    ))
 }
 
 fn lookup<'a, T>(entries: &'a [(String, T)], name: &str) -> Option<&'a T> {

@@ -27,8 +27,10 @@ pub fn validate(spec: &UiSpec) -> Vec<String> {
     if spec.layout.is_empty() {
         errors.push("`layout` is empty.".to_string());
     }
-    if spec.queries.len() > MAX_QUERIES {
-        errors.push(format!("Use at most {MAX_QUERIES} queries."));
+    if spec.query_count() > MAX_QUERIES {
+        errors.push(format!(
+            "Use at most {MAX_QUERIES} queries, counting one per distinct `distribution`."
+        ));
     }
     let (count, depth) = size(&spec.layout, 1);
     if count > MAX_COMPONENTS {
@@ -48,41 +50,60 @@ pub fn validate(spec: &UiSpec) -> Vec<String> {
     errors
 }
 
-/// Per query, the columns components read from it (deduplicated, in the
-/// order they first appear). Checked once the query has run.
-pub fn referenced_columns(spec: &UiSpec) -> Vec<(String, Vec<String>)> {
-    let mut columns: Vec<(String, Vec<String>)> = spec
+/// Which of a query's columns components read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ColumnUse {
+    /// Every column is shown (a `table` with no `columns` list).
+    pub all: bool,
+    /// The columns read by name, deduplicated, in the order they first
+    /// appear.
+    pub columns: Vec<String>,
+}
+
+/// Per named query, the columns components read from it. Checked once the
+/// query has run.
+pub fn referenced_columns(spec: &UiSpec) -> Vec<(String, ColumnUse)> {
+    let mut uses: Vec<(String, ColumnUse)> = spec
         .queries
         .iter()
-        .map(|(name, _)| (name.clone(), Vec::new()))
+        .map(|(name, _)| (name.clone(), ColumnUse::default()))
         .collect();
-    let mut add = |query: &str, wanted: Vec<&str>| {
-        if let Some((_, list)) = columns.iter_mut().find(|(name, _)| name == query) {
+    let mut add = |query: &str, wanted: Vec<&str>, all: bool| {
+        if let Some((_, used)) = uses.iter_mut().find(|(name, _)| name == query) {
+            used.all |= all;
             for column in wanted {
-                if !list.iter().any(|seen| seen == column) {
-                    list.push(column.to_string());
+                if !used.columns.iter().any(|seen| seen == column) {
+                    used.columns.push(column.to_string());
                 }
             }
         }
     };
     visit(&spec.layout, &mut |component| match component {
         Component::Metric(metric) => {
-            add(&metric.query, vec![&metric.column]);
+            add(&metric.query, vec![&metric.column], false);
             if let (Some(query), Some(column)) = (&metric.trend_query, &metric.trend_column) {
-                add(query, vec![column]);
+                add(query, vec![column], false);
             }
         }
-        Component::BarChart(chart) => {
-            add(&chart.query, vec![&chart.label_column, &chart.value_column]);
-        }
-        Component::LineChart(chart) => add(&chart.query, vec![&chart.x_column, &chart.y_column]),
-        Component::Table(table) => add(
-            &table.query,
-            table.columns.iter().flatten().map(String::as_str).collect(),
+        Component::BarChart(chart) => add(
+            &chart.query,
+            vec![&chart.label_column, &chart.value_column],
+            false,
         ),
+        Component::LineChart(chart) => {
+            add(&chart.query, vec![&chart.x_column, &chart.y_column], false);
+        }
+        Component::Table(table) => match &table.columns {
+            Some(columns) => add(
+                &table.query,
+                columns.iter().map(String::as_str).collect(),
+                false,
+            ),
+            None => add(&table.query, Vec::new(), true),
+        },
         _ => {}
     });
-    columns
+    uses
 }
 
 /// Something a component names in the schema, checked against it.
@@ -226,12 +247,15 @@ fn check_queries(spec: &UiSpec, errors: &mut Vec<String>) {
 }
 
 fn check_component(spec: &UiSpec, component: &Component, errors: &mut Vec<String>) {
-    let all = spec.all_queries();
-    for query in component.queries() {
-        if !all.iter().any(|(name, _)| *name == query) {
-            errors.push(format!(
-                "A component reads query `{query}`, which isn't in `queries`."
-            ));
+    // A distribution's own query depends on the schema, which the executor
+    // checks (`SchemaRef::Column`).
+    if !matches!(component, Component::Distribution { .. }) {
+        for query in component.queries() {
+            if spec.query(&query).is_none() {
+                errors.push(format!(
+                    "A component reads query `{query}`, which isn't in `queries`."
+                ));
+            }
         }
     }
     match component {
