@@ -35,6 +35,9 @@ pub fn InputSection(
     on_submit: Option<EventHandler<InputSubmission>>,
     /// Text the schema browser asks to insert (#85).
     insert_request: Signal<Option<String>>,
+    /// SQL to replace the composer's text with (an agent module's "Open
+    /// in editor").
+    open_request: Signal<Option<String>>,
     schema: Option<SchemaSnapshot>,
     /// Applies in Agent mode only.
     #[props(default)]
@@ -78,6 +81,14 @@ pub fn InputSection(
         };
         composer.insert(&inserted);
         insert_request.set(None);
+    });
+    let mut open_request = open_request;
+    use_effect(move || {
+        let Some(sql) = open_request() else {
+            return;
+        };
+        composer.open(&sql);
+        open_request.set(None);
     });
 
     let editor_style = settings.read().editor_style();

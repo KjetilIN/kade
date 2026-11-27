@@ -106,6 +106,11 @@ pub enum KadeAgentMessage {
     Error {
         notice: AgentNotice,
     },
+    /// Sent to the model only: why the answer before it had broken
+    /// `a2ui` modules. The UI hides both this and that answer.
+    UiFeedback {
+        text: String,
+    },
 }
 
 impl KadeAgentMessage {
@@ -115,7 +120,7 @@ impl KadeAgentMessage {
             Self::User { text, context } => {
                 text.len() + context.as_ref().map_or(0, |context| context.text.len())
             }
-            Self::AssistantText { text } => text.len(),
+            Self::AssistantText { text } | Self::UiFeedback { text } => text.len(),
             Self::ToolCall { name, args, .. } => name.len() + args.to_string().len(),
             Self::ToolResult { output, .. } => output.content.len(),
             Self::Error { .. } => 0,

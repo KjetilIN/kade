@@ -155,6 +155,14 @@ impl Composer {
         self.schedule_parse_check();
     }
 
+    /// Replaces the SQL with `text` (an agent module's "Open in editor"),
+    /// in SQL mode, ready to edit and run.
+    pub fn open(mut self, text: &str) {
+        self.mode.set(InputMode::Sql);
+        self.expanded.set(true);
+        self.set_sql_text(text.to_string());
+    }
+
     /// Replaces the word currently being completed with `suggestion`.
     pub fn accept_suggestion(mut self, suggestion: &str) {
         self.text

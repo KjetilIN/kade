@@ -48,6 +48,22 @@ impl QueryOutput {
         Self::Table { columns, rows }
     }
 
+    /// `rows` under `columns`, as a table even when there are no rows: the
+    /// columns come from the statement, not the first row.
+    pub fn from_columns_and_rows(columns: Vec<String>, rows: &[sqlx::postgres::PgRow]) -> Self {
+        Self::Table {
+            columns,
+            rows: rows
+                .iter()
+                .map(|row| {
+                    (0..row.columns().len())
+                        .map(|index| decode_cell(row, index))
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+
     /// Number of columns in a table result; 0 for messages and errors.
     pub const fn column_count(&self) -> usize {
         match self {
@@ -66,6 +82,9 @@ pub struct QueryStats {
     /// wording; a multi-statement submission shows "N statements" instead.
     pub statement_count: usize,
 }
+
+/// What a cell of a type kade can't decode (e.g. `numeric`, `date`) shows.
+pub const UNSUPPORTED_VALUE: &str = "<unsupported value>";
 
 /// One decoded value: its display text, plus what it sorts and exports as.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +161,22 @@ impl TableCell {
         &self.display
     }
 
+    /// The value as a number, for charts: integers, finite floats, and
+    /// text that reads as one. NaN and infinity have no place on a chart.
+    pub fn number(&self) -> Option<f64> {
+        match &self.sort_value {
+            #[allow(clippy::cast_precision_loss)]
+            SortValue::Integer(value) => Some(*value as f64),
+            SortValue::Float(value) => Some(*value).filter(|value| value.is_finite()),
+            SortValue::Text(text) => text
+                .trim()
+                .parse()
+                .ok()
+                .filter(|value: &f64| value.is_finite()),
+            SortValue::Null | SortValue::Boolean(_) => None,
+        }
+    }
+
     fn to_json_value(&self) -> serde_json::Value {
         if let Some(value) = &self.json_value {
             return value.clone();
@@ -202,7 +237,7 @@ fn decode_cell(row: &sqlx::postgres::PgRow, index: usize) -> TableCell {
         });
     }
 
-    TableCell::text("<unsupported value>")
+    TableCell::text(UNSUPPORTED_VALUE)
 }
 
 fn display_or_null<T: std::fmt::Display>(value: Option<T>) -> TableCell {
@@ -212,6 +247,20 @@ fn display_or_null<T: std::fmt::Display>(value: Option<T>) -> TableCell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_are_read_from_numeric_and_numeric_looking_cells() {
+        assert_eq!(TableCell::integer(42).number(), Some(42.0));
+        assert_eq!(TableCell::float(1.5).number(), Some(1.5));
+        assert_eq!(TableCell::text(" 12.25 ").number(), Some(12.25));
+        assert_eq!(TableCell::text("Books").number(), None);
+        assert_eq!(TableCell::text("NaN").number(), None);
+        assert_eq!(TableCell::float(f64::NAN).number(), None);
+        assert_eq!(TableCell::float(f64::INFINITY).number(), None);
+        assert_eq!(TableCell::float(f64::NEG_INFINITY).number(), None);
+        assert_eq!(TableCell::null().number(), None);
+        assert_eq!(TableCell::boolean(true).number(), None);
+    }
 
     #[test]
     fn display_or_null_none_is_null() {

@@ -464,3 +464,96 @@ fn the_run_holding_a_call_is_found_by_its_key() {
     );
     assert_eq!(run_key_of(blocks(&items), &id("missing")), None);
 }
+
+#[test]
+fn an_answer_sent_back_to_fix_its_modules_is_hidden() {
+    let items = from_history(&[
+        KadeAgentMessage::User {
+            text: "show me".into(),
+            context: None,
+        },
+        call("a"),
+        result("a", ToolOutput::ok("1", false)),
+        KadeAgentMessage::AssistantText {
+            text: "draft".into(),
+        },
+        KadeAgentMessage::UiFeedback {
+            text: "fix it".into(),
+        },
+        KadeAgentMessage::AssistantText {
+            text: "fixed".into(),
+        },
+    ]);
+
+    assert_eq!(items.len(), 3);
+    assert!(items[1].is_tool());
+    assert_eq!(items[2], ChatItem::Assistant("fixed".into()));
+}
+
+#[test]
+fn working_modules_are_collected_from_answers() {
+    let module = r#"{"v": 1, "layout": [{"type": "text", "text": "hi"}]}"#;
+    let items = vec![
+        ChatItem::User("```a2ui\n{}\n```".into()),
+        ChatItem::Assistant(format!("A\n```a2ui\n{module}\n```\n```a2ui\nbroken\n```\n")),
+    ];
+    let modules = modules_in(&items);
+    assert_eq!(modules.len(), 1);
+    assert_eq!(modules[0].0, format!("{module}\n"));
+}
+
+#[test]
+fn the_latest_answer_is_the_last_block_before_any_notices() {
+    let answer = Block::Assistant("a".into());
+    let notice = Block::Notice(AgentNotice::soft("stopped"));
+    assert_eq!(
+        latest_answer(&[Block::User("q".into()), answer.clone(), notice]),
+        Some(1)
+    );
+    assert_eq!(latest_answer(&[answer, Block::User("q".into())]), None);
+    assert_eq!(latest_answer(&[]), None);
+}
+
+#[test]
+fn only_read_only_previews_are_used() {
+    assert_eq!(
+        preview_sql_of(&json!({ "sql": "DELETE FROM t", "preview_sql": " SELECT * FROM t " })),
+        Some("SELECT * FROM t".into())
+    );
+    for preview in [
+        json!("DELETE FROM t"),
+        json!("SELECT 1; SELECT 2"),
+        json!(3),
+    ] {
+        assert_eq!(preview_sql_of(&json!({ "preview_sql": preview })), None);
+    }
+    assert_eq!(preview_sql_of(&json!({ "sql": "DELETE FROM t" })), None);
+}
+
+#[test]
+fn previews_are_collected_only_while_awaiting_approval() {
+    let call = |status| ChatItem::Tool {
+        call_id: id("a"),
+        name: "execute_statement".into(),
+        args: json!({ "sql": "DELETE FROM t", "preview_sql": "SELECT * FROM t" }),
+        status,
+    };
+    assert_eq!(
+        previews_in(&[call(ToolStatus::AwaitingApproval)]),
+        [(id("a"), "SELECT * FROM t".to_string())]
+    );
+    assert!(previews_in(&[call(ToolStatus::Running)]).is_empty());
+}
+
+#[test]
+fn module_rows_leave_the_transcript_alone() {
+    let mut items = vec![ChatItem::User("hi".into())];
+    apply_event(
+        &mut items,
+        AgentEvent::ModuleRows(vec![(
+            "SELECT 1".into(),
+            crate::db::result::QueryOutput::message("Query returned no rows."),
+        )]),
+    );
+    assert_eq!(items, [ChatItem::User("hi".into())]);
+}

@@ -1,5 +1,6 @@
 //! The agent's limits and its system prompt.
 
+use crate::agent::a2ui::UI_PROMPT;
 use crate::agent::tools::effect::PermissionMode;
 
 /// Max model calls per user turn, so a looping model can't run forever.
@@ -32,6 +33,7 @@ query editor, and say that you can't run it.";
 /// Appended to the system prompt by default: writes wait for approval.
 pub const ASK_BEFORE_WRITE_PROMPT: &str = "To change data or the schema, call \
 execute_statement with one statement. The user sees the exact SQL and approves every call. \
+For an UPDATE or DELETE, pass preview_sql so they see the rows it would change. \
 If they decline, don't run the same statement again — ask what they want instead.";
 
 /// Appended to the system prompt when the user allowed destructive queries.
@@ -62,15 +64,15 @@ impl Default for AgentConfig {
 }
 
 impl AgentConfig {
-    /// The system prompt plus what the current permission mode lets the
-    /// agent do about writes.
+    /// The system prompt, how to answer with interactive modules, and what
+    /// the current permission mode lets the agent do about writes.
     pub fn preamble(&self) -> String {
         let write_policy = match self.permission_mode {
             PermissionMode::ReadOnly => READ_ONLY_PROMPT,
             PermissionMode::AskBeforeWrite => ASK_BEFORE_WRITE_PROMPT,
             PermissionMode::AllowWrites => ALLOW_WRITES_PROMPT,
         };
-        format!("{}\n\n{write_policy}", self.system_prompt)
+        format!("{}\n\n{UI_PROMPT}\n\n{write_policy}", self.system_prompt)
     }
 }
 
@@ -114,7 +116,7 @@ mod tests {
         };
         assert_eq!(
             config.preamble(),
-            format!("Be brief.\n\n{READ_ONLY_PROMPT}")
+            format!("Be brief.\n\n{UI_PROMPT}\n\n{READ_ONLY_PROMPT}")
         );
     }
 }

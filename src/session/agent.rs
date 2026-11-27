@@ -15,7 +15,8 @@ use crate::agent::tools::effect::PermissionMode;
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::tool_types::ToolType;
 use crate::agent::transcript::{self, ChatItem, ToolStatus, TurnState};
-use crate::agent::{AgentConfig, AgentError, KadeAgent, ModelSelection};
+use crate::agent::{AgentConfig, AgentError, AgentEvent, KadeAgent, ModelSelection};
+use crate::db::result::QueryOutput;
 use crate::state::diagram::DomainGroup;
 use crate::state::notes::Note;
 use crate::state::ProjectStateManager;
@@ -45,6 +46,9 @@ pub struct AgentSession {
     pub open_runs: Signal<HashSet<String>>,
     /// A turn ended and the user hasn't looked at the Agent tab since.
     pub unseen: Signal<bool>,
+    /// Rows the agent read while checking its answer's modules, waiting to
+    /// be handed to the module session (`use_run_module_queries`).
+    pub module_rows: Signal<Vec<(String, QueryOutput)>>,
     /// The running turn's cancel flag, so Stop works while the agent is
     /// checked out.
     cancel: Signal<Option<Arc<AtomicBool>>>,
@@ -53,12 +57,33 @@ pub struct AgentSession {
 pub fn use_agent_session() -> AgentSession {
     AgentSession {
         agent: use_signal(|| None),
-        items: use_signal(Vec::new),
+        items: use_signal(seeded_items),
         running: use_signal(|| false),
         open_runs: use_signal(HashSet::new),
         unseen: use_signal(|| false),
+        module_rows: use_signal(Vec::new),
         cancel: use_signal(|| None),
     }
+}
+
+/// An e2e run can start with an answer already in the chat
+/// (`KADE_E2E_AGENT_REPLY`), since the suite can't drive a real model.
+#[cfg(feature = "e2e-testing")]
+fn seeded_items() -> Vec<ChatItem> {
+    std::env::var("KADE_E2E_AGENT_REPLY").map_or_else(
+        |_| Vec::new(),
+        |reply| {
+            vec![
+                ChatItem::User("Show me the categories".to_string()),
+                ChatItem::Assistant(reply),
+            ]
+        },
+    )
+}
+
+#[cfg(not(feature = "e2e-testing"))]
+const fn seeded_items() -> Vec<ChatItem> {
+    Vec::new()
 }
 
 impl AgentSession {
@@ -146,11 +171,8 @@ impl AgentSession {
         }
         self.start(&agent);
         spawn(async move {
-            let mut items = self.items;
             let result = agent
-                .send(text, context, |event| {
-                    items.with_mut(|items| transcript::apply_event(items, event));
-                })
+                .send(text, context, |event| self.on_event(event))
                 .await;
             self.finish(agent, &result);
         });
@@ -166,11 +188,8 @@ impl AgentSession {
         };
         self.start(&agent);
         spawn(async move {
-            let mut items = self.items;
             let result = agent
-                .resolve_approval(&call_id, approved, |event| {
-                    items.with_mut(|items| transcript::apply_event(items, event));
-                })
+                .resolve_approval(&call_id, approved, |event| self.on_event(event))
                 .await;
             self.finish(agent, &result);
         });
@@ -194,6 +213,17 @@ impl AgentSession {
     pub fn stop(self) {
         if let Some(cancel) = self.cancel.read().as_ref() {
             cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// One event from the running turn: module rows are kept for the
+    /// module session, everything else updates the transcript.
+    fn on_event(mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::ModuleRows(rows) => self.module_rows.write().extend(rows),
+            event => self
+                .items
+                .with_mut(|items| transcript::apply_event(items, event)),
         }
     }
 

@@ -130,7 +130,9 @@ impl ToolType {
                 "Run one SQL statement that changes data or the schema (INSERT, UPDATE, \
                  DELETE, MERGE or DDL). Unless the user allowed destructive queries, they \
                  see the exact statement and must approve it before it runs; if they \
-                 decline, the result says so. Use select_query for reads."
+                 decline, the result says so. For an UPDATE or DELETE, also pass \
+                 preview_sql: a SELECT of the rows it would change, shown to the user \
+                 next to the statement. Use select_query for reads."
             }
             Self::FindJoinPath => {
                 "Find the shortest foreign-key path between two tables, walking keys in \
@@ -223,6 +225,10 @@ impl ToolType {
                     "sql": {
                         "type": "string",
                         "description": "A single SQL statement, exactly as it should run."
+                    },
+                    "preview_sql": {
+                        "type": "string",
+                        "description": "A read-only SELECT of the rows the statement would change (same WHERE), shown while the user decides."
                     }
                 },
                 "required": ["sql"]

@@ -27,17 +27,33 @@ pub use events::AgentEvent;
 use history::KadeAgentHistoryManager;
 use message::{KadeAgentMessage, SelectionContext, ToolCallId};
 
+use crate::agent::a2ui::{self, Segment};
 use crate::agent::models::ModelSelection;
 use crate::agent::tools::effect::{decide, PermissionDecision, PermissionMode};
 use crate::agent::tools::executor::ToolExecutor;
 use crate::agent::tools::output::ToolOutput;
 use crate::agent::tools::tool_types::ToolType;
+use crate::db::result::QueryOutput;
 use crate::state::diagram::DomainGroup;
 use crate::state::notes::Note;
+
+/// How many times one turn sends the model back to fix its `a2ui`
+/// modules before showing the answer as it is.
+const MAX_MODULE_RETRIES: usize = 2;
 
 /// A fresh id for one conversation; a cleared conversation gets a new one.
 fn new_session_id() -> String {
     uuid::Uuid::new_v4().to_string()
+}
+
+/// What checking an answer's `a2ui` modules found.
+enum ModuleOutcome {
+    /// Nothing to fix; the rows the modules' queries returned.
+    Fine(Vec<(String, QueryOutput)>),
+    Broken {
+        draft: String,
+        feedback: String,
+    },
 }
 
 /// A tool call the model made, as the loop passes it around.
@@ -273,11 +289,33 @@ impl KadeAgent {
     /// Calls the model, runs any requested tools, and repeats until the model
     /// answers without tool calls or `max_iterations` is reached.
     async fn run_loop(&mut self, events: &mut impl FnMut(AgentEvent)) -> Result<(), AgentError> {
+        let mut module_retries = 0;
         for _ in 0..self.config.max_iterations {
             self.check_cancelled()?;
             let request = self.build_request();
             let response = self.call_model(request).await?;
             self.check_cancelled()?;
+
+            let outcome = self.check_modules(&response).await;
+            // Stop pressed while the modules were checked: neither the
+            // answer nor its rows are kept.
+            self.check_cancelled()?;
+            match outcome {
+                ModuleOutcome::Broken { draft, feedback }
+                    if module_retries < MAX_MODULE_RETRIES =>
+                {
+                    module_retries += 1;
+                    self.history
+                        .push(KadeAgentMessage::AssistantText { text: draft });
+                    self.history
+                        .push(KadeAgentMessage::UiFeedback { text: feedback });
+                    continue;
+                }
+                ModuleOutcome::Fine(rows) if !rows.is_empty() => {
+                    events(AgentEvent::ModuleRows(rows));
+                }
+                _ => {}
+            }
 
             let calls = self.handle_response(&response, events)?;
             if calls.is_empty() {
@@ -324,6 +362,49 @@ impl KadeAgent {
             .call(request)
             .await
             .map_err(|error| AgentError::Provider(provider, Box::new(error)))
+    }
+
+    /// Checks a final answer's (no tool calls) `a2ui` modules: the rows
+    /// they'll show when they check out, or the feedback that sends the
+    /// model back to fix them.
+    async fn check_modules(&mut self, response: &CompletionResponse) -> ModuleOutcome {
+        if response.error.is_some() || response.tool_calls().next().is_some() {
+            return ModuleOutcome::Fine(Vec::new());
+        }
+        let text = response.text();
+        let mut errors = Vec::new();
+        let mut rows = Vec::new();
+        let mut number = 0;
+        for segment in a2ui::split(&text) {
+            if self.cancelled.load(Ordering::Relaxed) {
+                break;
+            }
+            let Segment::Module { spec, .. } = segment else {
+                continue;
+            };
+            number += 1;
+            let found = match spec {
+                Ok(spec) => {
+                    let check = self.tools.check_module(&spec, &self.cancelled).await;
+                    rows.extend(check.rows);
+                    check.errors
+                }
+                Err(found) => found,
+            };
+            errors.extend(
+                found
+                    .into_iter()
+                    .map(|error| format!("Module {number}: {error}")),
+            );
+        }
+        if errors.is_empty() {
+            ModuleOutcome::Fine(rows)
+        } else {
+            ModuleOutcome::Broken {
+                feedback: a2ui::feedback(&errors),
+                draft: text,
+            }
+        }
     }
 
     /// Records the response's text and tool calls in history and returns the

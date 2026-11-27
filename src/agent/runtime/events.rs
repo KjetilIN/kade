@@ -2,6 +2,7 @@
 
 use super::message::{AgentNotice, ToolCallId};
 use crate::agent::tools::output::ToolOutput;
+use crate::db::result::QueryOutput;
 
 #[derive(Debug, Clone)]
 pub enum AgentEvent {
@@ -22,6 +23,10 @@ pub enum AgentEvent {
         name: String,
         args: serde_json::Value,
     },
+    /// Rows the final answer's `a2ui` modules will show, read while
+    /// checking them (by bound SQL), so the app needn't run them again.
+    /// Sent just before that answer's `AssistantText`.
+    ModuleRows(Vec<(String, QueryOutput)>),
     TurnFinished,
     /// The turn ended early; also recorded in history.
     Failed(AgentNotice),

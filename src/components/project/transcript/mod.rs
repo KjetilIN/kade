@@ -3,6 +3,7 @@
 //! calls can be watched; once the turn ends it stays listed, or collapses
 //! to "N steps" when the `collapse_tool_calls` setting is on.
 
+mod a2ui;
 mod approvals;
 mod code_block;
 mod markdown_view;
@@ -14,14 +15,16 @@ use std::collections::HashSet;
 
 use dioxus::prelude::*;
 
-pub use markdown_view::MarkdownText;
+use a2ui::AnswerView;
 pub use notice_banner::notice_icon;
 use notice_banner::NoticeBanner;
 use run_group::RunGroup;
 pub use tool_row::tool_row_id;
 
 use crate::agent::message::{NoticeAction, SelectionContext, ToolCallId};
-use crate::agent::transcript::{blocks, diagrams_in, pending_step, Block, ChatItem, ToolStatus};
+use crate::agent::transcript::{
+    blocks, diagrams_in, latest_answer, pending_step, Block, ChatItem, ToolStatus,
+};
 use crate::components::js;
 use crate::components::project::MiniDiagram;
 use crate::components::Spinner;
@@ -45,6 +48,8 @@ pub fn AgentTranscript(
     on_open_tables: EventHandler<(Vec<String>, String)>,
 ) -> Element {
     let blocks = blocks(&items);
+    // Only the latest answer's quick replies can still be picked.
+    let answerable = latest_answer(&blocks);
     let thinking = pending_step(&items, running);
     rsx! {
         div {
@@ -74,7 +79,7 @@ pub fn AgentTranscript(
                         SelectionContextChip { key: "{index}", context }
                     },
                     Block::Assistant(text) => rsx! {
-                        MarkdownText { key: "{index}", text }
+                        AnswerView { key: "{index}", text, interactive: answerable == Some(index) }
                     },
                     Block::Notice(notice) => rsx! {
                         NoticeBanner { key: "{index}", notice, on_action: on_notice_action }

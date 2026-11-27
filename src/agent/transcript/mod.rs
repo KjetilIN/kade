@@ -9,13 +9,17 @@ mod status;
 #[cfg(test)]
 mod tests;
 
-pub use blocks::{blocks, run_key_of, Block, Run};
+pub use blocks::{blocks, latest_answer, run_key_of, Block, Run};
 pub use status::{pending_step, turn_state, TurnState};
 
+use crate::agent::a2ui::{self, Segment, UiSpec};
 use crate::agent::message::{AgentNotice, KadeAgentMessage, SelectionContext, ToolCallId};
 use crate::agent::tools::output::{ToolOutput, UiAction};
+use crate::agent::tools::tool_types::ToolType;
 use crate::agent::AgentEvent;
 use crate::db::schema::SchemaSnapshot;
+use crate::sql::classify::{classify_sql, StatementKind};
+use crate::sql::statements::split_statements;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolStatus {
@@ -72,6 +76,12 @@ pub fn from_history(messages: &[KadeAgentMessage]) -> Vec<ChatItem> {
                 call_id, output, ..
             } => set_status(&mut items, call_id, ToolStatus::Done(output.clone())),
             KadeAgentMessage::Error { notice } => items.push(ChatItem::Notice(notice.clone())),
+            // The answer it's about was never shown: drop it too.
+            KadeAgentMessage::UiFeedback { .. } => {
+                if matches!(items.last(), Some(ChatItem::Assistant(_))) {
+                    items.pop();
+                }
+            }
         }
     }
     items
@@ -100,13 +110,43 @@ pub fn apply_event(items: &mut Vec<ChatItem>, event: AgentEvent) {
             args,
         } => upsert_tool(items, call_id, name, args, ToolStatus::AwaitingApproval),
         AgentEvent::Failed(notice) => items.push(ChatItem::Notice(notice)),
-        AgentEvent::TurnFinished => {}
+        // For the modules' data, not the transcript.
+        AgentEvent::ModuleRows(_) | AgentEvent::TurnFinished => {}
     }
 }
 
 /// The SQL a `select_query` call ran, for showing it in the panel.
 pub fn sql_of(args: &serde_json::Value) -> Option<&str> {
     args.get("sql").and_then(serde_json::Value::as_str)
+}
+
+/// The rows an `execute_statement` call says it would change: its
+/// `preview_sql`, when that's one read-only statement.
+pub fn preview_sql_of(args: &serde_json::Value) -> Option<String> {
+    let sql = args.get("preview_sql")?.as_str()?.trim();
+    match split_statements(sql).as_slice() {
+        [statement] if classify_sql(statement) == StatementKind::ReadOnly => Some(sql.to_string()),
+        _ => None,
+    }
+}
+
+/// The previews of the statements among `items` still waiting for the
+/// user's approval, by call.
+pub fn previews_in(items: &[ChatItem]) -> Vec<(ToolCallId, String)> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            ChatItem::Tool {
+                call_id,
+                name,
+                args,
+                status: ToolStatus::AwaitingApproval,
+            } if name == ToolType::ExecuteStatement.name() => {
+                preview_sql_of(args).map(|sql| (call_id.clone(), sql))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Where a `propose_note` call would pin its note, and the note.
@@ -118,6 +158,26 @@ pub fn proposed_note(args: &serde_json::Value) -> Option<(String, String)> {
         _ => table.to_string(),
     };
     Some((target, text.to_string()))
+}
+
+/// The working `a2ui` modules in the answers among `items`, with each
+/// block's source (which identifies it), in order.
+pub fn modules_in(items: &[ChatItem]) -> Vec<(String, UiSpec)> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            ChatItem::Assistant(text) => Some(a2ui::split(text)),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|segment| match segment {
+            Segment::Module {
+                source,
+                spec: Ok(spec),
+            } => Some((source, spec)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The diagrams `show_in_diagram` drew among `items` (#214), in order.

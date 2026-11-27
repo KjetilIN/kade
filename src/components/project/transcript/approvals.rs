@@ -3,11 +3,13 @@
 
 use dioxus::prelude::*;
 
+use super::a2ui::{preview_view, TableModule};
 use super::tool_row::{status_icon, tool_row_id};
 use crate::agent::message::ToolCallId;
 use crate::agent::transcript::ToolStatus;
 use crate::components::project::transcript::code_block::CodeBlock;
 use crate::components::{Button, ButtonVariant};
+use crate::contexts::a2ui::ModuleHost;
 use crate::sql::classify::{affected_tables, classify_sql, StatementKind};
 use crate::state::{HotkeyBindings, HotkeyCommand};
 
@@ -63,6 +65,9 @@ pub fn NoteApproval(
 pub fn StatementApproval(
     call_id: ToolCallId,
     sql: String,
+    /// A read-only query for the rows the statement would change.
+    #[props(default)]
+    preview: Option<String>,
     hotkeys: HotkeyBindings,
     on_approve: EventHandler<(ToolCallId, bool)>,
 ) -> Element {
@@ -75,6 +80,13 @@ pub fn StatementApproval(
     let reject_shortcut = shortcut(HotkeyCommand::RejectAgentStatement);
     let approve_id = call_id.clone();
     let reject_id = call_id.clone();
+    // Outside a project page there's nothing to run the preview with.
+    let host = try_use_context::<ModuleHost>();
+    let preview = preview
+        .is_some()
+        .then_some(host)
+        .flatten()
+        .map(|host| preview_view(&host, &call_id));
 
     rsx! {
         div {
@@ -104,6 +116,12 @@ pub fn StatementApproval(
                 id: "agent-statement-sql",
                 class: "max-h-64 overflow-y-auto text-xs",
                 CodeBlock { code: sql, sql: true }
+            }
+            if let Some(view) = preview {
+                div { id: "agent-statement-preview", class: "flex flex-col gap-1.5",
+                    span { class: "text-xs text-fg-muted", "Rows it would change:" }
+                    TableModule { view }
+                }
             }
             div { class: "flex justify-end gap-2",
                 button {

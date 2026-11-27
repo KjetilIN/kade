@@ -2,6 +2,7 @@
 //! the tool needs (the schema, query rows, a profile) and hands it to the
 //! tool's function.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -9,13 +10,16 @@ use serde_json::Value;
 use super::context_tools::{read_groups, read_notes};
 use super::diagram_tools::{group_domains, propose_note, show_in_diagram};
 use super::format::format_rows;
+use super::lookup::resolve_table_key;
 use super::output::{ToolOutput, UiAction};
 use super::schema_tools::{find_join_path, schema_listing, table_columns};
 use super::tool_types::ToolType;
+use crate::agent::a2ui::{self, ColumnUse, SchemaRef, UiSpec};
 use crate::agent::touched::touched_by;
 use crate::db::driver::SqlDriver;
 use crate::db::profile;
-use crate::db::schema::SchemaSnapshot;
+use crate::db::result::{QueryOutput, TableCell, UNSUPPORTED_VALUE};
+use crate::db::schema::{join_paths, SchemaSnapshot};
 use crate::sql::classify::{classify_sql, StatementKind};
 use crate::sql::statements::split_statements;
 use crate::state::diagram::DomainGroup;
@@ -73,6 +77,86 @@ fn single_statement(sql: &str) -> Result<String, ToolOutput> {
         count => Err(ToolOutput::error(format!(
             "This call included {count} SQL statements — send one at a time."
         ))),
+    }
+}
+
+/// What checking a module found: its problems, and the rows each query
+/// returned (by bound SQL), which the app can show instead of running the
+/// queries again.
+#[derive(Debug, Default)]
+pub struct ModuleCheck {
+    pub errors: Vec<String>,
+    pub rows: Vec<(String, QueryOutput)>,
+}
+
+/// Whether the columns a module reads are in its query's result, and can
+/// be shown: every shown column must decode in every row read.
+fn check_columns(
+    columns: &[String],
+    rows: &[Vec<TableCell>],
+    used: &ColumnUse,
+) -> Result<(), String> {
+    let missing: Vec<_> = used
+        .columns
+        .iter()
+        .filter(|column| !columns.contains(column))
+        .map(|column| format!("`{column}`"))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "it returns no column {}; its columns are {}.",
+            missing.join(", "),
+            columns.join(", ")
+        ));
+    }
+    let undecodable: Vec<_> = columns
+        .iter()
+        .enumerate()
+        .filter(|(index, column)| {
+            (used.all || used.columns.contains(column))
+                && rows.iter().any(|row| {
+                    row.get(*index)
+                        .is_some_and(|cell| cell.display() == UNSUPPORTED_VALUE)
+                })
+        })
+        .map(|(_, column)| format!("`{column}`"))
+        .collect();
+    if undecodable.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the app can't read column {}: cast numbers with ::float8 and dates with ::text.",
+            undecodable.join(", ")
+        ))
+    }
+}
+
+/// Whether what a module names exists in `snapshot`.
+fn check_schema_ref(snapshot: &SchemaSnapshot, schema_ref: &SchemaRef) -> Result<(), String> {
+    match schema_ref {
+        SchemaRef::Table(table) => resolve_table_key(snapshot, table).map(|_| ()),
+        SchemaRef::Column { table, column } => {
+            let key = resolve_table_key(snapshot, table)?;
+            let has_column = snapshot
+                .table(&key)
+                .is_some_and(|info| info.columns.iter().any(|c| c.name == *column));
+            if has_column {
+                Ok(())
+            } else {
+                Err(format!("{key} has no column `{column}`."))
+            }
+        }
+        SchemaRef::Path { from, to } => {
+            let (from, to) = (
+                resolve_table_key(snapshot, from)?,
+                resolve_table_key(snapshot, to)?,
+            );
+            if join_paths(snapshot, &from, &to).is_empty() {
+                Err(format!("No foreign-key path connects {from} and {to}."))
+            } else {
+                Ok(())
+            }
+        }
     }
 }
 
@@ -176,6 +260,84 @@ impl ToolExecutor {
                     .await
             }
         }
+    }
+
+    /// Checks what an `a2ui` module needs from the database: each query
+    /// runs once, read-only, with its params at their defaults, and the
+    /// columns components read must be in its result (when it has rows to
+    /// tell); `schema_table`s must name real tables. Messages are for the
+    /// model.
+    pub async fn check_module(&mut self, spec: &UiSpec, cancelled: &AtomicBool) -> ModuleCheck {
+        let mut errors = Vec::new();
+        let mut rows = Vec::new();
+
+        // First, so the queries a `distribution` implies can be built.
+        let refs = a2ui::schema_refs(spec);
+        let snapshot = if refs.is_empty() {
+            None
+        } else {
+            match self.fetch_schema().await {
+                Ok(snapshot) => {
+                    errors
+                        .extend(refs.iter().filter_map(|schema_ref| {
+                            check_schema_ref(&snapshot, schema_ref).err()
+                        }));
+                    Some(snapshot)
+                }
+                Err(output) => {
+                    errors.push(output.content);
+                    None
+                }
+            }
+        };
+
+        let values = a2ui::defaults(spec);
+        let column_uses = a2ui::referenced_columns(spec);
+        for (name, sql) in spec.all_queries(snapshot.as_ref()) {
+            // Stopped: the turn ends without this answer, so stop querying.
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
+            let column_use = column_uses
+                .iter()
+                .find_map(|(query, column_use)| (*query == name).then(|| column_use.clone()))
+                .unwrap_or_default();
+            match self
+                .check_module_query(spec, &sql, &values, &column_use)
+                .await
+            {
+                Ok(result) => rows.push(result),
+                Err(error) => errors.push(format!("Query `{name}`: {error}")),
+            }
+        }
+        ModuleCheck { errors, rows }
+    }
+
+    async fn check_module_query(
+        &mut self,
+        spec: &UiSpec,
+        sql: &str,
+        values: &a2ui::ParamValues,
+        used: &ColumnUse,
+    ) -> Result<(String, QueryOutput), String> {
+        let bound = a2ui::bind(spec, sql, values)?;
+        let statement = single_statement(&bound).map_err(|output| output.content)?;
+        if classify_sql(&statement) != StatementKind::ReadOnly {
+            return Err("only a read-only SELECT can be shown in a module.".to_string());
+        }
+        // Capped while fetching, like the app caps a module's rows, so the
+        // rows can be shown as they are.
+        let (columns, rows) = self
+            .driver
+            .query_read_only_capped(&statement, self.query_timeout, self.max_rows)
+            .await
+            .map_err(|error| error.to_string())?;
+        let output = QueryOutput::from_columns_and_rows(columns, &rows);
+        let QueryOutput::Table { columns, rows } = &output else {
+            return Ok((bound, output));
+        };
+        check_columns(columns, rows, used)?;
+        Ok((bound, output))
     }
 
     /// Fetches the schema fresh (the agent should see tables created a
@@ -290,6 +452,80 @@ mod tests {
     /// so a driver that never connected is enough.
     fn executor() -> ToolExecutor {
         ToolExecutor::new(SqlDriver::disconnected(), Duration::from_secs(1), 50)
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_module_check_runs_no_queries() {
+        let spec: UiSpec = serde_json::from_value(json!({
+            "v": 1,
+            "queries": {"q": "SELECT 1 AS n"},
+            "layout": [{"type": "metric", "label": "n", "query": "q", "column": "n"}]
+        }))
+        .expect("a valid module");
+        // The driver never connected: had the query run, it would have
+        // failed and been reported.
+        let check = executor().check_module(&spec, &AtomicBool::new(true)).await;
+        assert!(check.errors.is_empty() && check.rows.is_empty());
+    }
+
+    #[test]
+    fn module_columns_must_exist_and_decode() {
+        let columns = vec!["name".to_string(), "price".to_string()];
+        let rows = vec![
+            vec![TableCell::text("a"), TableCell::integer(1)],
+            vec![TableCell::text("b"), TableCell::text(UNSUPPORTED_VALUE)],
+        ];
+        let named = |names: &[&str]| ColumnUse {
+            all: false,
+            columns: names.iter().map(|name| (*name).to_string()).collect(),
+        };
+        assert!(check_columns(&columns, &rows, &named(&["name"])).is_ok());
+        assert!(check_columns(&columns, &rows, &named(&["nope"]))
+            .is_err_and(|error| error.contains("no column `nope`")));
+        // A later row's undecodable cell counts too.
+        assert!(check_columns(&columns, &rows, &named(&["price"]))
+            .is_err_and(|error| error.contains("`price`")));
+        // A table showing every column checks them all.
+        let all = ColumnUse {
+            all: true,
+            columns: Vec::new(),
+        };
+        assert!(check_columns(&columns, &rows, &all).is_err_and(|error| error.contains("`price`")));
+        // Empty results still know their columns.
+        assert!(check_columns(&columns, &[], &named(&["nope"])).is_err());
+    }
+
+    #[test]
+    fn module_schema_refs_are_checked_against_the_schema() {
+        let shop = crate::db::schema::test_support::shop();
+        assert!(check_schema_ref(&shop, &SchemaRef::Table("orders".into())).is_ok());
+        assert!(check_schema_ref(&shop, &SchemaRef::Table("nope".into())).is_err());
+        assert!(check_schema_ref(
+            &shop,
+            &SchemaRef::Column {
+                table: "addresses".into(),
+                column: "customer_id".into()
+            }
+        )
+        .is_ok());
+        assert_eq!(
+            check_schema_ref(
+                &shop,
+                &SchemaRef::Column {
+                    table: "addresses".into(),
+                    column: "zip".into()
+                }
+            ),
+            Err("public.addresses has no column `zip`.".into())
+        );
+        assert!(check_schema_ref(
+            &shop,
+            &SchemaRef::Path {
+                from: "order_items".into(),
+                to: "customers".into()
+            }
+        )
+        .is_ok());
     }
 
     #[test]

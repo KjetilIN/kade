@@ -14,10 +14,13 @@ use crate::components::{
     js, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputMode, InputSection,
     InputSubmission, Nav, OutputCanvas, OutputView, SchemaBrowser,
 };
+use crate::contexts::a2ui::ModuleHost;
 use crate::contexts::toast::use_toast;
 use crate::contexts::{
     OpenSettingsRequest, ProviderKeyStatus, SettingsTarget, SettingsTargetRequest,
 };
+use crate::db::schema::JoinPath;
+use crate::session::a2ui::{use_module_session, ModuleSession};
 use crate::session::agent::{use_agent_session, AgentSession, TurnSettings};
 use crate::session::diagram::{use_diagram_session, DiagramSession};
 use crate::session::query::{use_query_session, ExecutionSettings};
@@ -27,7 +30,7 @@ use crate::state::{
 };
 use effects::{
     show_approval, use_apply_tool_actions, use_connect_project, use_diagram_questions,
-    use_mark_agent_seen, use_show_new_approvals,
+    use_mark_agent_seen, use_run_module_queries, use_show_new_approvals,
 };
 
 /// What an agent turn reads from settings and the project, captured when
@@ -75,12 +78,14 @@ fn send_to_agent(
     projects: Signal<ProjectStateManager>,
     turn: &TurnSettings,
     agent: AgentSession,
+    modules: ModuleSession,
     mut output_view: Signal<OutputView>,
 ) {
     if let Some(parsed) = parse_slash_command(&text) {
         if commands::handle(parsed.command) == CommandOutcome::ClearConversation {
             output_view.set(OutputView::Agent);
             agent.clear();
+            modules.clear();
         }
         return;
     }
@@ -103,6 +108,8 @@ pub fn ProjectPage(id: String) -> Element {
     let mut insert_request = use_signal(|| None::<String>);
     let mut output_view = use_signal(|| OutputView::Query);
     let agent = use_agent_session();
+    let modules = use_module_session();
+    let mut open_request = use_signal(|| None::<String>);
     let diagram = use_diagram_session(&id);
     let provider_keys = use_context::<ProviderKeyStatus>().0;
     let mut settings_target = use_context::<SettingsTargetRequest>().0;
@@ -120,6 +127,48 @@ pub fn ProjectPage(id: String) -> Element {
         output_view,
     );
     use_show_new_approvals(output_view, agent);
+    use_run_module_queries(id.clone(), projects, settings, agent, modules);
+    let schema_id = id.clone();
+    let module_schema = use_memo(move || {
+        projects
+            .read()
+            .get_project(&schema_id)
+            .and_then(|project| project.schema().cloned())
+    });
+    let (run_id, reply_id) = (id.clone(), id.clone());
+    use_context_provider(move || ModuleHost {
+        session: modules,
+        schema: module_schema,
+        profile: diagram.profile,
+        agent_running: agent.running,
+        open_sql: Callback::new(move |sql: String| open_request.set(Some(sql))),
+        run_sql: Callback::new(move |sql: String| {
+            output_view.set(OutputView::Query);
+            let run = ExecutionSettings::from_settings(&settings.read());
+            query_session.submit(&run_id, sql, run);
+        }),
+        reply: Callback::new(move |text: String| {
+            let turn = turn_settings(&settings.read(), &model_lists, &diagram);
+            send_to_agent(
+                text,
+                &reply_id,
+                projects,
+                &turn,
+                agent,
+                modules,
+                output_view,
+            );
+        }),
+        show_tables: Callback::new(move |(tables, caption): (Vec<String>, String)| {
+            diagram.open_view(tables, caption, None, module_schema.peek().as_ref());
+            output_view.set(OutputView::Diagram);
+        }),
+        show_join_path: Callback::new(move |path: JoinPath| {
+            let mut join_path = diagram.join_path;
+            join_path.set(Some(path));
+            output_view.set(OutputView::Diagram);
+        }),
+    });
 
     let mut open_provider_settings = move |provider: KadeAgentProvider| {
         settings_target.set(Some(SettingsTarget::ProviderKey(provider)));
@@ -241,6 +290,7 @@ pub fn ProjectPage(id: String) -> Element {
             }
             InputSection {
                 insert_request,
+                open_request,
                 schema,
                 agent_lock,
                 on_agent_stop: move |()| agent.stop(),
@@ -248,7 +298,15 @@ pub fn ProjectPage(id: String) -> Element {
                 on_submit: move |input: InputSubmission| match input.mode {
                     InputMode::Agent => {
                         let turn = turn_settings(&settings.read(), &model_lists, &diagram);
-                        send_to_agent(input.value, &submit_id, projects, &turn, agent, output_view);
+                        send_to_agent(
+                            input.value,
+                            &submit_id,
+                            projects,
+                            &turn,
+                            agent,
+                            modules,
+                            output_view,
+                        );
                     }
                     InputMode::Sql => {
                         output_view.set(OutputView::Query);
