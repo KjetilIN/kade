@@ -468,6 +468,33 @@ mod tests {
         assert!(check.errors.is_empty() && check.rows.is_empty());
     }
 
+    #[tokio::test]
+    async fn module_checks_reject_unsafe_queries_before_connecting() {
+        for (sql, expected) in [
+            ("DELETE FROM users", "only a read-only"),
+            ("/* comment */ DROP TABLE users", "only a read-only"),
+            ("SELECT 1; DELETE FROM users", "included 2 SQL statements"),
+            ("-- no statement", "didn't include a SQL statement"),
+            ("SELECT {{missing}}", "isn't one of the module's params"),
+        ] {
+            let spec: UiSpec = serde_json::from_value(json!({
+                "v": 1,
+                "queries": {"q": sql},
+                "layout": [{"type": "table", "query": "q"}]
+            }))
+            .expect("module deserializes");
+            let check = executor().check_module(&spec, &AtomicBool::new(false)).await;
+            assert!(check.rows.is_empty(), "{sql}");
+            assert_eq!(check.errors.len(), 1, "{sql}: {:?}", check.errors);
+            assert!(
+                check.errors[0].starts_with("Query `q`: ")
+                    && check.errors[0].contains(expected),
+                "{sql}: {:?}",
+                check.errors
+            );
+        }
+    }
+
     #[test]
     fn module_columns_must_exist_and_decode() {
         let columns = vec!["name".to_string(), "price".to_string()];

@@ -564,6 +564,38 @@ fn column_params_bind_as_identifiers_from_their_options() {
 }
 
 #[test]
+fn binding_rejects_wrong_types_and_escapes_declared_column_names() {
+    let module = spec(json!({
+        "v": 1,
+        "params": {
+            "n": {"kind": "number", "label": "n", "default": 2, "min": 0, "max": 10},
+            "c": {"kind": "choice", "label": "c", "default": "safe", "options": ["safe"]},
+            "col": {"kind": "column", "label": "col", "default": "id", "options": ["id", "a\"; DROP TABLE t; --"]}
+        },
+        "queries": {"q": "SELECT {{col}} FROM t WHERE status = {{c}} LIMIT {{n}}"},
+        "layout": [{"type": "table", "query": "q"}]
+    }));
+    assert!(validate(&module).is_empty());
+    let sql = module.query("q").unwrap();
+    let mut values = defaults(&module);
+    values.insert("n".into(), ParamValue::Choice("0; DROP TABLE t".into()));
+    values.insert("c".into(), ParamValue::Number(1.0));
+    values.insert(
+        "col".into(),
+        ParamValue::Choice("a\"; DROP TABLE t; --".into()),
+    );
+    assert_eq!(
+        bind(&module, sql, &values).unwrap(),
+        "SELECT \"a\"\"; DROP TABLE t; --\" FROM t WHERE status = 'safe' LIMIT 2"
+    );
+
+    for number in [f64::INFINITY, f64::NEG_INFINITY] {
+        values.insert("n".into(), ParamValue::Number(number));
+        assert!(bind(&module, sql, &values).unwrap().ends_with("LIMIT 2"));
+    }
+}
+
+#[test]
 fn compare_needs_a_param_and_trends_need_both_fields() {
     let errors = errors_of(json!({
         "v": 1,
