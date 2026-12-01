@@ -483,12 +483,13 @@ mod tests {
                 "layout": [{"type": "table", "query": "q"}]
             }))
             .expect("module deserializes");
-            let check = executor().check_module(&spec, &AtomicBool::new(false)).await;
+            let check = executor()
+                .check_module(&spec, &AtomicBool::new(false))
+                .await;
             assert!(check.rows.is_empty(), "{sql}");
             assert_eq!(check.errors.len(), 1, "{sql}: {:?}", check.errors);
             assert!(
-                check.errors[0].starts_with("Query `q`: ")
-                    && check.errors[0].contains(expected),
+                check.errors[0].starts_with("Query `q`: ") && check.errors[0].contains(expected),
                 "{sql}: {:?}",
                 check.errors
             );
