@@ -80,6 +80,7 @@ pulldown-cmark = { version = "0.13.4", default-features = false }
 robius-authentication = "0.3.1"
 
 [dev-dependencies]
+serde-saphyr = "3"
 # WebDriver client for the Rust e2e suite (tests/e2e_*.rs) — speaks directly
 # to the embedded WebDriver server installed by wdio-dioxus-embedded-driver.
 # native-tls is required just to obtain a ClientBuilder (fantoccini only
