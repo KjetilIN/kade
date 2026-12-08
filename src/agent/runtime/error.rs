@@ -91,6 +91,7 @@ mod status {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProviderFailure {
     InvalidKey,
+    QuotaExhausted,
     RateLimited,
     Overloaded,
     Network,
@@ -121,12 +122,32 @@ fn classify_provider_failure(
     }
 }
 
+fn is_opencode_quota(report: &rig::ErrorReport) -> bool {
+    const QUOTA_CODE: &str = "GoUsageLimitError";
+
+    report.http_status == Some(402)
+        || (report.http_status == Some(429)
+            && (report.code.as_deref() == Some(QUOTA_CODE)
+                || report.provider_response.as_ref().is_some_and(|response| {
+                    serde_json::from_str::<serde_json::Value>(&response.body).is_ok_and(|body| {
+                        [&body, &body["error"]].iter().any(|envelope| {
+                            ["type", "code"].iter().any(|field| {
+                                envelope.get(*field).and_then(serde_json::Value::as_str)
+                                    == Some(QUOTA_CODE)
+                            })
+                        })
+                    })
+                })))
+}
+
 fn provider_notice(provider: KadeAgentProvider, error: &rig::ProviderError) -> AgentNotice {
     let name = provider.display_name();
-    let failure = if matches!(error, rig::ProviderError::InvalidAuthentication(_)) {
+    let report = error.report();
+    let failure = if provider == KadeAgentProvider::OpenCodeGo && is_opencode_quota(&report) {
+        ProviderFailure::QuotaExhausted
+    } else if matches!(error, rig::ProviderError::InvalidAuthentication(_)) {
         ProviderFailure::InvalidKey
     } else {
-        let report = error.report();
         classify_provider_failure(report.kind, report.http_status, report.code.as_deref())
     };
     match failure {
@@ -134,6 +155,9 @@ fn provider_notice(provider: KadeAgentProvider, error: &rig::ProviderError) -> A
             "{name} rejected the request — the saved key looks invalid. Check it in Settings."
         ))
         .with_action(NoticeAction::OpenProviderSettings(provider)),
+        ProviderFailure::QuotaExhausted => AgentNotice::alert(
+            "OpenCode Go usage limit reached. Check your allowance in OpenCode Console.",
+        ),
         ProviderFailure::RateLimited => AgentNotice::alert(format!(
             "Hit {name}'s rate limit — wait a moment and try again."
         )),
@@ -275,6 +299,58 @@ mod tests {
             ProviderFailure::Network
         );
         assert_eq!(classify(response, Some(400), None), ProviderFailure::Other);
+    }
+
+    #[test]
+    fn opencode_quota_is_distinct_from_other_provider_failures() {
+        use rig::http_client::{Error, HeaderMap, StatusCode};
+
+        let notice = |provider, status, body: &str| {
+            let error = rig::ProviderError::from(Error::InvalidStatusCodeWithDetails {
+                status,
+                body: body.into(),
+                headers: HeaderMap::new(),
+            });
+            AgentError::Provider(provider, Box::new(error)).notice()
+        };
+        let go = KadeAgentProvider::OpenCodeGo;
+        for (status, body) in [
+            (StatusCode::PAYMENT_REQUIRED, "{}"),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"type":"GoUsageLimitError"}"#,
+            ),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"error":{"type":"GoUsageLimitError"}}"#,
+            ),
+        ] {
+            assert!(notice(go, status, body)
+                .message
+                .contains("Check your allowance"));
+        }
+        assert!(notice(go, StatusCode::TOO_MANY_REQUESTS, "{}")
+            .message
+            .contains("rate limit"));
+        assert!(notice(
+            KadeAgentProvider::OpenAi,
+            StatusCode::TOO_MANY_REQUESTS,
+            r#"{"type":"GoUsageLimitError"}"#
+        )
+        .message
+        .contains("rate limit"));
+        assert_eq!(
+            notice(go, StatusCode::UNAUTHORIZED, "{}").action,
+            Some(NoticeAction::OpenProviderSettings(go))
+        );
+        let transport = rig::ProviderError::Relayed(Box::new(rig::ErrorReport::new(
+            rig::ErrorKind::Http,
+            "connection reset",
+        )));
+        assert!(AgentError::Provider(go, Box::new(transport))
+            .notice()
+            .message
+            .contains("Couldn't reach"));
     }
 
     #[test]
