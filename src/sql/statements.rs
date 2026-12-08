@@ -1,5 +1,5 @@
 use crate::sql::ast::Statement;
-use crate::sql::classify::affected_tables;
+use crate::sql::classify::{affected_tables, classify_sql, StatementKind};
 use crate::sql::lexer::{self, Keyword, Punctuation, Span, Token, TokenKind};
 use crate::sql::parser;
 
@@ -18,6 +18,36 @@ pub fn split_statements(input: &str) -> Vec<String> {
         .into_iter()
         .map(|span| input[span.start..span.end].to_string())
         .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SingleStatementError {
+    Empty,
+    Multiple(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadOnlyStatementError {
+    Count(SingleStatementError),
+    NotReadOnly,
+}
+
+pub fn single_statement(input: &str) -> Result<String, SingleStatementError> {
+    let mut statements = split_statements(input);
+    match statements.len() {
+        0 => Err(SingleStatementError::Empty),
+        1 => Ok(statements.remove(0)),
+        count => Err(SingleStatementError::Multiple(count)),
+    }
+}
+
+pub fn read_only_statement(input: &str) -> Result<String, ReadOnlyStatementError> {
+    let statement = single_statement(input).map_err(ReadOnlyStatementError::Count)?;
+    if classify_sql(&statement) == StatementKind::ReadOnly {
+        Ok(statement)
+    } else {
+        Err(ReadOnlyStatementError::NotReadOnly)
+    }
 }
 
 /// Where each statement of `input` is, as [`split_statements`] splits it:
@@ -115,6 +145,26 @@ fn scan_for_no_where(stmt: &str, tokens: &[Token]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_one_statement_and_preserves_its_source() {
+        assert_eq!(
+            single_statement("-- only a comment"),
+            Err(SingleStatementError::Empty)
+        );
+        assert_eq!(
+            single_statement("SELECT 1; SELECT 2"),
+            Err(SingleStatementError::Multiple(2))
+        );
+        assert_eq!(
+            read_only_statement(" SELECT ';' ;"),
+            Ok("SELECT ';'".to_string())
+        );
+        assert_eq!(
+            read_only_statement("DELETE FROM t"),
+            Err(ReadOnlyStatementError::NotReadOnly)
+        );
+    }
 
     #[test]
     fn splits_two_statements_on_a_semicolon() {

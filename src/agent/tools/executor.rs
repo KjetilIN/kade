@@ -20,8 +20,7 @@ use crate::db::driver::SqlDriver;
 use crate::db::profile;
 use crate::db::result::{QueryOutput, TableCell, UNSUPPORTED_VALUE};
 use crate::db::schema::{join_paths, SchemaSnapshot};
-use crate::sql::classify::{classify_sql, StatementKind};
-use crate::sql::statements::split_statements;
+use crate::sql::statements::{self, ReadOnlyStatementError, SingleStatementError};
 use crate::state::diagram::DomainGroup;
 use crate::state::notes::{agent_context, Note};
 use crate::state::now_secs;
@@ -65,18 +64,14 @@ fn missing(field: &str) -> ToolOutput {
     ToolOutput::error(format!("This call is missing its `{field}` argument."))
 }
 
-/// The one statement in `sql`, or the error explaining there wasn't exactly
-/// one.
-fn single_statement(sql: &str) -> Result<String, ToolOutput> {
-    let mut statements = split_statements(sql);
-    match statements.len() {
-        1 => Ok(statements.remove(0)),
-        0 => Err(ToolOutput::error(
-            "This call didn't include a SQL statement.",
-        )),
-        count => Err(ToolOutput::error(format!(
+fn statement_count_error(error: SingleStatementError) -> ToolOutput {
+    match error {
+        SingleStatementError::Empty => {
+            ToolOutput::error("This call didn't include a SQL statement.")
+        }
+        SingleStatementError::Multiple(count) => ToolOutput::error(format!(
             "This call included {count} SQL statements — send one at a time."
-        ))),
+        )),
     }
 }
 
@@ -321,10 +316,12 @@ impl ToolExecutor {
         used: &ColumnUse,
     ) -> Result<(String, QueryOutput), String> {
         let bound = a2ui::bind(spec, sql, values)?;
-        let statement = single_statement(&bound).map_err(|output| output.content)?;
-        if classify_sql(&statement) != StatementKind::ReadOnly {
-            return Err("only a read-only SELECT can be shown in a module.".to_string());
-        }
+        let statement = statements::read_only_statement(&bound).map_err(|error| match error {
+            ReadOnlyStatementError::Count(error) => statement_count_error(error).content,
+            ReadOnlyStatementError::NotReadOnly => {
+                "only a read-only SELECT can be shown in a module.".to_string()
+            }
+        })?;
         // Capped while fetching, like the app caps a module's rows, so the
         // rows can be shown as they are.
         let (columns, rows) = self
@@ -399,7 +396,7 @@ impl ToolExecutor {
     /// Runs one statement as-is through the same path as the query editor.
     /// Only reached after the user approved this exact call.
     async fn execute_statement(&mut self, sql: &str) -> ToolOutput {
-        let statement = match single_statement(sql) {
+        let statement = match statements::single_statement(sql).map_err(statement_count_error) {
             Ok(statement) => statement,
             Err(output) => return output,
         };
@@ -417,15 +414,13 @@ impl ToolExecutor {
     }
 
     async fn select_query(&mut self, sql: &str) -> ToolOutput {
-        let statement = match single_statement(sql) {
+        let statement = match statements::read_only_statement(sql) {
             Ok(statement) => statement,
-            Err(output) => return output,
-        };
-        if classify_sql(&statement) != StatementKind::ReadOnly {
-            return ToolOutput::error(
+            Err(ReadOnlyStatementError::Count(error)) => return statement_count_error(error),
+            Err(ReadOnlyStatementError::NotReadOnly) => return ToolOutput::error(
                 "Only read-only statements are allowed here (SELECT, WITH, EXPLAIN, SHOW, TABLE, VALUES).",
-            );
-        }
+            ),
+        };
 
         match self
             .driver
@@ -538,9 +533,12 @@ mod tests {
 
     #[test]
     fn exactly_one_statement_is_accepted() {
-        assert_eq!(single_statement("SELECT 1;"), Ok("SELECT 1".to_string()));
-        assert!(single_statement("").is_err());
-        assert!(single_statement("SELECT 1; SELECT 2").is_err());
+        assert_eq!(
+            statements::single_statement("SELECT 1;"),
+            Ok("SELECT 1".to_string())
+        );
+        assert!(statements::single_statement("").is_err());
+        assert!(statements::single_statement("SELECT 1; SELECT 2").is_err());
     }
 
     #[test]
