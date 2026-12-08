@@ -21,6 +21,10 @@ Thanks for contributing to `kade`.
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
+## Issue voting
+
+Add a 👍 reaction to issues you want prioritized. The maintainer uses these reactions to help prioritize the backlog. You can browse [open issues sorted by thumbs-up count](https://github.com/KjetilIN/kade/issues?q=is%3Aissue%20is%3Aopen%20sort%3Areactions-%2B1-desc).
+
 ## Releases
 
 Releases are cut by the maintainer with two manual workflows that only @KjetilIN can run:
