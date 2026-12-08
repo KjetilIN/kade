@@ -64,7 +64,7 @@ wdio-dioxus-embedded-driver = { version = "1", optional = true }
 # Linux Secret Service) for database passwords; default features select the
 # right backend per platform.
 keyring = "4.2.0"
-rig = "0.46.0"
+rig = "0.47.1"
 # rig's reqwest transport, named directly so OpenCode Go requests can carry
 # extra headers (rig's own `client()` doesn't take middleware).
 rig-reqwest = "0.47.1"
@@ -92,7 +92,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 # Exposes rig's scripted MockCompletionModel for the agent-loop unit tests;
 # unified with the [dependencies] rig entry above for the test build.
-rig = { version = "0.46.0", features = ["test-utils"] }
+rig = { version = "0.47.1", features = ["test-utils"] }
 
 [features]
 default = ["desktop"]
