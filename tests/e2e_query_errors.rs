@@ -118,6 +118,8 @@ async fn query_errors_are_classified_and_actionable() {
         dom::exists(&client, Locator::XPath(&copy_xpath)).await,
         "expected a 'Copy error' button on any classified error"
     );
+    let ask_xpath = locator::text_exact("button", "Ask kade to fix this");
+    assert!(!dom::exists_now(&client, Locator::XPath(&ask_xpath)).await);
     dom::find(&client, Locator::XPath(&copy_xpath))
         .await
         .click()

@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::components::js::copy_to_clipboard;
 use crate::components::syntax::syntax_class;
-use crate::components::{Button, ButtonVariant, IconCheck, IconErrorCircle};
+use crate::components::{IconCheck, IconErrorCircle};
 use crate::contexts::toast::use_toast;
 use crate::db::query_error::ClassifiedQueryError;
 use crate::sql::highlight::{apply_error_marker, highlighted_spans};
@@ -82,15 +82,6 @@ pub fn QueryErrorDisplay(error: ClassifiedQueryError, on_rerun: EventHandler<Str
 
             div {
                 class: "flex items-center gap-3 pt-1",
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    button_type: "button".to_string(),
-                    disabled: false,
-                    // Stub for now — wiring this up to an actual agent-driven
-                    // fix is a separate, bigger follow-up issue.
-                    onclick: move |_| {},
-                    "Ask kade to fix this"
-                }
                 button {
                     r#type: "button",
                     class: "text-xs text-fg-faint transition hover:text-fg",
