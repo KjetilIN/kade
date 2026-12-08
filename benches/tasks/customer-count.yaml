@@ -1,0 +1,6 @@
+id: customer-count
+prompt: How many customers are there?
+fixture: docker/docker-compose.yml
+expected_result:
+  sql: SELECT count(*) AS customer_count FROM customers
+tags: [easy, aggregation]
