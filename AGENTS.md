@@ -90,6 +90,8 @@ The videos, GIF previews, posters and screenshots in `docs/showcase/` are **rend
 
 ## More
 
+- Design patterns and refactoring reviews: [design-patterns](.agents/skills/design-patterns/SKILL.md)
+
 - Dioxus API notes and repo conventions: skill `dioxus-patterns`
 - Verify loop: skill `rust-verify`
 - End-to-end UI test conventions: skill `ui-testing`

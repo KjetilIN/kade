@@ -110,7 +110,7 @@ impl QuerySession {
         let Self {
             mut projects,
             mut output,
-            stats,
+            mut stats,
             ..
         } = self;
         output.set(QueryOutput::message("Running query..."));
@@ -122,17 +122,23 @@ impl QuerySession {
                 return;
             };
 
-            let Some(rendered_output) =
-                run_statements(&mut project, &full_submission, &statements, settings, stats).await
+            let Some(outcome) =
+                run_statements(&mut project, &full_submission, &statements, settings).await
             else {
                 output.set(QueryOutput::message("Nothing to run."));
                 return;
             };
 
             projects.with_mut(|manager| manager.update_project(&project_id, project));
-            output.set(rendered_output);
+            stats.set(outcome.stats);
+            output.set(outcome.output);
         });
     }
+}
+
+struct QueryOutcome {
+    output: QueryOutput,
+    stats: Option<QueryStats>,
 }
 
 /// Runs every statement in order, stopping at the first failure. Returns
@@ -141,16 +147,12 @@ impl QuerySession {
 /// keeps its original wording ("Query failed: ...") for both success stats
 /// and error messages; a genuinely multi-statement submission gets the
 /// "Statement N ..." wording instead (#78).
-// Captures a Dioxus `Signal` across an `.await`; Dioxus runs futures on a
-// single-threaded local executor, so `Send` is never actually required here.
-#[allow(clippy::future_not_send)]
 async fn run_statements(
     project: &mut ProjectState,
     full_submission: &str,
     statements: &[String],
     settings: ExecutionSettings,
-    mut stats: Signal<Option<QueryStats>>,
-) -> Option<QueryOutput> {
+) -> Option<QueryOutcome> {
     if statements.is_empty() {
         return None;
     }
@@ -171,23 +173,28 @@ async fn run_statements(
     let elapsed_ms = started.elapsed().as_millis();
 
     if let Some((index, error)) = failure {
-        stats.set(None);
         // `statements` came from splitting `full_submission`, so it has a
         // statement `index`.
         let failed = FailedStatement::in_submission(full_submission, index)?;
         let classified =
             query_error::classify(&error, &failed, project.schema(), project.username());
-        return Some(QueryOutput::Error(classified));
+        return Some(QueryOutcome {
+            output: QueryOutput::Error(classified),
+            stats: None,
+        });
     }
 
-    stats.set(Some(QueryStats {
+    let stats = QueryStats {
         row_count: last_rows.len(),
         elapsed_ms,
         statement_count: statements.len(),
-    }));
+    };
     // Stats reflect every row the last statement actually returned; only
     // the rendered table is capped to the configured row limit (a future
     // real-pagination feature replaces this cap).
     let capped = &last_rows[..last_rows.len().min(settings.row_limit)];
-    Some(QueryOutput::from_rows(capped))
+    Some(QueryOutcome {
+        output: QueryOutput::from_rows(capped),
+        stats: Some(stats),
+    })
 }

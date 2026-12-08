@@ -18,8 +18,7 @@ use crate::db::driver::SqlDriver;
 use crate::db::result::QueryOutput;
 use crate::db::schema::SchemaSnapshot;
 use crate::session::query::ExecutionSettings;
-use crate::sql::classify::{classify_sql, StatementKind};
-use crate::sql::statements::split_statements;
+use crate::sql::statements::{self, ReadOnlyStatementError};
 use crate::state::ProjectStateManager;
 
 /// One bound query's state.
@@ -321,14 +320,12 @@ async fn fetch(
 /// refused anything else; this keeps a module written some other way from
 /// running it.
 fn read_only_statement(sql: &str) -> Result<String, String> {
-    let mut statements = split_statements(sql);
-    match statements.as_slice() {
-        [statement] if classify_sql(statement) == StatementKind::ReadOnly => {
-            Ok(statements.remove(0))
+    statements::read_only_statement(sql).map_err(|error| match error {
+        ReadOnlyStatementError::NotReadOnly => {
+            "Only read-only queries run in a module.".to_string()
         }
-        [_] => Err("Only read-only queries run in a module.".to_string()),
-        _ => Err("A module query must be one statement.".to_string()),
-    }
+        ReadOnlyStatementError::Count(_) => "A module query must be one statement.".to_string(),
+    })
 }
 
 #[cfg(test)]
