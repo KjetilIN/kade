@@ -5,7 +5,7 @@
 
 use rig::driver::DynModel;
 use rig::http_client::{
-    DynHttpClient, Exchange, HeaderMap, HeaderValue, HttpClientExt, HttpMiddleware, Request,
+    Bytes, DynHttpClient, Exchange, HeaderMap, HeaderValue, HttpClientExt, HttpMiddleware, Request,
 };
 use rig::operation::Completion;
 use rig::providers::anthropic::{self, AnthropicConfig};
@@ -151,10 +151,10 @@ async fn get_json(
         request = request.header("authorization", format!("Bearer {key}"));
     }
     let request = request
-        .body(Vec::<u8>::new())
+        .body(Bytes::new())
         .map_err(|error| FetchError::Http(error.to_string()))?;
     let response = http
-        .send::<_, Vec<u8>>(request)
+        .send(request)
         .await
         .map_err(|error| FetchError::Http(error.to_string()))?;
     let status = response.status();
