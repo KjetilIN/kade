@@ -15,7 +15,7 @@ use super::output::{ToolOutput, UiAction};
 use super::schema_tools::{find_join_path, schema_listing, table_columns};
 use super::tool_types::ToolType;
 use crate::agent::a2ui::{self, ColumnUse, SchemaRef, UiSpec};
-use crate::agent::touched::touched_by;
+use crate::agent::tools::touched::touched_by;
 use crate::db::driver::SqlDriver;
 use crate::db::profile;
 use crate::db::result::{QueryOutput, TableCell, UNSUPPORTED_VALUE};

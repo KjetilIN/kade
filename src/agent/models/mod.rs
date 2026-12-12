@@ -10,29 +10,12 @@ pub mod cache;
 mod fetch;
 mod selection;
 
-pub use fetch::{fetch_models, FetchError};
+pub use fetch::fetch_models;
 pub use selection::ModelSelection;
 
 use crate::agent::provider::catalog::{curated_models, CatalogModel};
+pub use crate::agent::provider::{FetchError, FetchedModel};
 use crate::agent::provider::{KadeAgentProvider, ModelWire};
-
-/// One model a provider says it serves. `wire` is `None` when the listing
-/// doesn't say how to call it; the catalog or the provider's default fills
-/// that in.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct FetchedModel {
-    pub id: String,
-    pub wire: Option<ModelWire>,
-}
-
-impl FetchedModel {
-    pub fn new(id: impl Into<String>, wire: Option<ModelWire>) -> Self {
-        Self {
-            id: id.into(),
-            wire,
-        }
-    }
-}
 
 /// A model the picker can offer.
 #[derive(Debug, Clone, PartialEq, Eq)]

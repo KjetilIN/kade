@@ -3,6 +3,7 @@
 mod anthropic;
 pub mod catalog;
 mod keys;
+mod listing;
 pub mod openai;
 pub mod opencode;
 
@@ -10,9 +11,9 @@ use rig::driver::DynModel;
 use rig::http_client::DynHttpClient;
 use rig::operation::Completion;
 
-use crate::agent::models::{FetchError, FetchedModel};
 pub use catalog::ModelWire;
 pub use keys::{validate_api_key, ApiKeySource, ProviderKeySources};
+pub use listing::{FetchError, FetchedModel};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KadeAgentProvider {

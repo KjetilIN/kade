@@ -7,9 +7,8 @@ pub mod commands;
 pub mod models;
 pub mod provider;
 mod runtime;
-pub mod selection;
+pub mod selection_context;
 pub mod tools;
-pub mod touched;
 pub mod transcript;
 
 pub use models::ModelSelection;
