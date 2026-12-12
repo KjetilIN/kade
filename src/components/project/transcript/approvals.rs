@@ -9,7 +9,7 @@ use crate::agent::message::ToolCallId;
 use crate::agent::transcript::ToolStatus;
 use crate::components::project::transcript::code_block::CodeBlock;
 use crate::components::{Button, ButtonVariant};
-use crate::contexts::a2ui::ModuleHost;
+use crate::session::a2ui::ModuleHost;
 use crate::sql::classify::{affected_tables, classify_sql, StatementKind};
 use crate::state::{HotkeyBindings, HotkeyCommand};
 

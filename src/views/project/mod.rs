@@ -14,12 +14,12 @@ use crate::components::{
     js, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputMode, InputSection,
     InputSubmission, Nav, OutputCanvas, OutputView, SchemaBrowser,
 };
-use crate::contexts::a2ui::ModuleHost;
 use crate::contexts::toast::use_toast;
 use crate::contexts::{
     OpenSettingsRequest, ProviderKeyStatus, SettingsTarget, SettingsTargetRequest,
 };
 use crate::db::schema::JoinPath;
+use crate::session::a2ui::ModuleHost;
 use crate::session::a2ui::{use_module_session, ModuleSession};
 use crate::session::agent::{use_agent_session, AgentSession, TurnSettings};
 use crate::session::diagram::{use_diagram_session, DiagramSession};

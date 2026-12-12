@@ -5,8 +5,8 @@ use dioxus::prelude::*;
 
 use crate::agent::a2ui::join_view;
 use crate::components::IconDiagram;
-use crate::contexts::a2ui::ModuleHost;
 use crate::db::schema::display_table_name;
+use crate::session::a2ui::ModuleHost;
 
 #[component]
 pub fn JoinPathView(from: String, to: String) -> Element {

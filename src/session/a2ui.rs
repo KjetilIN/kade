@@ -15,8 +15,9 @@ use dioxus::prelude::*;
 use crate::agent::a2ui::{self, ParamValue, ParamValues, UiSpec};
 use crate::agent::message::ToolCallId;
 use crate::db::driver::SqlDriver;
+use crate::db::profile::Profile;
 use crate::db::result::QueryOutput;
-use crate::db::schema::SchemaSnapshot;
+use crate::db::schema::{JoinPath, SchemaSnapshot};
 use crate::session::query::ExecutionSettings;
 use crate::sql::statements::{self, ReadOnlyStatementError};
 use crate::state::ProjectStateManager;
@@ -326,6 +327,32 @@ fn read_only_statement(sql: &str) -> Result<String, String> {
         }
         ReadOnlyStatementError::Count(_) => "A module query must be one statement.".to_string(),
     })
+}
+
+/// What the chat's `a2ui` modules need from the project page, provided
+/// as a context so it doesn't have to be threaded through the transcript's
+/// Markdown components.
+#[derive(Clone, Copy)]
+pub struct ModuleHost {
+    /// Control values and query results.
+    pub session: ModuleSession,
+    /// The project's schema, for `schema_table` and `join_path`.
+    pub schema: Memo<Option<SchemaSnapshot>>,
+    /// The latest data-quality profile, for `health`.
+    pub profile: Signal<Option<Profile>>,
+    /// Whether the agent is working: quick replies wait until it's done.
+    pub agent_running: Signal<bool>,
+    /// Puts SQL in the composer, in SQL mode.
+    pub open_sql: Callback<String>,
+    /// Runs SQL in the Query tab, as if typed into the composer.
+    pub run_sql: Callback<String>,
+    /// Sends text to the agent as the user's next message.
+    pub reply: Callback<String>,
+    /// Opens these tables (`schema.table` keys) on the diagram, with a
+    /// caption.
+    pub show_tables: Callback<(Vec<String>, String)>,
+    /// Lights up a join path on the diagram and shows it.
+    pub show_join_path: Callback<JoinPath>,
 }
 
 #[cfg(test)]

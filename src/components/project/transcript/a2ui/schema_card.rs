@@ -4,8 +4,8 @@
 use dioxus::prelude::*;
 
 use crate::components::IconDiagram;
-use crate::contexts::a2ui::ModuleHost;
 use crate::db::schema::{resolve_tables, table_key, TableInfo};
+use crate::session::a2ui::ModuleHost;
 
 #[component]
 pub fn SchemaCard(table: String) -> Element {

@@ -2,7 +2,6 @@
 //! read: the vault lock, the Settings window, provider key status, and
 //! the triggers hotkeys use to reach components below the root.
 
-pub mod a2ui;
 pub mod toast;
 mod trigger;
 

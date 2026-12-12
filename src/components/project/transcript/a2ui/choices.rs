@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 
 use crate::agent::a2ui::Choices;
 use crate::components::{Button, ButtonVariant};
-use crate::contexts::a2ui::ModuleHost;
+use crate::session::a2ui::ModuleHost;
 
 const CHIP_CLASS: &str = "a2ui-choice rounded-full border px-2.5 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-40";
 
