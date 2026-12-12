@@ -9,6 +9,7 @@
 pub mod cache;
 mod fetch;
 mod selection;
+mod settings;
 
 pub use fetch::fetch_models;
 pub use selection::ModelSelection;
