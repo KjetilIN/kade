@@ -1,0 +1,522 @@
+{
+  "name": "kade",
+  "exclude": [
+    "tests/**",
+    "benches/**",
+    "docs/**",
+    "docker/**",
+    "scripts/**",
+    "assets/**",
+    "brag-output*/**",
+    "build.rs",
+    "**/tests.rs",
+    "**/test_support.rs"
+  ],
+  "open": [
+    "world"
+  ],
+  "editorUrl": "",
+  "root": {
+    "id": "world",
+    "kind": "world",
+    "name": "kade",
+    "children": [
+      {
+        "id": "you",
+        "kind": "actor",
+        "name": "You",
+        "summary": "Asks questions and writes SQL"
+      },
+      {
+        "id": "kade",
+        "kind": "system",
+        "name": "kade",
+        "summary": "Desktop SQL client with a database agent",
+        "children": [
+          {
+            "id": "shell",
+            "kind": "container",
+            "name": "App shell",
+            "summary": "Window, routes, pages and app-wide requests",
+            "children": [
+              {
+                "id": "shell-app",
+                "name": "Window and routes",
+                "summary": "Launch, routes, menu, hotkeys, Settings window",
+                "paths": [
+                  "src/main.rs",
+                  "src/app/**"
+                ]
+              },
+              {
+                "id": "shell-pages",
+                "name": "Pages",
+                "summary": "Home and the project page wiring",
+                "paths": [
+                  "src/views/**"
+                ]
+              },
+              {
+                "id": "shell-contexts",
+                "name": "App contexts",
+                "summary": "Toasts, vault lock, one-shot requests",
+                "paths": [
+                  "src/contexts/**"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "ui",
+            "kind": "container",
+            "name": "Interface",
+            "summary": "Everything drawn on screen",
+            "children": [
+              {
+                "id": "ui-composer",
+                "name": "Composer",
+                "summary": "Prompt box, SQL editor, model picker",
+                "paths": [
+                  "src/components/project/composer/**"
+                ]
+              },
+              {
+                "id": "ui-modules",
+                "name": "Answer modules",
+                "summary": "Charts, tables and cards inside answers",
+                "paths": [
+                  "src/components/project/transcript/a2ui/**"
+                ]
+              },
+              {
+                "id": "ui-transcript",
+                "name": "Transcript",
+                "summary": "Chat messages, tool steps, approvals",
+                "paths": [
+                  "src/components/project/transcript/**"
+                ]
+              },
+              {
+                "id": "ui-diagram",
+                "name": "Schema diagram",
+                "summary": "Table cards, relations, groups, notes",
+                "paths": [
+                  "src/components/project/diagram/**"
+                ]
+              },
+              {
+                "id": "ui-browser",
+                "name": "Schema browser",
+                "summary": "Tree of schemas, tables and columns",
+                "paths": [
+                  "src/components/project/schema_browser/**"
+                ]
+              },
+              {
+                "id": "ui-results",
+                "name": "Results",
+                "summary": "Result grid, tabs, export, query errors",
+                "paths": [
+                  "src/components/project/output/**",
+                  "src/components/project/error_display.rs",
+                  "src/components/project/confirm_unsafe_query.rs",
+                  "src/components/project/mod.rs"
+                ]
+              },
+              {
+                "id": "ui-settings",
+                "name": "Settings",
+                "summary": "Appearance, editor, keymap, provider keys",
+                "paths": [
+                  "src/components/dialog/settings/**"
+                ]
+              },
+              {
+                "id": "ui-dialogs",
+                "name": "Project dialogs",
+                "summary": "Create, open, rename, delete a project",
+                "paths": [
+                  "src/components/dialog/**"
+                ]
+              },
+              {
+                "id": "ui-start",
+                "name": "Start screens",
+                "summary": "Unlock screen, home page, top bar",
+                "paths": [
+                  "src/components/unlock.rs",
+                  "src/components/home/**",
+                  "src/components/nav.rs"
+                ]
+              },
+              {
+                "id": "ui-kit",
+                "quiet": true,
+                "name": "UI kit",
+                "summary": "Buttons, fields, icons, toasts, JS bridge",
+                "paths": [
+                  "src/components/**"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "session",
+            "kind": "container",
+            "name": "Controllers",
+            "summary": "Run agent turns, queries and the diagram",
+            "children": [
+              {
+                "id": "session-agent",
+                "name": "Agent turns",
+                "summary": "Starts, streams and stops agent turns",
+                "paths": [
+                  "src/session/agent.rs",
+                  "src/session/model_lists.rs"
+                ]
+              },
+              {
+                "id": "session-modules",
+                "name": "Module queries",
+                "summary": "Runs and caches answer-module queries",
+                "paths": [
+                  "src/session/a2ui.rs"
+                ]
+              },
+              {
+                "id": "session-work",
+                "name": "Queries and diagram",
+                "summary": "SQL runs, diagram layout and profiling",
+                "paths": [
+                  "src/session/**"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "agent",
+            "kind": "container",
+            "name": "Agent",
+            "summary": "The database agent: loop, tools, providers",
+            "children": [
+              {
+                "id": "agent-loop",
+                "name": "Agent loop",
+                "summary": "Prompts, turn loop, history, errors",
+                "paths": [
+                  "src/agent/runtime/**",
+                  "src/agent/mod.rs"
+                ]
+              },
+              {
+                "id": "agent-tools",
+                "name": "Tools",
+                "summary": "What the agent can do, with permissions",
+                "paths": [
+                  "src/agent/tools/**"
+                ]
+              },
+              {
+                "id": "agent-providers",
+                "name": "Providers",
+                "summary": "Anthropic, OpenAI, OpenCode Go and their keys",
+                "paths": [
+                  "src/agent/provider/**"
+                ]
+              },
+              {
+                "id": "agent-models",
+                "name": "Model lists",
+                "summary": "Fetch, cache and pick models",
+                "paths": [
+                  "src/agent/models/**"
+                ]
+              },
+              {
+                "id": "agent-modules",
+                "name": "Answer modules",
+                "summary": "Parses and checks UI blocks in replies",
+                "paths": [
+                  "src/agent/a2ui/**"
+                ]
+              },
+              {
+                "id": "agent-transcript",
+                "name": "Transcript model",
+                "summary": "Turns events into chat blocks",
+                "paths": [
+                  "src/agent/transcript/**",
+                  "src/markdown.rs"
+                ]
+              },
+              {
+                "id": "agent-input",
+                "name": "User input",
+                "summary": "Slash commands and diagram selection",
+                "paths": [
+                  "src/agent/**"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "db",
+            "kind": "container",
+            "name": "Database access",
+            "summary": "Connects, runs SQL, reads the schema",
+            "children": [
+              {
+                "id": "db-conn",
+                "name": "Connection",
+                "summary": "Connects and runs statements safely",
+                "paths": [
+                  "src/db/connection.rs",
+                  "src/db/driver.rs",
+                  "src/db/error.rs",
+                  "src/db/mod.rs"
+                ]
+              },
+              {
+                "id": "db-schema",
+                "name": "Schema",
+                "summary": "Schema snapshot, lookups, join paths",
+                "paths": [
+                  "src/db/schema/**"
+                ]
+              },
+              {
+                "id": "db-result",
+                "name": "Results",
+                "summary": "Rows, sorting, copy and export",
+                "paths": [
+                  "src/db/result/**"
+                ]
+              },
+              {
+                "id": "db-errors",
+                "name": "Query errors",
+                "summary": "Explains failures and suggests fixes",
+                "paths": [
+                  "src/db/query_error/**"
+                ]
+              },
+              {
+                "id": "db-profile",
+                "name": "Data profile",
+                "summary": "Measures cardinality and data health",
+                "paths": [
+                  "src/db/profile/**"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "sql",
+            "kind": "container",
+            "name": "SQL language",
+            "summary": "Understands SQL text",
+            "children": [
+              {
+                "id": "sql-parse",
+                "name": "Parsing",
+                "summary": "Lexer, parser, statement splitting",
+                "paths": [
+                  "src/sql/lexer/**",
+                  "src/sql/parser.rs",
+                  "src/sql/ast.rs",
+                  "src/sql/span.rs",
+                  "src/sql/statements.rs",
+                  "src/sql/ident.rs",
+                  "src/sql/mod.rs"
+                ]
+              },
+              {
+                "id": "sql-safety",
+                "name": "Safety check",
+                "summary": "Tells reads from writes",
+                "paths": [
+                  "src/sql/classify.rs",
+                  "src/sql/tables.rs"
+                ]
+              },
+              {
+                "id": "sql-editor",
+                "name": "Editor help",
+                "summary": "Highlighting, autocomplete, typo matching",
+                "paths": [
+                  "src/sql/**"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "state",
+            "kind": "container",
+            "name": "Local state",
+            "summary": "What kade remembers on this machine",
+            "children": [
+              {
+                "id": "state-projects",
+                "name": "Projects",
+                "summary": "Saved connections and file storage",
+                "paths": [
+                  "src/state/project.rs",
+                  "src/state/storage.rs",
+                  "src/state/mod.rs"
+                ]
+              },
+              {
+                "id": "state-settings",
+                "name": "Settings",
+                "summary": "Preferences, keymap and colour themes",
+                "paths": [
+                  "src/state/settings/**",
+                  "src/state/keymap.rs",
+                  "src/theme/**"
+                ]
+              },
+              {
+                "id": "state-diagram",
+                "name": "Diagram memory",
+                "summary": "Layout, groups, notes, cached profile",
+                "paths": [
+                  "src/state/**"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "vault",
+            "kind": "container",
+            "name": "Vault",
+            "summary": "Passwords and API keys, unlocked once",
+            "children": [
+              {
+                "id": "vault-store",
+                "name": "Credential store",
+                "summary": "One keychain entry holding every secret",
+                "paths": [
+                  "src/secrets/**"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "outside",
+        "kind": "outside",
+        "name": "Outside kade",
+        "summary": "Your database, AI providers, the OS",
+        "children": [
+          {
+            "id": "ext-postgres",
+            "kind": "external",
+            "name": "Your Postgres",
+            "summary": "The database you connect to",
+            "detect": {
+              "packages": [
+                "sqlx"
+              ],
+              "label": "SQL"
+            }
+          },
+          {
+            "id": "ext-ai",
+            "kind": "external",
+            "name": "AI providers",
+            "summary": "Anthropic, OpenAI, OpenCode Go",
+            "detect": {
+              "packages": [
+                "rig",
+                "rig_reqwest"
+              ],
+              "hosts": "opencode\\.ai|models\\.dev|api\\.anthropic\\.com|api\\.openai\\.com",
+              "label": "HTTPS"
+            }
+          },
+          {
+            "id": "ext-keychain",
+            "kind": "external",
+            "name": "OS keychain",
+            "summary": "Keychain and Touch ID or Hello",
+            "detect": {
+              "packages": [
+                "keyring",
+                "robius_authentication"
+              ],
+              "label": "keychain"
+            }
+          },
+          {
+            "id": "ext-files",
+            "kind": "external",
+            "name": "~/.kade files",
+            "summary": "JSON files in your home folder",
+            "detect": {
+              "text": "dirs::home_dir",
+              "label": "files"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "links": [
+    {
+      "from": "you",
+      "to": "ui",
+      "label": "uses"
+    }
+  ],
+  "labels": [
+    {
+      "from": "src/**",
+      "to": "src/sql/**",
+      "label": "parses"
+    },
+    {
+      "from": "src/**",
+      "to": "src/secrets/**",
+      "label": "secrets"
+    }
+  ],
+  "notes": {
+    "src/agent/tools/tool_types.rs": "Every tool's name, description and arguments.",
+    "src/app/menu.rs": "Native menu bar and what its items do.",
+    "src/components/dialog/create_new_project/connection.rs": "Tests a connection and saves the new project.",
+    "src/components/dialog/create_new_project/status.rs": "Connection test status line.",
+    "src/components/dialog/dialog_host.rs": "Shows whichever dialog is open.",
+    "src/components/dialog/mod.rs": "Dialog exports.",
+    "src/components/dialog/open_project.rs": "List of saved projects to open.",
+    "src/components/dialog/rename_project.rs": "Rename a project.",
+    "src/components/dialog/settings/agent.rs": "Agent settings: tool steps, write approval.",
+    "src/components/dialog/settings/appearance.rs": "Theme and accent colour settings.",
+    "src/components/dialog/settings/editor.rs": "Editor font and tab width settings.",
+    "src/components/dialog/settings/general.rs": "Font size, timeout and row limit settings.",
+    "src/components/dialog/settings/keymap.rs": "Rebind keyboard shortcuts.",
+    "src/components/dialog/settings/tree.rs": "The settings pages and their search words.",
+    "src/components/dialog/shell.rs": "Dialog frame with title and close.",
+    "src/components/dialog/state.rs": "Which dialog is open.",
+    "src/components/home/hero.rs": "Logo and tagline on Home.",
+    "src/components/home/mod.rs": "Home page exports.",
+    "src/components/home/project_options.rs": "New project and open project buttons.",
+    "src/components/mod.rs": "Component exports.",
+    "src/components/nav.rs": "Project top bar: name, status, rename, delete.",
+    "src/components/project/composer/model_picker.rs": "Searchable list of models per provider.",
+    "src/components/project/error_display.rs": "Query error with headline and suggestion.",
+    "src/components/project/mod.rs": "Project page component exports.",
+    "src/components/toast/mod.rs": "Toast exports.",
+    "src/components/toast/shell.rs": "One toast card.",
+    "src/components/toast/toast_host.rs": "Stack of toasts on screen.",
+    "src/components/ui/button.rs": "Button with primary, ghost and danger looks.",
+    "src/components/ui/mod.rs": "UI kit exports.",
+    "src/sql/ast.rs": "Parsed statement shapes.",
+    "src/sql/ident.rs": "Quoting and comparing SQL identifiers.",
+    "src/sql/parser.rs": "Parses the SQL kade understands.",
+    "src/sql/statements.rs": "Splits a script and guards read-only runs.",
+    "src/state/keymap.rs": "Shortcut commands and their key bindings.",
+    "src/state/storage.rs": "Reads and writes JSON files under ~/.kade.",
+    "src/views/home.rs": "The Home page."
+  }
+}
