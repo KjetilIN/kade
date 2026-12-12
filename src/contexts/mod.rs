@@ -72,6 +72,16 @@ pub struct RefreshSchemaRequest(pub Trigger);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ModelPickerRequest(pub Trigger);
 
+/// Moving between pages. The app shell owns the routes and provides this,
+/// so dialogs and pages can navigate without importing `app`.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Navigation {
+    /// Opens the project with this id.
+    pub open_project: Callback<String>,
+    /// Goes to the Home page.
+    pub go_home: Callback<()>,
+}
+
 /// Whether each project's schema browser is open, by project id. Kept at
 /// the root so it survives leaving and reopening a project.
 #[derive(Clone, Copy)]

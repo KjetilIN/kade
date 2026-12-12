@@ -17,9 +17,9 @@ use crate::components::{
 };
 use crate::contexts::toast::{ToastQueue, ToastState};
 use crate::contexts::{
-    use_on_trigger, LockState, ModelPickerRequest, OpenSettingsRequest, ProviderKeyStatus,
-    RefreshSchemaRequest, SchemaBrowserOpen, SettingsShowGeneration, SettingsTargetRequest,
-    SettingsWindowHandle, Trigger, VaultLock,
+    use_on_trigger, LockState, ModelPickerRequest, Navigation, OpenSettingsRequest,
+    ProviderKeyStatus, RefreshSchemaRequest, SchemaBrowserOpen, SettingsShowGeneration,
+    SettingsTargetRequest, SettingsWindowHandle, Trigger, VaultLock,
 };
 use crate::session::use_model_lists_provider;
 use crate::state::{ProjectStateManager, SettingsState};
@@ -126,6 +126,18 @@ pub fn App() -> Element {
 #[component]
 fn AppLayout() -> Element {
     let dialog = use_dialog();
+    // Pages and dialogs navigate through this; only `app` names the routes.
+    let navigator = use_navigator();
+    let open_project = use_callback(move |id: String| {
+        navigator.push(Route::ProjectPage { id });
+    });
+    let go_home = use_callback(move |()| {
+        navigator.push(Route::Home {});
+    });
+    use_context_provider(|| Navigation {
+        open_project,
+        go_home,
+    });
     let settings = use_context::<Signal<SettingsState>>();
     let window_handle = use_context::<SettingsWindowHandle>();
     let settings_window = SettingsWindowContexts::from_context();
