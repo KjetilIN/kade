@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 
-use crate::app::Route;
 use crate::components::dialog::{use_dialog, Dialog, DialogKind, RenameTarget};
 use crate::components::IconPencil;
+use crate::contexts::Navigation;
 use crate::state::ProjectStateManager;
 
 #[component]
@@ -10,7 +10,7 @@ pub fn OpenProjectDialog() -> Element {
     let mut dialog = use_dialog();
     let projects = use_context::<Signal<ProjectStateManager>>();
     let mut rename_target = use_context::<RenameTarget>();
-    let navigator = use_navigator();
+    let navigation = use_context::<Navigation>();
     let mut saved_projects: Vec<(String, String)> = projects
         .read()
         .list_projects()
@@ -36,7 +36,7 @@ pub fn OpenProjectDialog() -> Element {
                                 let project_id = project_id.clone();
                                 move |_| {
                                     dialog.0.set(DialogKind::None);
-                                    navigator.push(Route::ProjectPage { id: project_id.clone() });
+                                    navigation.open_project.call(project_id.clone());
                                 }
                             },
                             span { class: "text-sm font-medium text-fg", "{project_name}" }

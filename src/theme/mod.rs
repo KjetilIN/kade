@@ -1,8 +1,6 @@
 //! The color themes, and the inline styles that apply the user's
 //! appearance settings.
 
-use std::path::PathBuf;
-
 use crate::state::{SettingsState, ThemeMode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,13 +48,6 @@ pub struct SyntaxTokens {
     pub comment: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FontTokens {
-    pub display: String,
-    pub sans: String,
-    pub mono: String,
-}
-
 /// The accent fill color itself isn't part of a theme — it already varies
 /// independently per `AccentColor` preset (General/Appearance settings) —
 /// so a theme only names the border color that pairs with whichever accent
@@ -75,7 +66,6 @@ pub struct ThemeTokens {
     pub foreground: ForegroundTokens,
     pub status: StatusTokens,
     pub syntax: SyntaxTokens,
-    pub font: FontTokens,
     pub accent: AccentSlotTokens,
     pub steel: String,
 }
@@ -121,11 +111,6 @@ impl Theme {
                     operator: "#B3AC9B".to_string(),
                     comment: "#726C5C".to_string(),
                 },
-                font: FontTokens {
-                    display: "Space Grotesk".to_string(),
-                    sans: "Archivo".to_string(),
-                    mono: "Space Mono".to_string(),
-                },
                 accent: AccentSlotTokens {
                     border: "#4A4432".to_string(),
                 },
@@ -167,11 +152,6 @@ impl Theme {
                     number: "#43677B".to_string(),
                     operator: "#625D52".to_string(),
                     comment: "#6D675B".to_string(),
-                },
-                font: FontTokens {
-                    display: "Space Grotesk".to_string(),
-                    sans: "Archivo".to_string(),
-                    mono: "Space Mono".to_string(),
                 },
                 accent: AccentSlotTokens {
                     border: "#9B896A".to_string(),
@@ -248,20 +228,6 @@ impl SettingsState {
     }
 }
 
-/// Where a theme's token data comes from. `Custom` is the extension point
-/// for user-authored themes (a future milestone's custom-theme UX: a theme
-/// file dropped in the app's config directory, picked up the same way
-/// `SettingsState` already loads `~/.kade/settings.json`, then selectable
-/// from Settings > Appearance next to the built-in presets) — intentionally
-/// unimplemented for now, so it's stubbed rather than wired to anything.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
-pub enum ThemeSource {
-    BuiltinDark,
-    BuiltinLight,
-    Custom(PathBuf),
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,9 +257,6 @@ mod tests {
             &tokens.syntax.number,
             &tokens.syntax.operator,
             &tokens.syntax.comment,
-            &tokens.font.display,
-            &tokens.font.sans,
-            &tokens.font.mono,
             &tokens.accent.border,
             &tokens.steel,
         ]
@@ -323,7 +286,6 @@ mod tests {
         assert_eq!(theme.tokens.foreground.fg, "#EDE8DD");
         assert_eq!(theme.tokens.status.error, "#C9634A");
         assert_eq!(theme.tokens.syntax.keyword, "#E8A33D");
-        assert_eq!(theme.tokens.font.mono, "Space Mono");
         assert_eq!(theme.tokens.accent.border, "#4A4432");
         assert_eq!(theme.tokens.steel, "#5B8AA6");
         assert_eq!(theme.tokens.status.error_text, "#D98268");
@@ -426,15 +388,6 @@ mod tests {
             }
         };
         (lighter + 0.05) / (darker + 0.05)
-    }
-
-    #[test]
-    fn theme_source_custom_stub_holds_a_path() {
-        let source = ThemeSource::Custom(PathBuf::from("/tmp/my-theme.json"));
-        let ThemeSource::Custom(path) = source else {
-            panic!("expected a Custom variant");
-        };
-        assert_eq!(path, PathBuf::from("/tmp/my-theme.json"));
     }
 
     #[test]

@@ -25,9 +25,9 @@ use crate::agent::a2ui::{
 };
 use crate::agent::message::ToolCallId;
 use crate::components::{IconRefresh, IconSliders};
-use crate::contexts::a2ui::ModuleHost;
 use crate::db::result::{QueryOutput, TableCell};
 use crate::db::schema::SchemaSnapshot;
+use crate::session::a2ui::ModuleHost;
 use crate::session::a2ui::ModuleQuery;
 use bar_chart::{BarChartView, DistributionView};
 use choices::ChoicesView;

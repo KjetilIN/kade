@@ -11,9 +11,6 @@ pub use limits::*;
 
 use super::storage::{self, LoadFailure};
 use super::HotkeyBindings;
-use crate::agent::models::ModelRef;
-use crate::agent::provider::catalog::{find_model, DEFAULT_MODEL_ID};
-use crate::agent::KadeAgentProvider;
 
 const FILENAME: &str = "settings.json";
 
@@ -34,15 +31,17 @@ pub struct SettingsState {
     /// retroactively repaginate an already-displayed result.
     pub default_row_limit: u32,
     pub hotkeys: HotkeyBindings,
-    /// Id of the agent model picked via `/model`. It may be a model only the
-    /// provider's live list knows (#206), so it's paired with the provider.
+    /// Id of the agent model picked via `/model`; empty until one is
+    /// picked. It may be a model only the provider's live list knows
+    /// (#206), so it's paired with the provider.
+    ///
+    /// Read and written through `selected()` and `set_selected_model()`,
+    /// which the agent layer adds in `agent/models/settings.rs`: it knows
+    /// the providers and the default model, this file only stores the text.
     pub selected_model: String,
-    /// `selected_model`'s provider, saved as its slug
-    /// (`KadeAgentProvider::slug`). Settings saved before it existed get it
-    /// from the catalog on load, so a missing or unknown slug reads as
-    /// `None` rather than the default provider.
-    #[serde(default, with = "provider_slug")]
-    pub selected_provider: Option<KadeAgentProvider>,
+    /// `selected_model`'s provider, as its slug. Empty in settings saved
+    /// before it existed.
+    pub selected_provider: String,
     /// Whether a finished turn's tool calls fold into one "N steps" line.
     /// Off by default: they stay listed one by one.
     pub collapse_tool_calls: bool,
@@ -64,8 +63,8 @@ impl Default for SettingsState {
             query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
             default_row_limit: DEFAULT_DEFAULT_ROW_LIMIT,
             hotkeys: HotkeyBindings::default(),
-            selected_model: DEFAULT_MODEL_ID.to_string(),
-            selected_provider: Some(KadeAgentProvider::Anthropic),
+            selected_model: String::new(),
+            selected_provider: String::new(),
             collapse_tool_calls: false,
             allow_agent_destructive_queries: false,
         }
@@ -84,9 +83,7 @@ impl SettingsState {
     }
 
     fn load_from(base: &Path) -> (Self, Option<LoadFailure>) {
-        let (mut settings, failure): (Self, _) = storage::load_from(&base.join(FILENAME));
-        settings.normalize_selected_model();
-        (settings, failure)
+        storage::load_from(&base.join(FILENAME))
     }
 
     fn save_to(&self, base: &Path) -> std::io::Result<()> {
@@ -103,40 +100,6 @@ impl SettingsState {
 
     pub const fn set_accent(&mut self, accent: AccentColor) {
         self.accent = accent;
-    }
-
-    /// The model picked via `/model`, with its provider.
-    pub fn selected(&self) -> ModelRef {
-        self.selected_provider.map_or_else(
-            || ModelRef::new(KadeAgentProvider::Anthropic, DEFAULT_MODEL_ID),
-            |provider| ModelRef::new(provider, self.selected_model.clone()),
-        )
-    }
-
-    pub fn set_selected_model(&mut self, model: &ModelRef) {
-        self.selected_model.clone_from(&model.id);
-        self.selected_provider = Some(model.provider);
-    }
-
-    /// Fills in the provider of a selection saved before it was stored, from
-    /// the catalog. A selection that can't be placed (unknown provider, or an
-    /// id the catalog doesn't know and no provider) goes back to the default.
-    /// A live-only id with a known provider is kept as is.
-    fn normalize_selected_model(&mut self) {
-        let provider = self.selected_provider.or_else(|| {
-            let (provider, _) = find_model(&self.selected_model)?;
-            KadeAgentProvider::from_catalog_name(provider.name)
-        });
-        match provider {
-            Some(provider) if !self.selected_model.trim().is_empty() => {
-                self.selected_provider = Some(provider);
-            }
-            _ => {
-                let default = Self::default();
-                self.selected_model = default.selected_model;
-                self.selected_provider = default.selected_provider;
-            }
-        }
     }
 
     pub const fn set_theme(&mut self, theme: ThemeMode) {
@@ -224,7 +187,8 @@ mod tests {
             super::super::keymap::HotkeyCommand::RefreshSchema,
             "CmdOrCtrl+Shift+R".to_string(),
         );
-        settings.set_selected_model(&ModelRef::new(KadeAgentProvider::OpenAi, "gpt-7-nova"));
+        settings.selected_model = "gpt-7-nova".to_string();
+        settings.selected_provider = "openai".to_string();
         settings.save_to(&base).unwrap();
 
         let (loaded, failure) = SettingsState::load_from(&base);
@@ -287,76 +251,8 @@ mod tests {
         assert_eq!(settings.accent, AccentColor::default());
         assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(settings.hotkeys, HotkeyBindings::default());
-        assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
-    }
-
-    #[test]
-    fn unselectable_saved_model_falls_back_to_default() {
-        let (_dir, base) = temp_base();
-        fs::create_dir_all(&base).unwrap();
-        fs::write(base.join(FILENAME), r#"{"selected_model":"gpt-5"}"#).unwrap();
-
-        let (settings, failure) = SettingsState::load_from(&base);
-
-        assert_eq!(failure, None);
-        assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
-    }
-
-    #[test]
-    fn a_selection_saved_without_its_provider_gets_it_from_the_catalog() {
-        let (_dir, base) = temp_base();
-        fs::create_dir_all(&base).unwrap();
-        fs::write(base.join(FILENAME), r#"{"selected_model":"kimi-k3"}"#).unwrap();
-
-        let (settings, _) = SettingsState::load_from(&base);
-
-        assert_eq!(
-            settings.selected(),
-            ModelRef::new(KadeAgentProvider::OpenCodeGo, "kimi-k3")
-        );
-    }
-
-    #[test]
-    fn a_live_only_model_survives_loading() {
-        let (_dir, base) = temp_base();
-        fs::create_dir_all(&base).unwrap();
-        fs::write(
-            base.join(FILENAME),
-            r#"{"selected_model":"gpt-7-nova","selected_provider":"openai"}"#,
-        )
-        .unwrap();
-
-        let (settings, _) = SettingsState::load_from(&base);
-
-        assert_eq!(
-            settings.selected(),
-            ModelRef::new(KadeAgentProvider::OpenAi, "gpt-7-nova")
-        );
-    }
-
-    #[test]
-    fn an_unknown_provider_falls_back_to_the_default() {
-        let (_dir, base) = temp_base();
-        fs::create_dir_all(&base).unwrap();
-        fs::write(
-            base.join(FILENAME),
-            r#"{"selected_model":"llama-9","selected_provider":"someday"}"#,
-        )
-        .unwrap();
-
-        let (settings, _) = SettingsState::load_from(&base);
-
-        assert_eq!(settings.selected(), SettingsState::default().selected());
-        assert_eq!(settings.selected_model, DEFAULT_MODEL_ID);
-    }
-
-    #[test]
-    fn the_same_id_on_two_providers_stays_two_selections() {
-        let mut settings = SettingsState::default();
-        settings.set_selected_model(&ModelRef::new(KadeAgentProvider::OpenCodeGo, "gpt-6-luna"));
-        assert_eq!(settings.selected().provider, KadeAgentProvider::OpenCodeGo);
-        settings.set_selected_model(&ModelRef::new(KadeAgentProvider::OpenAi, "gpt-6-luna"));
-        assert_eq!(settings.selected().provider, KadeAgentProvider::OpenAi);
+        assert_eq!(settings.selected_model, "");
+        assert_eq!(settings.selected_provider, "");
     }
 
     #[test]
@@ -479,15 +375,6 @@ mod tests {
     }
 
     #[test]
-    fn the_provider_is_saved_as_its_slug() {
-        let mut settings = SettingsState::default();
-        settings.set_selected_model(&ModelRef::new(KadeAgentProvider::OpenCodeGo, "kimi-k3"));
-        let json = serde_json::to_value(&settings).unwrap();
-        assert_eq!(json["selected_provider"], "opencode-go");
-        assert_eq!(json["selected_model"], "kimi-k3");
-    }
-
-    #[test]
     fn a_settings_file_in_todays_format_loads_unchanged() {
         let (_dir, base) = temp_base();
         fs::create_dir_all(&base).unwrap();
@@ -520,54 +407,9 @@ mod tests {
         assert_eq!(settings.tab_width, 2);
         assert_eq!(settings.query_timeout_secs, 45);
         assert_eq!(settings.default_row_limit, 200);
-        assert_eq!(
-            settings.selected(),
-            ModelRef::new(KadeAgentProvider::OpenAi, "gpt-6-sol")
-        );
+        assert_eq!(settings.selected_model, "gpt-6-sol");
+        assert_eq!(settings.selected_provider, "openai");
         assert!(settings.collapse_tool_calls);
         assert!(settings.allow_agent_destructive_queries);
-    }
-
-    #[test]
-    fn an_empty_provider_slug_is_filled_in_from_the_catalog() {
-        let (_dir, base) = temp_base();
-        fs::create_dir_all(&base).unwrap();
-        fs::write(
-            base.join(FILENAME),
-            r#"{"selected_model":"glm-5.3","selected_provider":""}"#,
-        )
-        .unwrap();
-
-        let (settings, _) = SettingsState::load_from(&base);
-
-        assert_eq!(
-            settings.selected_provider,
-            Some(KadeAgentProvider::OpenCodeGo)
-        );
-    }
-}
-
-/// (De)serializes the selected provider as its slug, so settings files keep
-/// the shape they had when it was a plain string: an empty or unknown slug
-/// reads as `None`, and `None` is written as `""`.
-mod provider_slug {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    use crate::agent::KadeAgentProvider;
-
-    // serde's `with` hands the field over by reference.
-    #[allow(clippy::ref_option, clippy::trivially_copy_pass_by_ref)]
-    pub fn serialize<S: Serializer>(
-        provider: &Option<KadeAgentProvider>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(provider.map_or("", KadeAgentProvider::slug))
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<KadeAgentProvider>, D::Error> {
-        let slug = String::deserialize(deserializer)?;
-        Ok(KadeAgentProvider::from_slug(&slug))
     }
 }

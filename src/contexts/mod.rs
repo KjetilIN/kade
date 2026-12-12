@@ -2,7 +2,6 @@
 //! read: the vault lock, the Settings window, provider key status, and
 //! the triggers hotkeys use to reach components below the root.
 
-pub mod a2ui;
 pub mod toast;
 mod trigger;
 
@@ -72,6 +71,16 @@ pub struct RefreshSchemaRequest(pub Trigger);
 /// model picker, since the picker lives with the composer's text.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ModelPickerRequest(pub Trigger);
+
+/// Moving between pages. The app shell owns the routes and provides this,
+/// so dialogs and pages can navigate without importing `app`.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Navigation {
+    /// Opens the project with this id.
+    pub open_project: Callback<String>,
+    /// Goes to the Home page.
+    pub go_home: Callback<()>,
+}
 
 /// Whether each project's schema browser is open, by project id. Kept at
 /// the root so it survives leaving and reopening a project.

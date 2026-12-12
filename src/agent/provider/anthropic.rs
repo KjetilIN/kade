@@ -6,7 +6,7 @@ use rig::operation::Completion;
 use rig::providers::anthropic::{Anthropic, AnthropicConfig};
 
 use super::ModelWire;
-use crate::agent::models::{FetchError, FetchedModel};
+use super::{FetchError, FetchedModel};
 
 pub fn build_model(model_id: &str, api_key: String) -> DynModel<Completion> {
     Anthropic::new(api_key).completion(model_id).erase()

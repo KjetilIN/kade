@@ -3,9 +3,10 @@
 
 use dioxus::prelude::*;
 
+use crate::components::format::format_row_estimate;
 use crate::components::IconDiagram;
-use crate::contexts::a2ui::ModuleHost;
 use crate::db::schema::{resolve_tables, table_key, TableInfo};
+use crate::session::a2ui::ModuleHost;
 
 #[component]
 pub fn SchemaCard(table: String) -> Element {
@@ -29,7 +30,7 @@ pub fn SchemaCard(table: String) -> Element {
     let row_count = info
         .approx_row_count
         .filter(|count| *count >= 0)
-        .map(|count| format!("~{count} rows"));
+        .map(format_row_estimate);
     let caption = info.name.clone();
 
     rsx! {

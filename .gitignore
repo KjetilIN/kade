@@ -25,3 +25,7 @@ brag-output*/
 
 # Maintainer's local launch checklist
 /LAUNCH.md
+
+# Atlas map: generated files (rebuild with /atlas); the model is tracked
+/.atlas/*
+!/.atlas/model.json

@@ -13,13 +13,14 @@ use dioxus::prelude::*;
 
 use crate::agent::ProviderKeySources;
 use crate::components::{
-    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, ToastHost, UnlockScreen,
+    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, Stylesheets, ToastHost,
+    UnlockScreen,
 };
 use crate::contexts::toast::{ToastQueue, ToastState};
 use crate::contexts::{
-    use_on_trigger, LockState, ModelPickerRequest, OpenSettingsRequest, ProviderKeyStatus,
-    RefreshSchemaRequest, SchemaBrowserOpen, SettingsShowGeneration, SettingsTargetRequest,
-    SettingsWindowHandle, Trigger, VaultLock,
+    use_on_trigger, LockState, ModelPickerRequest, Navigation, OpenSettingsRequest,
+    ProviderKeyStatus, RefreshSchemaRequest, SchemaBrowserOpen, SettingsShowGeneration,
+    SettingsTargetRequest, SettingsWindowHandle, Trigger, VaultLock,
 };
 use crate::session::use_model_lists_provider;
 use crate::state::{ProjectStateManager, SettingsState};
@@ -41,8 +42,6 @@ pub enum Route {
 }
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
-const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
-const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 #[component]
 pub fn App() -> Element {
@@ -116,8 +115,7 @@ pub fn App() -> Element {
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
-        document::Link { rel: "stylesheet", href: MAIN_CSS }
-        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+        Stylesheets {}
 
         Router::<Route> {}
     }
@@ -126,6 +124,18 @@ pub fn App() -> Element {
 #[component]
 fn AppLayout() -> Element {
     let dialog = use_dialog();
+    // Pages and dialogs navigate through this; only `app` names the routes.
+    let navigator = use_navigator();
+    let open_project = use_callback(move |id: String| {
+        navigator.push(Route::ProjectPage { id });
+    });
+    let go_home = use_callback(move |()| {
+        navigator.push(Route::Home {});
+    });
+    use_context_provider(|| Navigation {
+        open_project,
+        go_home,
+    });
     let settings = use_context::<Signal<SettingsState>>();
     let window_handle = use_context::<SettingsWindowHandle>();
     let settings_window = SettingsWindowContexts::from_context();

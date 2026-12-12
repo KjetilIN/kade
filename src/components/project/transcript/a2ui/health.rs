@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 
 use crate::agent::a2ui::{health_report, HealthRow};
 use crate::components::{Button, ButtonVariant};
-use crate::contexts::a2ui::ModuleHost;
+use crate::session::a2ui::ModuleHost;
 
 #[component]
 pub fn HealthView(table: Option<String>, interactive: bool) -> Element {

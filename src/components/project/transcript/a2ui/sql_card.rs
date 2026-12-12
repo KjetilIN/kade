@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 use super::super::code_block::CodeBlock;
 use crate::components::{Button, ButtonVariant};
-use crate::contexts::a2ui::ModuleHost;
+use crate::session::a2ui::ModuleHost;
 
 #[component]
 pub fn SqlCard(sql: String, title: Option<String>) -> Element {

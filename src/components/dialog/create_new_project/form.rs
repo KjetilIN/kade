@@ -7,9 +7,9 @@ use dioxus::prelude::*;
 use super::connection::handle_create_project;
 use super::status::ConnectionStatus;
 use super::validation::{validate, ConnectionInputs};
-use crate::app::Route;
 use crate::components::dialog::{DialogKind, DialogState};
 use crate::contexts::toast::ToastState;
+use crate::contexts::Navigation;
 use crate::db::connection::ConnectionInfo;
 use crate::db::driver::{DatabaseDriverType, SqlDriver};
 use crate::state::ProjectStateManager;
@@ -116,7 +116,7 @@ impl ConnectionForm {
         self.status.set(ConnectionStatus::Connecting);
         self.error.set(None);
         let name = self.project_name.peek().clone();
-        let navigator = navigator();
+        let navigation = consume_context::<Navigation>();
 
         spawn(async move {
             match handle_create_project(
@@ -132,7 +132,7 @@ impl ConnectionForm {
                         toast.warning(failure.user_message());
                     }
                     dialog.0.set(DialogKind::None);
-                    navigator.push(Route::ProjectPage { id: project_id });
+                    navigation.open_project.call(project_id);
                 }
                 Ok(None) => self.status.set(ConnectionStatus::Connected),
                 Err(error) => self.fail(&error),

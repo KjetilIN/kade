@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 
 use crate::agent::a2ui::{format_number, slider_step, Param, ParamValue, ParamValues};
-use crate::contexts::a2ui::ModuleHost;
+use crate::session::a2ui::ModuleHost;
 
 #[component]
 pub fn ParamBar(source: String, params: Vec<(String, Param)>, values: ParamValues) -> Element {

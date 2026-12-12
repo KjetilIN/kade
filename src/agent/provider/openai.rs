@@ -7,7 +7,7 @@ use rig::operation::Completion;
 use rig::providers::openai::OpenAIConfig;
 
 use super::ModelWire;
-use crate::agent::models::{FetchError, FetchedModel};
+use super::{FetchError, FetchedModel};
 
 /// `model_id` on the shared reqwest transport.
 pub fn build_model(model_id: &str, api_key: String) -> DynModel<Completion> {

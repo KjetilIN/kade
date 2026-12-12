@@ -9,17 +9,16 @@ use dioxus::prelude::*;
 use crate::agent::commands::{self, parse_slash_command, CommandOutcome};
 use crate::agent::message::NoticeAction;
 use crate::agent::{ApiKeySource, KadeAgentProvider, ModelSelection};
-use crate::app::Route;
 use crate::components::{
     js, AgentLock, ConfirmUnsafeQueryDialog, DeleteProjectDialog, InputMode, InputSection,
     InputSubmission, Nav, OutputCanvas, OutputView, SchemaBrowser,
 };
-use crate::contexts::a2ui::ModuleHost;
 use crate::contexts::toast::use_toast;
 use crate::contexts::{
-    OpenSettingsRequest, ProviderKeyStatus, SettingsTarget, SettingsTargetRequest,
+    Navigation, OpenSettingsRequest, ProviderKeyStatus, SettingsTarget, SettingsTargetRequest,
 };
 use crate::db::schema::JoinPath;
+use crate::session::a2ui::ModuleHost;
 use crate::session::a2ui::{use_module_session, ModuleSession};
 use crate::session::agent::{use_agent_session, AgentSession, TurnSettings};
 use crate::session::diagram::{use_diagram_session, DiagramSession};
@@ -100,7 +99,7 @@ pub fn ProjectPage(id: String) -> Element {
     let settings = use_context::<Signal<SettingsState>>();
     let model_lists = use_context::<ModelLists>();
     let mut toast = use_toast();
-    let navigator = use_navigator();
+    let navigation = use_context::<Navigation>();
     let mut confirming_delete = use_signal(|| false);
     let query_session = use_query_session(projects);
     let schema_loading = use_signal(|| true);
@@ -211,7 +210,7 @@ pub fn ProjectPage(id: String) -> Element {
                     confirming_delete.set(false);
                     match result {
                         Ok(()) => {
-                            navigator.push(Route::Home {});
+                            navigation.go_home.call(());
                         }
                         Err(error) => {
                             toast.error(format!("Could not delete project: {error}"));

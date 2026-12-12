@@ -3,24 +3,8 @@
 
 use rig::http_client::DynHttpClient;
 
-use super::FetchedModel;
+use super::{FetchError, FetchedModel};
 use crate::agent::provider::KadeAgentProvider;
-
-#[derive(Debug)]
-pub enum FetchError {
-    Http(String),
-    /// The reply didn't have the expected shape.
-    Parse(String),
-}
-
-impl std::fmt::Display for FetchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Http(message) => write!(f, "request failed: {message}"),
-            Self::Parse(message) => write!(f, "unexpected reply: {message}"),
-        }
-    }
-}
 
 /// Fetches `provider`'s chat models over `http`. Every returned model has a
 /// wire: a listing that doesn't say one gets the provider's default.

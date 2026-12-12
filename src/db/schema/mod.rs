@@ -96,10 +96,36 @@ impl SchemaSnapshot {
     }
 }
 
+impl crate::sql::autocomplete::SchemaNames for SchemaSnapshot {
+    fn table_names(&self) -> Vec<String> {
+        self.tables().map(|(_, t)| t.name.clone()).collect()
+    }
+
+    fn column_names(&self, table: Option<&str>) -> Vec<String> {
+        self.tables()
+            .filter(|(_, t)| table.is_none_or(|name| t.name.eq_ignore_ascii_case(name)))
+            .flat_map(|(_, t)| t.columns.iter().map(|c| c.name.clone()))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::test_support::{shop, snapshot, table};
     use super::*;
+
+    #[test]
+    fn autocomplete_reads_table_and_column_names() {
+        use crate::sql::autocomplete::SchemaNames;
+
+        let schema = snapshot(vec![
+            table("customers", &["id", "email"], &[]),
+            table("orders", &["customer_id"], &[]),
+        ]);
+        assert_eq!(schema.table_names(), ["customers", "orders"]);
+        assert_eq!(schema.column_names(Some("CUSTOMERS")), ["id", "email"]);
+        assert_eq!(schema.column_names(None), ["id", "email", "customer_id"]);
+    }
 
     #[test]
     fn keys_are_schema_dot_table() {

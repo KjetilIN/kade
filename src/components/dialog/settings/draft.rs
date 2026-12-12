@@ -51,7 +51,7 @@ impl SettingsDraft {
     pub fn to_save(self, saved: &SettingsState) -> SettingsState {
         let mut next = self.draft.read().clone();
         next.selected_model.clone_from(&saved.selected_model);
-        next.selected_provider = saved.selected_provider;
+        next.selected_provider.clone_from(&saved.selected_provider);
         next
     }
 }

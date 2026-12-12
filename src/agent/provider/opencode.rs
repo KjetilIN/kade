@@ -13,8 +13,8 @@ use rig::providers::openai::{self, OpenAIConfig};
 use rig::wasm_compat::WasmBoxedFuture;
 
 use super::catalog::curated_models;
+use super::{FetchError, FetchedModel};
 use super::{KadeAgentProvider, ModelWire};
-use crate::agent::models::{FetchError, FetchedModel};
 
 /// The Chat Completions root (`/chat/completions` is appended).
 const OPENAI_DIALECT: openai::wire::Dialect = openai::wire::Dialect::gateway(

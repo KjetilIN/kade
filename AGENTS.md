@@ -4,23 +4,32 @@ Minimal AI-assisted SQL client written in Rust with Dioxus 0.7 (desktop). Single
 
 ## Layout
 
-Layers depend downward only: `sql` ← `db` ← `agent`/`state` ← `session` ←
-`components` ← `views` ← `app`. Nothing below `components` builds markup or
-Tailwind classes.
+Layers depend downward only: `sql` ← `db` ← `state` ← `theme` ← `agent` ←
+`contexts` ← `session` ← `components` ← `views` ← `app`. `secrets` and
+`markdown` sit at the bottom and import nothing from the crate. Nothing below
+`components` builds markup or Tailwind classes. Diagram, per-module table and
+the patterns that keep imports pointing down: [docs/architecture.md](docs/architecture.md).
+
+**Before adding a module, moving a file between modules, or adding a
+`use crate::<other module>` import, follow the `architecture-map` skill** — it
+is required, like `rust-verify`: look at the map first, and update
+`.atlas/model.json` and `docs/architecture.md` when the structure changes.
 
 - `src/main.rs` — module list and `main()`
 - `src/app/` — `Route`, `App` (provides every context), `AppLayout`, global hotkeys, window configs, the Settings window, the native menu
-- `src/contexts/` — app-wide context types (vault lock, Settings window, provider keys, toasts) and `Trigger` for "do this once" requests
+- `src/contexts/` — app-wide context types (vault lock, Settings window, provider keys, toasts, `Navigation`, hotkey requests) and `Trigger` for "do this once" requests
 - `src/views/` — routed pages (`Home`, `ProjectPage`; the page's effects live in `views/project/effects.rs`)
-- `src/session/` — non-rendering controllers the project page owns: agent turns, the diagram, SQL runs, model lists
-- `src/components/` — UI, one folder per area: `project/{composer,output,transcript,diagram,schema_browser}`, `dialog/`, `ui/` (buttons, fields, backdrop), `icons.rs`, `js.rs` (every `document::eval`), `syntax.rs` (highlight colors)
-- `src/agent/` — `provider/` (one file per provider), `models/` (lists, cache, selection), `runtime/` (the loop, prompts, errors, history), `tools/` (one module per tool group), `transcript/`
+- `src/session/` — non-rendering controllers the project page owns: agent turns, the diagram, SQL runs, model lists, and `a2ui.rs` (answer-module queries and `ModuleHost`)
+- `src/components/` — UI, one folder per area: `project/{composer,output,transcript,diagram,schema_browser}` (answer-module renderers in `project/transcript/a2ui/`), `dialog/`, `home/`, `toast/`, `ui/` (buttons, fields, backdrop), `nav.rs` (project top bar), `unlock.rs`, `icons.rs`, `js.rs` (every `document::eval`), `syntax.rs` (highlight colors), `format.rs` (row estimates), `stylesheets.rs`
+- `src/agent/` — `provider/` (one file per provider), `models/` (lists, cache, selection, and the settings' selected model), `runtime/` (the loop, prompts, errors, history), `tools/` (one module per tool group), `transcript/`, `a2ui/` (UI blocks in replies: parse, validate, bind), `commands.rs` (`/model`, `/clear`), `selection_context.rs` (diagram selection sent with a message)
 - `src/db/` — `driver`, `connection`, `error`, `schema/` (snapshot, lookup, join paths), `result/` (rows, sort, export formats), `query_error/`, `profile/`
 - `src/sql/` — lexer, parser, statement splitting/classification, highlighting, autocomplete
-- `src/state/` — files under `~/.kade/`: projects, settings, keymap, per-project diagram/notes/profile
+- `src/state/` — files under `~/.kade/`: projects, settings (which hold the keymap), per-project diagram/notes/profile
 - `src/secrets/` — the OS credential vault and unlock prompt
 - `src/markdown.rs`, `src/theme/` — agent-reply parsing, color themes
 - `docker/` — local test database
+- `benches/` — benchmark task format (`task/mod.rs`) and task files; checked by `tests/benchmark_task.rs`, no runner yet
+- `.atlas/model.json` — the code map's grouping; `/atlas` builds the interactive map from it
 
 Unit tests sit next to the code (`#[cfg(test)] mod tests`, or a `tests.rs`
 for big modules). Shared schema fixtures: `db::schema::test_support`.
@@ -38,7 +47,7 @@ cargo test
 
 Tailwind CSS v4. Source: `tailwind.css` (repo root) — theme tokens live in its
 `@theme {}` block (v4 has no `tailwind.config.js`). Compiled output:
-`assets/tailwind.css`, loaded via `asset!()` in `src/main.rs`.
+`assets/tailwind.css`, loaded via `asset!()` in `src/components/stylesheets.rs`.
 
 `assets/tailwind.css` is **gitignored build output, not checked in** — don't
 commit it. `build.rs` regenerates it on every cargo build (so `dx serve`,
@@ -93,6 +102,7 @@ The videos, GIF previews, posters and screenshots in `docs/showcase/` are **rend
 - Design patterns and refactoring reviews: [design-patterns](.agents/skills/design-patterns/SKILL.md)
 
 - Dioxus API notes and repo conventions: skill `dioxus-patterns`
+- How the code connects, required before cross-module changes: skill `architecture-map`
 - Verify loop: skill `rust-verify`
 - End-to-end UI test conventions: skill `ui-testing`
 - Branch/commit/PR format: skill `issue-to-pr`

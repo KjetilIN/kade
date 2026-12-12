@@ -8,7 +8,6 @@
 /// Common Postgres built-in function names, independent of the lexer's
 /// grammar-scoped `Keyword` enum (autocomplete suggests words the parser
 /// doesn't necessarily support yet, e.g. `JOIN`).
-use crate::db::schema::SchemaSnapshot;
 use crate::sql::highlight::Syntax;
 
 const FUNCTIONS: &[&str] = &[
@@ -121,16 +120,15 @@ pub fn detect_context(text_before_word: &str) -> SuggestionContext {
     }
 }
 
-fn table_names(schema: &SchemaSnapshot) -> Vec<String> {
-    schema.tables().map(|(_, t)| t.name.clone()).collect()
-}
+/// The table and column names autocomplete can suggest. The database layer
+/// implements this for its schema snapshot, so `sql` never depends on `db`.
+pub trait SchemaNames {
+    /// Every table name, unqualified.
+    fn table_names(&self) -> Vec<String>;
 
-fn column_names(schema: &SchemaSnapshot, table: Option<&str>) -> Vec<String> {
-    schema
-        .tables()
-        .filter(|(_, t)| table.is_none_or(|name| t.name.eq_ignore_ascii_case(name)))
-        .flat_map(|(_, t)| t.columns.iter().map(|c| c.name.clone()))
-        .collect()
+    /// Column names of `table` (matched case-insensitively), or of every
+    /// table when `table` is `None`.
+    fn column_names(&self, table: Option<&str>) -> Vec<String>;
 }
 
 /// How a suggestion would be highlighted once accepted and lexed in the
@@ -153,7 +151,7 @@ pub fn suggestion_syntax(suggestion: &str) -> Syntax {
 /// a refreshed schema cache is reflected on the very next keystroke with no
 /// extra caching needed.
 #[must_use]
-pub fn suggestions(text: &str, schema: Option<&SchemaSnapshot>) -> Vec<String> {
+pub fn suggestions<S: SchemaNames>(text: &str, schema: Option<&S>) -> Vec<String> {
     let word = current_word(text);
     let generic = keyword_and_function_suggestions(word);
 
@@ -164,11 +162,13 @@ pub fn suggestions(text: &str, schema: Option<&SchemaSnapshot>) -> Vec<String> {
     let before_word = &text[..text.len() - word.len()];
     let context = detect_context(before_word);
     let schema_matches: Vec<String> = match context {
-        SuggestionContext::Table => table_names(schema)
+        SuggestionContext::Table => schema
+            .table_names()
             .into_iter()
             .filter(|name| !word.is_empty() && matches_prefix(name, word))
             .collect(),
-        SuggestionContext::Column { table } => column_names(schema, table.as_deref())
+        SuggestionContext::Column { table } => schema
+            .column_names(table.as_deref())
             .into_iter()
             .filter(|name| !word.is_empty() && matches_prefix(name, word))
             .collect(),
@@ -227,12 +227,27 @@ mod tests {
         assert!(keyword_and_function_suggestions("1x").is_empty());
     }
 
-    use crate::db::schema::test_support::{snapshot, table};
+    /// A schema stand-in: `(table, columns)` pairs.
+    struct Names(Vec<(&'static str, Vec<&'static str>)>);
 
-    fn sample_schema() -> SchemaSnapshot {
-        snapshot(vec![
-            table("customers", &["id", "email"], &[]),
-            table("orders", &["customer_id"], &[]),
+    impl SchemaNames for Names {
+        fn table_names(&self) -> Vec<String> {
+            self.0.iter().map(|(name, _)| (*name).to_string()).collect()
+        }
+
+        fn column_names(&self, table: Option<&str>) -> Vec<String> {
+            self.0
+                .iter()
+                .filter(|(name, _)| table.is_none_or(|t| name.eq_ignore_ascii_case(t)))
+                .flat_map(|(_, columns)| columns.iter().map(|c| (*c).to_string()))
+                .collect()
+        }
+    }
+
+    fn sample_schema() -> Names {
+        Names(vec![
+            ("customers", vec!["id", "email"]),
+            ("orders", vec!["customer_id"]),
         ])
     }
 
@@ -277,7 +292,7 @@ mod tests {
 
     #[test]
     fn suggestions_falls_back_to_keywords_without_a_schema() {
-        let result = suggestions("SELECT * FROM cu", None);
+        let result = suggestions("SELECT * FROM cu", None::<&Names>);
         assert!(result
             .iter()
             .all(|s| KEYWORDS.contains(&s.as_str()) || FUNCTIONS.contains(&s.as_str())));
@@ -295,7 +310,7 @@ mod tests {
         // Regression: this used to slice "aæb" at byte 2, inside "æ", and
         // panic.
         let mut schema = sample_schema();
-        schema.schemas[0].tables[0].name = "aæb".to_string();
+        schema.0[0].0 = "aæb";
         let result = suggestions("SELECT * FROM ab", Some(&schema));
         assert!(!result.contains(&"aæb".to_string()));
         assert!(matches_prefix("aæb", "aæ"));

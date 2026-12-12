@@ -178,6 +178,7 @@ Unit tests never need a model or an API key; some e2e tests need the [sample dat
 
 ## 📚 Documentation
 
+- [Architecture](docs/architecture.md): the layers, what lives where and how to open the interactive code map.
 - [Local database](docs/local-database.md): the bundled sample Postgres and how to reset it.
 - [Data storage](docs/data-storage.md): where projects, settings and credentials are kept.
 - [Showcase](docs/showcase/README.md): promo videos, feature clips and screenshots, with the prompts used to make them.
