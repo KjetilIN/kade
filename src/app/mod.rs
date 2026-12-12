@@ -13,7 +13,8 @@ use dioxus::prelude::*;
 
 use crate::agent::ProviderKeySources;
 use crate::components::{
-    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, ToastHost, UnlockScreen,
+    use_dialog, DialogHost, DialogKind, DialogState, RenameTarget, Stylesheets, ToastHost,
+    UnlockScreen,
 };
 use crate::contexts::toast::{ToastQueue, ToastState};
 use crate::contexts::{
@@ -41,8 +42,6 @@ pub enum Route {
 }
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
-const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
-const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 #[component]
 pub fn App() -> Element {
@@ -116,8 +115,7 @@ pub fn App() -> Element {
 
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
-        document::Link { rel: "stylesheet", href: MAIN_CSS }
-        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+        Stylesheets {}
 
         Router::<Route> {}
     }

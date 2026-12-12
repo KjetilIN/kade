@@ -17,7 +17,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 
 use crate::agent::{KadeAgentProvider, ProviderKeySources};
-use crate::components::{js, Button, ButtonVariant, IconButton, IconSearch};
+use crate::components::{js, Button, ButtonVariant, IconButton, IconSearch, Stylesheets};
 use crate::contexts::{
     ProviderKeyStatus, SettingsShowGeneration, SettingsTarget, SettingsTargetRequest,
 };
@@ -34,9 +34,6 @@ use tree::Page;
 
 /// How long a provider page gets to render before its key field is focused.
 const FOCUS_DELAY: Duration = Duration::from_millis(50);
-
-const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
-const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 /// Root component for the Settings window. This is a separate native OS
 /// window (see `main.rs`'s `CmdOrCtrl+,` handler), not an overlay inside the
@@ -86,8 +83,7 @@ pub fn SettingsWindowRoot(
             }}
             "
         }
-        document::Link { rel: "stylesheet", href: MAIN_CSS }
-        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+        Stylesheets {}
         div {
             style: "display: contents; {saved.read().root_style()}",
             SettingsPanel { saved, show_generation, provider_keys, target }
