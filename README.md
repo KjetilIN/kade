@@ -1,10 +1,8 @@
 <div align="center">
 
-<img src="docs/images/kade-hero.png" alt="kade: ask your database in plain English. An agent that reads the schema, runs read-only SQL and answers with real data." width="100%" />
+<h1><img src="docs/images/kade-hero.png" alt="kade — ask your database in plain English. An agent that reads the schema, runs read-only SQL and answers with real data." width="100%" /></h1>
 
-# kade
-
-**A minimal, AI-assisted SQL client for Postgres — written in Rust.**
+A minimal, AI-assisted SQL client for Postgres — written in Rust.
 
 [![CI](https://github.com/KjetilIN/kade/actions/workflows/ci.yml/badge.svg)](https://github.com/KjetilIN/kade/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/Rust-stable-orange?logo=rust)
